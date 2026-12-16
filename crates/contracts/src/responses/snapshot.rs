@@ -26,6 +26,12 @@ pub struct WorkspaceWindow {
     pub offset: u32,
     pub total: u32,
     pub open_tasks: u32,
+    #[ts(optional)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unread: Option<u32>,
+    #[ts(optional)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unread_ids: Option<Vec<String>>,
     pub unchanged: bool,
     pub blocked: Vec<String>,
     pub failures: Vec<String>,

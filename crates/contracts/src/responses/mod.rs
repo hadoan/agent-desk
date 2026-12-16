@@ -148,6 +148,8 @@ impl Expected {
                     Shape::Window(
                         [
                             "overview",
+                            "dashboard",
+                            "dashboard_alerts",
                             "search",
                             "work",
                             "activity",
@@ -202,7 +204,18 @@ impl Expected {
                         Some(meta.scope.as_str()) == scope
                             && !meta.token.is_empty()
                             && meta.offset <= meta.total
-                            && (!meta.unchanged || meta.scope == "overview")
+                            && (matches!(meta.scope.as_str(), "dashboard" | "dashboard_alerts")
+                                == meta.unread.is_some())
+                            && meta.unread_ids.as_ref().is_none_or(|ids| {
+                                meta.scope == "dashboard_alerts"
+                                    && !meta.unchanged
+                                    && Some(ids.len()) == meta.unread.map(|n| n as usize)
+                            })
+                            && (!meta.unchanged
+                                || matches!(
+                                    meta.scope.as_str(),
+                                    "overview" | "dashboard" | "dashboard_alerts"
+                                ))
                     })
             }
             (Shape::FileList(list), Reply::GitDiff(v)) => {
