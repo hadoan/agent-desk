@@ -61,6 +61,26 @@ pub(crate) fn contains_credential(value: &str) -> bool {
         })
 }
 
+pub(crate) const MASK: &str = "[redacted credential]";
+
+pub(crate) fn sensitive_note(note: &Note) -> bool {
+    [
+        &note.id,
+        &note.text,
+        &note.source,
+        &note.confidence,
+        &note.scope,
+    ]
+    .iter()
+    .any(|s| contains_credential(s) || s.as_str() == MASK)
+}
+
+pub(crate) fn mask_field(field: &mut String) {
+    if contains_credential(field) {
+        *field = MASK.into();
+    }
+}
+
 #[test]
 fn credential_markers_remain_separate_and_case_insensitive() {
     assert_eq!(CREDENTIAL_MARKERS.lines().count(), 10);
@@ -91,6 +111,43 @@ fn quoted(value: &str) -> String {
 }
 
 impl Company {
+    pub(crate) fn needs_knowledge_mask(&self) -> bool {
+        self.data
+            .notes
+            .iter()
+            .chain(&self.history)
+            .any(sensitive_note)
+            || self.skill_checks.iter().any(|c| c.sensitive())
+            || self.note_versions.keys().any(|id| contains_credential(id))
+    }
+
+    // Apply only to disposable projections. Persisting a projection in place
+    // would silently rewrite the owner's original notes and review evidence.
+    pub(crate) fn mask_knowledge_view(&mut self) {
+        for note in self.data.notes.iter_mut().chain(&mut self.history) {
+            for field in [
+                &mut note.text,
+                &mut note.source,
+                &mut note.confidence,
+                &mut note.scope,
+            ] {
+                mask_field(field);
+            }
+        }
+        // A sensitive identifier cannot safely be used as an editable key.
+        // Omit those records and their indexes rather than merging aliases.
+        self.data.notes.retain(|n| !contains_credential(&n.id));
+        self.history.retain(|n| !contains_credential(&n.id));
+        self.note_versions.retain(|id, _| !contains_credential(id));
+        self.review_dates.retain(|id, _| !contains_credential(id));
+        self.retention.retain(|id, _| !contains_credential(id));
+        self.context_notes
+            .retain(|_, refs| !refs.keys().any(|id| contains_credential(id)));
+        for check in &mut self.skill_checks {
+            check.mask_example();
+        }
+    }
+
     fn note_version(&self, id: &str) -> u32 {
         self.note_versions.get(id).copied().unwrap_or_default()
     }
@@ -202,10 +259,7 @@ impl Company {
         if note.text.len() > 8192 || note.source.len() > 512 || note.confidence.len() > 64 {
             return Err("note exceeds context limit".into());
         }
-        if [&note.text, &note.source, &note.id, &note.confidence]
-            .iter()
-            .any(|s| contains_credential(s))
-        {
+        if sensitive_note(&note) {
             return Err("remove credentials before saving".into());
         }
         let date = match get(a, "review_date") {
@@ -247,6 +301,7 @@ impl Company {
             .filter(|n| {
                 n.scope == scope
                     && n.status == "active"
+                    && !sensitive_note(n)
                     && !self.note_due(&n.id, time)
                     && !n.source.starts_with("Extracts · ")
             })

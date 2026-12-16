@@ -187,3 +187,91 @@ async fn files_and_confirmed_removal_stay_local() -> Answer<()> {
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn legacy_memory_is_masked_in_projections_and_new_backups_without_rewriting_source()
+-> Answer<()> {
+    let (root, d) = setup(|| 100).await;
+    d.call(request("one", "note", note("legacy", "shared", "old")))
+        .await?;
+    let mut revision = note("legacy", "shared", "new");
+    revision["version"] = json!("1");
+    d.call(request("one", "note", revision)).await?;
+    d.call(request(
+        "one",
+        "note",
+        note("safe", "shared", "Public example"),
+    ))
+    .await?;
+    // Simulate records created before credential checks were introduced.
+    let db = sqlx::SqlitePool::connect_with(
+        sqlx::sqlite::SqliteConnectOptions::new().filename(root.path().join("desk.sqlite")),
+    )
+    .await
+    .unwrap();
+    let raw: String = sqlx::query_scalar("SELECT snapshot FROM spaces WHERE slug='one'")
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    let mut state: Value = serde_json::from_str(&raw).unwrap();
+    state["history"][0]["source"] = json!("PASSWORD=fixture-secret");
+    state["history"][0]["confidence"] = json!("api_key=fixture-secret");
+    state["data"]["notes"][0]["text"] = json!("Authorization: Bearer fixture-secret");
+    state["skill_checks"] = json!([{"id":"method","digest":"candidate","run":"run","base":"initial","input":"api_key=fixture-secret","expected":"Use citations","passed":true}]);
+    let stored = state.to_string();
+    sqlx::query("UPDATE spaces SET snapshot=? WHERE slug='one'")
+        .bind(&stored)
+        .execute(&db)
+        .await
+        .unwrap();
+
+    let view = d.call(request("one", "state", json!({}))).await?;
+    assert!(!view.to_string().contains("fixture-secret"));
+    assert_eq!(view["skillChecks"][0]["expected"], "Use citations");
+    assert_eq!(view["skillChecks"][0]["input"], "[redacted credential]");
+    let history = d
+        .call(request("one", "note-history", json!({"id":"legacy"})))
+        .await?;
+    assert!(!history.to_string().contains("fixture-secret"));
+    assert_eq!(history[0]["text"], "old");
+    assert_eq!(history[1]["text"], "[redacted credential]");
+    assert_eq!(view["note_versions"]["legacy"], 2);
+    for (action, args) in [
+        (
+            "export-memory",
+            json!({"scope":"shared","format":"markdown"}),
+        ),
+        ("export-memory", json!({"scope":"shared","format":"json"})),
+        ("note-summary", json!({"scope":"shared"})),
+        ("preview", json!({"agent":"cpo","task":"DEMO-1"})),
+    ] {
+        let response = d.call(request("one", action, args)).await?.to_string();
+        assert!(!response.contains("fixture-secret"));
+        assert!(response.contains("Public example"));
+        if matches!(action, "note-summary" | "preview") {
+            assert!(!response.contains("[redacted credential]"));
+        }
+    }
+    let backup = d.call(request("one", "backup", json!({}))).await?;
+    let contents = std::fs::read_to_string(backup["path"].as_str().unwrap()).unwrap();
+    assert!(!contents.contains("fixture-secret"));
+    assert!(contents.contains("Public example"));
+    assert!(backup["privacy"].as_str().unwrap().contains("omitted"));
+    let after: String = sqlx::query_scalar("SELECT snapshot FROM spaces WHERE slug='one'")
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    assert_eq!(stored, after);
+    db.close().await;
+    d.call(request(
+        "one",
+        "restore",
+        json!({"id":backup["id"],"confirm":"one"}),
+    ))
+    .await?;
+    let summary = d
+        .call(request("one", "note-summary", json!({"scope":"shared"})))
+        .await?;
+    assert_eq!(summary["text"], "• Public example");
+    Ok(())
+}

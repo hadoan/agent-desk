@@ -371,6 +371,7 @@ impl Company {
                     && n.scope != "private"
                     && !self.note_due(&n.id, time)
                     && (n.scope == "shared" || n.scope == agent.id)
+                    && !memory::sensitive_note(n)
             })
             .filter(|n| {
                 self.policy.allows(
@@ -870,6 +871,11 @@ impl Company {
             notes.iter().all(|(key, revision)| {
                 self.note_versions.get(key).copied().unwrap_or_default() == *revision
                     && !self.note_due(key, time)
+                    && self
+                        .data
+                        .notes
+                        .iter()
+                        .any(|n| n.id == *key && n.status == "active" && !memory::sensitive_note(n))
             })
         })
     }

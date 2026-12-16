@@ -174,9 +174,24 @@ impl Desk {
         for hash in s.manifests.keys() {
             packages.push(self.package(w, hash).await?)
         }
-        let data = serde_json::to_vec(&(2, w, s, packages)).map_err(err)?;
+        // Only make an extra copy for older workspaces containing fields
+        // that would now be rejected at entry or stale embedded events.
+        let mut copy;
+        let (snapshot, privacy) = if s.needs_knowledge_mask() || !s.data.events.is_empty() {
+            copy = serde_json::from_slice::<Company>(&serde_json::to_vec(s).map_err(err)?)
+                .map_err(err)?;
+            copy.mask_knowledge_view();
+            copy.data.events.clear();
+            (
+                &copy,
+                "Private plaintext, keep on this device. Legacy activity or sensitive memory and check fields omitted.",
+            )
+        } else {
+            (s, "Private plaintext, keep on this device")
+        };
+        let data = serde_json::to_vec(&(2, w, snapshot, packages)).map_err(err)?;
         tokio::fs::write(&path, &data).await.map_err(err)?;
-        Ok(json!({"path":path,"id":id,"privacy":"Private plaintext, keep on this device"}))
+        Ok(json!({"path":path,"id":id,"privacy":privacy}))
     }
     pub(crate) async fn restore(&self, w: &str, id: &str, time: i64) -> Answer<Company> {
         let id = uuid::Uuid::parse_str(id).map_err(err)?;

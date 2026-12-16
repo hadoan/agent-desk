@@ -13,6 +13,19 @@ pub struct Check {
     passed: bool,
 }
 
+impl Check {
+    pub(crate) fn sensitive(&self) -> bool {
+        [&self.input, &self.expected]
+            .iter()
+            .any(|s| memory::contains_credential(s) || s.as_str() == memory::MASK)
+    }
+
+    pub(crate) fn mask_example(&mut self) {
+        memory::mask_field(&mut self.input);
+        memory::mask_field(&mut self.expected);
+    }
+}
+
 fn matches_body(text: &str, expected: &str) -> bool {
     let mut lines = text.lines();
     if lines
@@ -36,9 +49,11 @@ fn example(a: &Args) -> Answer<(&str, &str)> {
     let expected = required(a, "expected")?;
     if input.len() > 2048
         || expected.len() > 512
-        || [input, expected]
-            .iter()
-            .any(|x| memory::contains_credential(x) || adapters::runtime::import(x).is_err())
+        || [input, expected].iter().any(|x| {
+            *x == memory::MASK
+                || memory::contains_credential(x)
+                || adapters::runtime::import(x).is_err()
+        })
     {
         return Err("use a short sanitized example and expected instruction".into());
     }
@@ -121,7 +136,8 @@ impl Company {
             .iter()
             .filter(|x| x.id == id && x.digest == hash)
         {
-            if !matches_body(&candidate.text, &check.expected)
+            if check.sensitive()
+                || !matches_body(&candidate.text, &check.expected)
                 || (!known && current.as_deref() != Some(&check.base))
             {
                 return Err("failed check or superseded proposal base".into());

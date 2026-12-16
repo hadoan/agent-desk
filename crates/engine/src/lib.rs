@@ -221,6 +221,19 @@ impl Desk {
                 return Ok(json!({"tasks":state.data.tasks,"version":v.to_string()}));
             }
         }
+        if matches!(
+            a,
+            Action::State | Action::NoteHistory | Action::ExportMemory | Action::MemoryFile
+        ) {
+            // Only scan revisions that can appear in the requested projection.
+            if a == Action::NoteHistory {
+                state.history.retain(|n| n.id == get(&args, "id"));
+            } else {
+                state.history.clear();
+            }
+            state.context_notes.clear();
+            state.mask_knowledge_view();
+        }
         match a {
             Action::NoteHistory => {
                 let id = required(&args, "id")?;
