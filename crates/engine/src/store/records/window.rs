@@ -205,11 +205,68 @@ async fn selected_rows<T: serde::de::DeserializeOwned>(
     Ok(items)
 }
 
+// Read the current month's settlements and all outstanding liabilities. A
+// run detail also exposes the selected agent's limits even when all of its
+// charges were released or settled in previous months. One indexed record
+// establishes that membership without materializing the agent's history.
+async fn spending(
+    db: &mut SqliteConnection,
+    w: &str,
+    month: &str,
+    agent: Option<&str>,
+    ledger: &mut crate::spend::Ledger,
+) -> Answer<()> {
+    if !ledger.configured() {
+        return Ok(());
+    }
+    let mut entries: Vec<(String, String)> = sqlx::query_as(
+        "SELECT field,payload FROM workspace_fields INDEXED BY ledger_outstanding
+         WHERE slug=? AND kind='entries' AND json_extract(payload,'$.charge') IN ('Reserved','Unknown')
+         UNION ALL
+         SELECT field,payload FROM workspace_fields INDEXED BY ledger_settled
+         WHERE slug=? AND kind='entries' AND json_type(payload,'$.charge.Settled') IS NOT NULL
+           AND json_extract(payload,'$.month')=?",
+    )
+    .bind(w)
+    .bind(w)
+    .bind(month)
+    .fetch_all(&mut *db)
+    .await
+    .map_err(err)?;
+    let mut role = None;
+    if let Some(id) = agent {
+        let limits: Option<String> = sqlx::query_scalar(
+            "SELECT payload FROM workspace_fields WHERE slug=? AND kind='roles' AND field=?",
+        )
+        .bind(w)
+        .bind(id)
+        .fetch_optional(&mut *db)
+        .await
+        .map_err(err)?;
+        if let Some(limits) = limits {
+            role = Some((id, limits));
+        } else if let Some(entry) = sqlx::query_as::<_, (String, String)>(
+            "SELECT field,payload FROM workspace_fields INDEXED BY ledger_agent
+             WHERE slug=? AND kind='entries' AND json_extract(payload,'$.agent')=? LIMIT 1",
+        )
+        .bind(w)
+        .bind(id)
+        .fetch_optional(&mut *db)
+        .await
+        .map_err(err)?
+        {
+            entries.push(entry);
+        }
+    }
+    ledger.load_window_entries(entries, role)
+}
+
 impl Desk {
     pub(crate) async fn load_window(
         &self,
         w: &str,
         version: i64,
+        month: &str,
         selection: &Selection,
     ) -> Answer<Option<WindowData>> {
         let mut tx = self.pool.begin().await.map_err(err)?;
@@ -266,19 +323,6 @@ impl Desk {
         };
         let tasks = selected_rows(&mut tx, w, "tasks", &positions, |t: &Task| &t.id).await?;
 
-        // All views expose workspace spending totals. No note, credential,
-        // instruction or role-grant body is needed for these views.
-        let fields: Vec<(String, String, String)> = sqlx::query_as(
-            "SELECT kind,field,payload FROM workspace_fields
-             WHERE slug=? AND kind IN ('roles','entries')",
-        )
-        .bind(w)
-        .fetch_all(&mut *tx)
-        .await
-        .map_err(err)?;
-        for (kind, key, payload) in fields {
-            root["ledger"][kind][key] = serde_json::from_str(&payload).map_err(err)?;
-        }
         let paths: &[&str] = match selection {
             Selection::Overview => &[
                 "/data/agents",
@@ -340,6 +384,11 @@ impl Desk {
                 }
             }
         }
+        let agent = match selection {
+            Selection::Run(_) => state.data.runs.first().map(|r| r.agent.as_str()),
+            _ => None,
+        };
+        spending(&mut tx, w, month, agent, &mut state.ledger).await?;
         tx.commit().await.map_err(err)?;
         state.data.tasks = tasks;
         state.bind_workspace(w)?;
@@ -350,6 +399,66 @@ impl Desk {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn archive_charges_stay_out_of_owner_windows_and_in_backups() -> Answer<()> {
+        let root = tempfile::tempdir().unwrap();
+        let desk = Desk::at(root.path().to_owned(), || 0).await?;
+        let mut state =
+            Company::create("desk", &Args::from([("template".into(), "blank".into())]))?;
+        let mut entries = json!({});
+        for i in 0..4096 {
+            entries[i.to_string()] = json!({
+                "agent":"past","month":"1969-12","bound":30,"charge":{"Settled":29}
+            });
+        }
+        entries["hold"] =
+            json!({"agent":"current","month":"1969-12","bound":10,"charge":"Unknown"});
+        entries["paid"] =
+            json!({"agent":"current","month":"1970-01","bound":9,"charge":{"Settled":7}});
+        state.ledger = serde_json::from_value(json!({
+            "currency":"USD","workspace":{"monthly":500,"per_run":50,"alert_percent":80},
+            "entries":entries,"roles":{}
+        }))
+        .unwrap();
+        for agent in ["current", "past", "absent"] {
+            state.data.runs.push(Run {
+                id: agent.into(),
+                agent: agent.into(),
+                ..Default::default()
+            });
+        }
+        desk.save("desk", 0, &mut state, "init", "owner", 0).await?;
+        for (selection, expected) in [
+            (Selection::Activity(0), 2),
+            (Selection::Run("current".into()), 2),
+            (Selection::Run("past".into()), 3),
+            (Selection::Run("absent".into()), 2),
+        ] {
+            let window = desk
+                .load_window("desk", 1, "1970-01", &selection)
+                .await?
+                .unwrap();
+            let ledger = &window.state.ledger;
+            assert_eq!(
+                json!(ledger)["entries"].as_object().unwrap().len(),
+                expected
+            );
+            assert_eq!(
+                ledger.view(0)["workspace"],
+                state.ledger.view(0)["workspace"]
+            );
+        }
+        let (complete, _) = desk.load("desk").await?.unwrap();
+        assert_eq!(json!(complete.ledger)["entries"], entries);
+        let backup = desk.backup("desk", &complete).await?;
+        let data = tokio::fs::read(backup["path"].as_str().unwrap())
+            .await
+            .unwrap();
+        let body: Value = serde_json::from_slice(&data).unwrap();
+        assert_eq!(body[2]["ledger"]["entries"], entries);
+        Ok(())
+    }
 
     #[tokio::test]
     async fn dashboard_reads_only_actionable_history_and_rolls_back_membership() -> Answer<()> {
@@ -373,7 +482,7 @@ mod tests {
             });
         }
         desk.save("desk", 0, &mut state, "init", "owner", 0).await?;
-        let read = |v| desk.load_window("desk", v, &Selection::Overview);
+        let read = |v| desk.load_window("desk", v, "1970-01", &Selection::Overview);
         let before = read(1).await?.unwrap().state.data;
         assert_eq!(before.messages.len(), BATCH_SIZE as usize + 1);
         assert_eq!(before.runs.len(), before.messages.len());

@@ -88,7 +88,7 @@ with tempfile.TemporaryDirectory(prefix="desk-index-") as root:
     if not control:
         args[0] = str(cli)
     health = call("doctor")
-    assert health["schema"] == (4 if control else 8)
+    assert health["schema"] == (4 if control else 9)
     print("baseline" if control else "candidate", health["version"])
     host = subprocess.Popen(
         args + ["worker", "start"], env=env, creationflags=subprocess.CREATE_NO_WINDOW

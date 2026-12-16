@@ -376,7 +376,7 @@ impl Desk {
             p.generation != generation || p.selection.is_some() && p.selection != requested
         }) {
             let limited = match requested.as_ref() {
-                Some(view) => self.load_window(w, version, view).await?,
+                Some(view) => self.load_window(w, version, &month, view).await?,
                 None => None,
             };
             let (mut state, tasks, summary) =

@@ -132,6 +132,26 @@ fn identifier<'a>(args: &'a Args, key: &str) -> Answer<&'a str> {
 }
 
 impl Ledger {
+    // Only for the read-only projection of an owner window. Preserve the
+    // original keys so a role lookup overlapping an active charge counts once.
+    pub(crate) fn load_window_entries(
+        &mut self,
+        entries: Vec<(String, String)>,
+        role: Option<(&str, String)>,
+    ) -> Answer<()> {
+        for (key, raw) in entries {
+            self.entries
+                .insert(key, serde_json::from_str(&raw).map_err(crate::err)?);
+        }
+        if let Some((agent, raw)) = role {
+            self.roles.insert(
+                agent.to_owned(),
+                serde_json::from_str(&raw).map_err(crate::err)?,
+            );
+        }
+        Ok(())
+    }
+
     pub fn configured(&self) -> bool {
         self.workspace.is_some()
     }
