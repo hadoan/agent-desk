@@ -143,8 +143,11 @@ def resident(pair, control):
     }
     with worker(pair[0]) as old, worker(pair[1]) as new:
         assert old.pid != new.pid
-        revision = versions(pair[0][1])
-        assert revision == versions(pair[1][1])
+        revision = versions(pair[0][1])[1]
+        schemas = (10, 10 if control else 11)
+        assert [versions(client[1]) for client in pair] == [
+            (schema, revision) for schema in schemas
+        ]
         original = inbox.identical(pair, "search", PROBE)
         large_ledger.check(original, "search", PROBE)
         detail = check_probes(pair, changed)
@@ -170,8 +173,8 @@ def resident(pair, control):
             assert replies[0]["messages"][0]["ack"] == ("M-06789" in changed)
             assert replies[0]["attempts"] == original["attempts"]
             assert replies[0]["transmissions"] == original["transmissions"]
-            for client in pair:
-                assert versions(client[1]) == (revision[0], revision[1] + i + 2)
+            for client, schema in zip(pair, schemas, strict=True):
+                assert versions(client[1]) == (schema, revision + i + 2)
             # Acknowledging a message affects both its display rank and its
             # indexed Boolean. Check the latter independently of the payload.
             ids = sorted(
@@ -220,21 +223,21 @@ if __name__ == "__main__":
         revision = versions(baseline)
         assert revision[0] == 10 and versions(candidate) == revision
         info, _ = call(cli, candidate, "doctor")
-        assert info["version"] == ("0.1.12" if control else "0.1.13")
-        assert (info["health"], info["schema"]) == ("ok", 10)
+        assert info["version"] == ("0.1.12" if control else "0.1.14")
+        target = 10 if control else 11
+        assert (info["health"], info["schema"]) == ("ok", target)
         pair = ((BASELINE, baseline), (cli, candidate))
         for field in [PROBE, "query=STRASSE"]:
             expected = inbox.identical(pair, "search", field)
             unread.compare(pair, control, expected, "search", field)
         check_probes(pair, unread.ACKED)
-        assert versions(candidate) == revision == versions(baseline)
+        assert versions(candidate) == (target, revision[1])
+        assert versions(baseline) == revision
         print("PASS cold global search, Unicode, redaction and review parity")
         resident(pair, control)
-        assert (
-            versions(candidate)
-            == versions(baseline)
-            == (revision[0], revision[1] + len(ACKS) + 2)
-        )
+        final = revision[1] + len(ACKS) + 2
+        assert versions(candidate) == (target, final)
+        assert versions(baseline) == (revision[0], final)
         # The worker lifecycle writes the headless registration and stop.
         # Confirm the last order and redaction survive a cold restart.
         yes = inbox.identical(pair, "search", "query=true")

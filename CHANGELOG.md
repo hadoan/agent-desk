@@ -1,3 +1,9 @@
+# Local candidate 0.1.14
+
+- Keep global search current when a handoff changes a task and appends a message. Preserve prior review evidence, note masking and unread-first ordering.
+- Use one transaction for task assignment, the new message, the Inbox summary and the audit record on eligible workspaces. Keep the existing workflow and unfinished-attempt checks.
+- Back up before upgrading all processes together. Schema 11 indexes handoffs by task.
+
 # Local candidate 0.1.13
 
 - Index typed tasks, runs and messages after owner-view masking. Cold global search creates JSON maps only for selected history rows.

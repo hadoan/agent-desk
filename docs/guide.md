@@ -1,10 +1,10 @@
 # Operating the local desk
 
-## Upgrade an existing desk to 0.1.13
+## Upgrade an existing desk to 0.1.14
 
 Pause dispatch and let active work settle. Use the existing CLI to run `backup` for each workspace and keep the backup files private. Stop the headless worker, use Quit in the desktop and stop any team process using the same data. Keep an offline copy of the closed data directory before changing versions.
 
-Use the new version for every process accessing that directory. Run `doctor` and check for schema 10 and healthy storage. Version 0.1.13 needs no migration from 0.1.12. On first open from an earlier schema, schema 10 indexes message IDs, positions and acknowledgement status for existing workspaces in row storage. Upgrades from versions before 0.1.10 index existing charges by outstanding status, settlement month and agent. Upgrades from versions before 0.1.9 also index attempt records by run and attempt number. Upgrades from versions before 0.1.8 also index pending or manual runs, failures and unread messages. Upgrades from versions before 0.1.7 also build task summaries and indexes for run and field lookups. Allow time and free disk space for this one-time step. Inline workspaces still switch to row storage on a successful large write. Verify pending reviews and schedules before resuming. Never point an older binary at the upgraded directory. To roll back, use the matching old binaries and a separate copy of the pre-upgrade data. Later changes will be absent from that copy.
+Use the new version for every process accessing that directory. Run `doctor` and check for schema 11 and healthy storage. Schema 11 adds an index that locates handoffs for a task. On upgrades from versions before 0.1.12, schema 10 also indexes message IDs, positions and acknowledgement status for existing workspaces in row storage. Upgrades from versions before 0.1.10 index existing charges by outstanding status, settlement month and agent. Upgrades from versions before 0.1.9 also index attempt records by run and attempt number. Upgrades from versions before 0.1.8 also index pending or manual runs, failures and unread messages. Upgrades from versions before 0.1.7 also build task summaries and indexes for run and field lookups. Allow time and free disk space for this one-time step. Inline workspaces still switch to row storage on a successful large write. Verify pending reviews and schedules before resuming. Never point an older binary at the upgraded directory. To roll back, use the matching old binaries and a separate copy of the pre-upgrade data. Later changes will be absent from that copy.
 
 ## Try a task
 
@@ -126,6 +126,8 @@ For long task and agent selectors, filter by ID or type the complete ID to bring
 ### Find a record
 
 Press **Ctrl+K** and type part of a name, task ID, note or message. Results are grouped by section. Search ignores letter case and treats punctuation literally. An accented letter still differs from its unaccented form. The search covers current record values. Use Activity history for audit events.
+
+A new handoff transfers the task to its recipient and adds one unread message in the same workspace update. Search by the recipient ID to see the person or agent, matching tasks and messages. A previous recipient may still match an older message. Completed tasks cannot be handed off. The limit of 12 handoffs per task includes acknowledged messages.
 
 Acknowledging a handoff moves it into the acknowledged group. The message remains searchable by its text and ID. A new search keeps decisions and evidence linked to their current workspace revision.
 

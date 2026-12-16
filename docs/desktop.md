@@ -102,7 +102,7 @@ if ($LASTEXITCODE) { throw 'Desktop workload failed' }
 
 ### Large-workspace check
 
-With a verified 0.1.6 CLI at `target/baseline-0.1.6/agentdesk.exe` and a candidate in `target/release`, run `python scripts/cold.py` from the repository root. This optional comparison warms file caches, alternates fresh CLI processes and compares all fields of overview, last-task and late Work page replies. The two workspaces start as copies of one normalized schema 5 synthetic database. The script checks the candidate migration to schema 10 and reports first and repeat health checks separately. Add `--control` to run 0.1.6 against itself. The test does not flush the Windows file cache or measure time spent rendering the WebView.
+With a verified 0.1.6 CLI at `target/baseline-0.1.6/agentdesk.exe` and a candidate in `target/release`, run `python scripts/cold.py` from the repository root. This optional comparison warms file caches, alternates fresh CLI processes and compares all fields of overview, last-task and late Work page replies. The two workspaces start as copies of one normalized schema 5 synthetic database. The script checks the candidate migration to schema 11 and reports first and repeat health checks separately. Add `--control` to run 0.1.6 against itself. The test does not flush the Windows file cache or measure time spent rendering the WebView.
 
 For a visual check, in a fresh PowerShell session with an isolated desktop build, use the following commands. Quit the test instance before reusing its executable. The fixture starts paused and has no enabled schedules.
 
@@ -207,3 +207,15 @@ For a native check repeat the isolated setup above with `from scripts.unread imp
 Keep the trusted 0.1.12 release CLI under `target/baseline-0.1.12/agentdesk.exe`. Build the current release CLI and run `python -B -u scripts/search.py`. The control option `--control` uses 0.1.12 for both copies. The script first compares cold global queries, then starts two isolated Windows workers on paused fixtures and checks their process IDs. It measures acknowledgement, the first search after that change and the immediate repeat separately. It checks the full replies, message order, revision changes and selected review evidence, then stops the workers and probes again after restart.
 
 For a native check use the temporary PowerShell setup in [Inbox with a long handoff history](#inbox-with-a-long-handoff-history) with `from scripts.search import seed` in the Python command. Open the paused `large` workspace. Press Ctrl+K and search for `archiveprobe`. Expect one handoff and a run with its current attempt. Search for `STRASSE`, `λος`, `λοσ`, `điện` and `%_` separately. Each finds the handoff. Acknowledge it once and confirm it remains searchable. Search for `redacted credential` to see the masked note. Neither `synthetic-only-marker` nor `retired-only-marker` should return a record. Use Quit to end the trial.
+
+## Search after new handoffs
+
+Keep a trusted 0.1.13 CLI under `target/baseline-0.1.13/agentdesk.exe`. Build the current release CLI and run `python -B -u scripts/handoff.py`. The control option `--control` uses the old version on both copies. Each side has its own paused synthetic workspace and Windows broker. The trial measures the handoff, first global search after the transfer and immediate repeat separately. It checks matching revisions and compares every result field, mapping generated message UUIDs by task after validating uniqueness. It also checks the previous owner's results, acknowledgement ordering, masked and deleted notes, Unicode search, run evidence and restart.
+
+For a native check, quit any production desktop and repeat the temporary setup in [Inbox with a long handoff history](#inbox-with-a-long-handoff-history) with `from scripts.handoff import seed` in the Python command. Keep the same temporary PowerShell open. Search for `relay-to` in the desktop. Initially only the recipient matches. In the temporary shell run the following command.
+
+~~~powershell
+.\target\release\agentdesk.exe --workspace large action handoff task=route-01 agent=relay-to "text=Hà Nội transfer route-01" due=2031-02-01
+~~~
+
+Wait for the next refresh. Expect the recipient, the claimed task and an unread message. The Inbox badge should rise from 10,000 to 10,001. Check the task owner and search for `HÀ NỘI`. Acknowledge the message. The task remains assigned and the message remains searchable. Use Quit and close the temporary shell.
