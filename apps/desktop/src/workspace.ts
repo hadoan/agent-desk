@@ -135,8 +135,10 @@ export async function readWindow(
   const first = await call(workspace, "state", args);
   signal.throwIfAborted();
   const meta = first.window;
+  const dashboard =
+    args.view === "dashboard" || args.view === "dashboard_alerts";
   if (!meta) {
-    if (args.view !== "overview" || args.known || first.page) invalid();
+    if (!dashboard || args.known || first.page) invalid();
     return first;
   }
   if (
@@ -144,8 +146,7 @@ export async function readWindow(
     meta.scope !== args.view ||
     !meta.token ||
     first.page ||
-    (args.view !== "overview" &&
-      (meta.token !== args.known || meta.unchanged)) ||
+    (!dashboard && (meta.token !== args.known || meta.unchanged)) ||
     (meta.unchanged && !!meta.more)
   )
     invalid();
@@ -167,6 +168,8 @@ export async function readWindow(
       next.scope !== meta.scope ||
       next.offset !== meta.offset ||
       next.total !== meta.total ||
+      next.unread !== meta.unread ||
+      next.unread_ids !== undefined ||
       next.unchanged ||
       part.board.workspace !== workspace ||
       part.page
@@ -185,39 +188,64 @@ export async function readOverview(
   workspace: string,
   signal: AbortSignal,
   previous?: Snapshot,
+  alerts = false,
 ) {
-  const known = previous?.window?.token;
+  const view = alerts ? "dashboard_alerts" : "dashboard";
+  const known =
+    previous?.board.workspace === workspace && previous.window?.scope === view
+      ? previous.window.token
+      : undefined;
   const data = await readWindow(
     workspace,
-    { view: "overview", ...(known ? { known } : {}) },
+    { view, ...(known ? { known } : {}) },
     signal,
   );
   signal.throwIfAborted();
   const meta = data.window;
-  if (!meta) {
-    if (data.page || known) invalid();
-    return data;
+  if (!meta) return data;
+  const { unread, unread_ids: ids } = meta;
+  if (unread === undefined || !Number.isSafeInteger(unread) || unread < 0)
+    invalid();
+  if (meta.unchanged) {
+    if (
+      !previous ||
+      known !== meta.token ||
+      previous.window?.unread !== unread ||
+      ids !== undefined ||
+      data.messages.length
+    )
+      invalid();
+    return { ...previous, events: data.events };
   }
+  // Today needs one preview. Only opted-in desktop notifications need the
+  // identity of every unread message, even when the total has not changed.
   if (
-    meta.scope !== "overview" ||
-    data.board.workspace !== workspace ||
-    !meta.token
+    data.messages.length !== Math.min(unread, 1) ||
+    data.messages[0]?.ack ||
+    (alerts
+      ? !Array.isArray(ids) ||
+        ids.length !== unread ||
+        ids[0] !== data.messages[0]?.id ||
+        new Set(ids).size !== unread
+      : ids !== undefined)
   )
     invalid();
-  if (!meta.unchanged) return data;
-  if (!previous || known !== meta.token) invalid();
-  return { ...previous, events: data.events };
+  return data;
 }
-export function useWorkspace(workspace: string, background: boolean) {
-  return useQuery({
-    queryKey: [workspace, "state", {}],
+export function useWorkspace(workspace: string, alerts: boolean) {
+  return useQuery<Snapshot>({
+    queryKey: [workspace, "state", { alerts }],
+    gcTime: 0,
+    // Keep Settings mounted while establishing a new notification baseline.
+    placeholderData: (previous, last) =>
+      last?.queryKey[0] === workspace ? previous : undefined,
     queryFn: ({ signal, client, queryKey }) =>
-      readOverview(workspace, signal, client.getQueryData<Snapshot>(queryKey)),
+      readOverview(workspace, signal, client.getQueryData<Snapshot>(queryKey), alerts),
     retry: (count, error) =>
       count === 0 && faultInfo(error)?.code === "refresh_required",
     retryDelay: 100,
     refetchInterval: 3000,
-    refetchIntervalInBackground: background,
+    refetchIntervalInBackground: alerts,
   });
 }
 
@@ -247,15 +275,16 @@ async function readCurrentWindow(
   } catch (error) {
     signal.throwIfAborted();
     if (faultInfo(error)?.code !== "refresh_required") throw error;
-    const overview = [workspace, "state", {}];
-    const current = () => client.getQueryData<Snapshot>(overview)?.window?.token;
+    const overview = { queryKey: [workspace, "state"], type: "active" } as const;
+    const current = () =>
+      client.getQueriesData<Snapshot>(overview)[0]?.[1]?.window?.token;
     if (current() === args.known) {
       // Coalesce bursts of changes and join any active overview request.
       await delay(signal);
       signal.throwIfAborted();
       if (current() === args.known)
         await client.refetchQueries(
-          { queryKey: overview, exact: true, type: "active" },
+          overview,
           { cancelRefetch: false },
         );
     }

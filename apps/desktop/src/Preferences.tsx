@@ -149,12 +149,16 @@ export function DesktopAlerts({ s }: { s: Snapshot }) {
     [alerts],
   );
   useEffect(() => {
-    if (alerts !== "on") {
+    // The ordinary dashboard can remain visible during opt-in. Wait for the
+    // complete ID list before establishing a notification baseline.
+    if (alerts !== "on" || (s.window && !s.window.unread_ids)) {
       previous.current = null;
       return;
     }
+    const messages =
+      s.window?.unread_ids ?? s.messages.filter((m) => !m.ack).map((m) => m.id);
     const keys = [
-      ...s.messages.filter((m) => !m.ack).map((m) => "message/" + m.id),
+      ...messages.map((id) => "message/" + id),
       ...s.runs
         .filter((r) => r.decision === "pending" || r.status === "manual")
         .map((r) => "run/" + r.id + "/" + r.fingerprint),

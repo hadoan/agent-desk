@@ -252,15 +252,15 @@ it("discards a late initial snapshot after switching while the first workspace l
     expect(ipc).toHaveBeenCalledWith("desk", {
       workspace: "north",
       action: "state",
-      args: { view: "overview" },
+      args: { view: "dashboard" },
     }),
   );
   await switchTo("south");
   await state.finish(snapshot("iris"));
   await waitFor(() =>
-    expect(client.getQueryState(["north", "state", {}])).toBeUndefined(),
+    expect(client.getQueryState(["north", "state", { alerts: false }])).toBeUndefined(),
   );
-  expect(client.getQueryData(["south", "state", {}])).toEqual(
+  expect(client.getQueryData(["south", "state", { alerts: false }])).toEqual(
     snapshot("cedar"),
   );
   expect(screen.getByText("cedar assignment")).toBeTruthy();

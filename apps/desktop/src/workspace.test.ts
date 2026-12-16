@@ -81,7 +81,8 @@ it("stops a cancelled workspace read and propagates stale cursor errors", async 
 
 it("assembles a split overview and retains it across a conditional poll", async () => {
   const header = {
-    scope: "overview",
+    scope: "dashboard",
+    unread: 0,
     token: "sample.1",
     total: 2,
     offset: 0,
@@ -112,7 +113,7 @@ it("assembles a split overview and retains it across a conditional poll", async 
   expect(ipc).toHaveBeenNthCalledWith(2, "desk", {
     action: "state",
     workspace: "sample",
-    args: { view: "overview", known: header.token, part: "segment" },
+    args: { view: "dashboard", known: header.token, part: "segment" },
   });
   expect(result.tasks.map((t) => t.id)).toEqual(["a", "b"]);
   expect(result.window?.more).toBeUndefined();
@@ -122,6 +123,90 @@ it("assembles a split overview and retains it across a conditional poll", async 
     result.tasks,
   );
 });
+it("keeps all opt-in notification IDs across parts and unchanged polls without reusing a plain dashboard token", async () => {
+  const signal = new AbortController().signal;
+  const header = {
+    scope: "dashboard_alerts",
+    token: "sample.4",
+    unread: 2,
+    total: 1,
+    offset: 0,
+    open_tasks: 0,
+    unchanged: false,
+    blocked: [],
+    failures: [],
+  };
+  const message = {
+    id: "m1",
+    task: "a",
+    agent: "b",
+    text: "Preview",
+    due: "",
+    ack: false,
+  };
+  const previous = {
+    ...emptySnapshot(),
+    window: { ...header, scope: "dashboard" },
+    messages: [message],
+  };
+  ipc
+    .mockResolvedValueOnce({
+      ...emptySnapshot(),
+      window: { ...header, unread_ids: ["m1", "m2"], more: "segment" },
+    })
+    .mockResolvedValueOnce({
+      ...emptySnapshot(),
+      window: { ...header },
+      messages: [message],
+    })
+    .mockResolvedValueOnce({
+      ...emptySnapshot(),
+      window: { ...header, unchanged: true },
+    });
+  const result = await readOverview("sample", signal, previous, true);
+  expect(ipc).toHaveBeenNthCalledWith(1, "desk", {
+    action: "state",
+    workspace: "sample",
+    args: { view: "dashboard_alerts" },
+  });
+  expect(result.messages).toEqual([message]);
+  const poll = await readOverview("sample", signal, result, true);
+  expect(poll.window?.unread_ids).toEqual(["m1", "m2"]);
+  expect(poll.messages).toBe(result.messages);
+});
+
+it("rejects incompatible dashboard counts, previews and alert baselines", async () => {
+  const header = {
+    scope: "dashboard",
+    token: "sample.1",
+    total: 1,
+    offset: 0,
+    open_tasks: 0,
+    unchanged: false,
+    blocked: [],
+    failures: [],
+  };
+  for (const meta of [
+    {},
+    { unread: -1 },
+    { unread: 2.5 },
+    { unread: 0, unread_ids: [] },
+    { unread: 2 },
+    { unread: 0, scope: "dashboard_alerts" },
+  ]) {
+    const window = { ...header, ...meta };
+    ipc.mockResolvedValueOnce({ ...emptySnapshot(), window });
+    await expect(
+      readOverview(
+        "sample",
+        new AbortController().signal,
+        undefined,
+        window.scope === "dashboard_alerts",
+      ),
+    ).rejects.toThrow("Invalid workspace page");
+  }
+});
+
 it("rejects foreign, repeated and inconsistent window continuations", async () => {
   const header = {
     scope: "work",
@@ -139,6 +224,8 @@ it("rejects foreign, repeated and inconsistent window continuations", async () =
     { token: "another" },
     { offset: 50 },
     { total: 3 },
+    { unread: 4 },
+    { unread_ids: ["extra"] },
   ]) {
     ipc
       .mockResolvedValueOnce({

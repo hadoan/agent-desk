@@ -260,7 +260,7 @@ export function Desk({
   const s = state.data;
   const { source, pageData } = useSection(workspace, s, page, query);
   const pending = s
-    ? s.messages.filter((m) => !m.ack).length +
+    ? (s.window?.unread ?? s.messages.filter((m) => !m.ack).length) +
       s.board.posts.filter((p) => p.status === "pending").length +
       s.board.flows.filter(
         (f) =>

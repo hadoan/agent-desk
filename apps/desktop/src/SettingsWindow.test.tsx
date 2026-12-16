@@ -26,6 +26,7 @@ beforeAll(() => {
 });
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   vi.resetAllMocks();
   localStorage.clear();
 });
@@ -101,7 +102,10 @@ function snapshot(scope: string, token: string): Snapshot {
   return s;
 }
 
-function setup(pending?: Promise<Snapshot>) {
+function setup(
+  pending?: Promise<Snapshot>,
+  unread?: (token: string) => string[],
+) {
   let token = first;
   const reads: string[] = [];
   ipc.mockImplementation(async (command, request) => {
@@ -122,7 +126,22 @@ function setup(pending?: Promise<Snapshot>) {
     const scope =
       "view" in args && typeof args.view === "string" ? args.view : "full";
     reads.push(scope);
-    if (scope === "overview") return snapshot(scope, token);
+    if (scope === "dashboard" || scope === "dashboard_alerts") {
+      const state = snapshot(scope, token);
+      const ids = unread?.(token) ?? [];
+      state.window!.unread = ids.length;
+      if (scope === "dashboard_alerts") state.window!.unread_ids = ids;
+      if (ids.length)
+        state.messages.push({
+          id: ids[0],
+          task: "task",
+          agent: "editor",
+          ack: false,
+          due: "",
+          text: "Private message",
+        });
+      return state;
+    }
     if (scope !== "settings" || !("known" in args) || args.known !== token)
       throw Error("Unexpected state read");
     if (pending && token === second) return pending;
@@ -145,8 +164,11 @@ function setup(pending?: Promise<Snapshot>) {
   );
   return {
     reads,
-    refresh: async () => {
+    advance: () => {
       token = second;
+    },
+    refresh: async (next = second) => {
+      token = next;
       await act(async () => {
         await client.invalidateQueries({ queryKey: ["sample", "state"] });
       });
@@ -198,11 +220,68 @@ it("loads only the Settings collection, retaining scope IDs, Git criteria, devic
       capability: "Local Git",
     },
   });
-  expect(new Set(reads)).toEqual(new Set(["overview", "settings"]));
+  expect(new Set(reads)).toEqual(new Set(["dashboard", "settings"]));
   expect(ipc).not.toHaveBeenCalledWith(
     "desk",
     expect.objectContaining({ action: "mcp-profile" }),
   );
+});
+
+it("establishes a private baseline on opt-in and alerts on a same-count swap beyond the preview", async () => {
+  const notify = vi.fn();
+  vi.stubGlobal(
+    "Notification",
+    class {
+      static permission = "granted";
+      constructor(title: string, options: NotificationOptions) {
+        notify(title, options);
+      }
+      close() {}
+    },
+  );
+  const third = "c".repeat(64);
+  const { reads, refresh, advance } = setup(undefined, (token) => {
+    if (token === first) return ["one"];
+    if (token === second) return ["one", "two"];
+    if (token === third) return ["one", "three"];
+    return ["three"];
+  });
+  await openSettings();
+  const alerts = screen.getByLabelText("Desktop notifications");
+  const limit = screen.getByLabelText(/Run limit/);
+  fireEvent.change(limit, { target: { value: "399" } });
+  expect(reads).not.toContain("dashboard_alerts");
+  advance();
+  fireEvent.click(alerts);
+  await screen.findByRole("button", { name: "Inbox 2" });
+  await waitFor(() =>
+    expect(ipc).toHaveBeenCalledWith("desk", {
+      workspace: "sample",
+      action: "state",
+      args: { view: "dashboard_alerts" },
+    }),
+  );
+  expect(notify).not.toHaveBeenCalled();
+  expect(screen.getByDisplayValue("399")).toBe(limit);
+  await refresh(third);
+  await waitFor(() => expect(notify).toHaveBeenCalledTimes(1));
+  expect(notify).toHaveBeenCalledWith("Agent Desk", {
+    body: "Your inbox needs attention.",
+    tag: "agentdesk-inbox",
+    silent: true,
+  });
+  expect(screen.getByRole("button", { name: "Inbox 2" })).toBeTruthy();
+  await refresh("d".repeat(64));
+  await screen.findByRole("button", { name: "Inbox 1" });
+  expect(notify).toHaveBeenCalledTimes(1);
+  const prior = reads.filter((scope) => scope === "dashboard").length;
+  fireEvent.click(alerts);
+  await waitFor(() =>
+    expect(reads.filter((scope) => scope === "dashboard")).toHaveLength(
+      prior + 1,
+    ),
+  );
+  expect(notify).toHaveBeenCalledTimes(1);
 });
 
 it("refreshes a pristine run limit in place when another client edits it", async () => {

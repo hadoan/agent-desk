@@ -78,7 +78,7 @@ function reply(scope: string, token: string, record = ""): Snapshot {
     blocked: [],
     failures: [],
   };
-  if (scope === "overview") {
+  if (scope === "dashboard") {
     s.agents = [agentFixture("editor")];
     s.tasks = [task, blocked];
     s.runs = [{ ...manualRun("editor"), id: "manual", task: "pending" }];
@@ -92,10 +92,11 @@ function reply(scope: string, token: string, record = ""): Snapshot {
         due: "",
       },
     ];
+    s.window.unread = 1;
     s.window.blocked = [blocked.id];
     s.window.total = 5;
   } else if (scope === "handoffs") {
-    s.messages = reply("overview", token).messages;
+    s.messages = reply("dashboard", token).messages;
   } else if (scope === "work") {
     s.tasks = [task];
   } else if (scope === "task") {
@@ -155,10 +156,12 @@ function mount({
   delayMemo,
   continuation,
   history,
+  dashboard,
 }: {
   delayMemo?: Promise<Snapshot>;
   continuation?: Promise<Snapshot>;
   history?: (scope: "activity" | "run", token: string) => Snapshot;
+  dashboard?: (data: Snapshot, token: string) => void;
 } = {}) {
   let generation = first;
   const reads: string[] = [];
@@ -189,16 +192,17 @@ function mount({
         throw faultFixture("busy");
       const data = emptySnapshot();
       data.window = {
-        ...reply("overview", generation).window!,
+        ...reply("dashboard", generation).window!,
         scope: view,
         total: 0,
       };
       return data;
     }
     if (view === "note" && id === note.id && delayMemo) return delayMemo;
-    if (view === "overview") {
+    if (view === "dashboard") {
       if (continuation && "part" in args) return continuation;
       const state = reply(view, generation);
+      dashboard?.(state, generation);
       if (continuation && state.window) {
         state.window.more = "next";
         state.tasks = [task];
@@ -262,8 +266,29 @@ it("renders Today totals from the overview without opening detail or guessing mi
   fireEvent.click(screen.getByText(/Blocked work/));
   expect(screen.getByText(/Dependencies · awaiting-review/)).toBeTruthy();
   expect(screen.queryByText(/Dependencies · already-complete/)).toBeNull();
-  expect(ipc).toHaveBeenCalledWith("desk", request({ view: "overview" }));
-  expect(new Set(reads)).toEqual(new Set(["overview"]));
+  expect(ipc).toHaveBeenCalledWith("desk", request({ view: "dashboard" }));
+  expect(new Set(reads)).toEqual(new Set(["dashboard"]));
+});
+
+it("counts every unread handoff but prioritizes decisions over the single Today preview", async () => {
+  const { reads, refresh } = mount({
+    dashboard(s, token) {
+      s.window!.unread = token === first ? 10001 : 10000;
+      if (token !== first) {
+        s.runs = [];
+        s.messages[0] = { ...s.messages[0], id: "next", task: "next-task" };
+      }
+    },
+  });
+  await screen.findByRole("button", { name: "Inbox 10002" });
+  expect(screen.getByRole("button", { name: "Needs review 1" })).toBeTruthy();
+  expect(screen.getAllByRole("button", { name: /pending.*editor/ })).toHaveLength(2);
+  expect(screen.queryByText(/Hand off · calendar/)).toBeNull();
+  await refresh();
+  await screen.findByRole("button", { name: "Inbox 10000" });
+  expect(screen.getByText("Hand off · next-task → editor")).toBeTruthy();
+  expect(screen.queryByText(/pending · editor/)).toBeNull();
+  expect(new Set(reads)).toEqual(new Set(["dashboard"]));
 });
 
 it("refreshes the overview immediately when a list opens during a worker commit", async () => {
@@ -271,7 +296,7 @@ it("refreshes the overview immediately when a list opens during a worker commit"
   await screen.findByRole("heading", { name: "Today" });
   advanceWithoutPolling();
   await click("Work");
-  await waitFor(() => expect(reads).toEqual(["overview", "work", "overview", "work"]), {
+  await waitFor(() => expect(reads).toEqual(["dashboard", "work", "dashboard", "work"]), {
     timeout: 1800,
   });
   await screen.findByRole("button", { name: /Review calendar/ });
@@ -299,7 +324,7 @@ it("opens Inbox through handoffs and reads only the selected run's evidence at t
     "desk",
     request({ view: "run", known: second, record: "manual" }),
   );
-  expect(new Set(reads)).toEqual(new Set(["overview", "handoffs", "run"]));
+  expect(new Set(reads)).toEqual(new Set(["dashboard", "handoffs", "run"]));
 });
 
 it("loads Work and the selected task incrementally, opening related run metadata only on demand", async () => {
@@ -318,7 +343,7 @@ it("loads Work and the selected task incrementally, opening related run metadata
     "desk",
     request({ view: "task", known: first, record: "calendar" }),
   );
-  expect(new Set(reads)).toEqual(new Set(["overview", "work", "task"]));
+  expect(new Set(reads)).toEqual(new Set(["dashboard", "work", "task"]));
   fireEvent.click(run);
   const panel = within(
     await screen.findByRole("dialog", { name: "Activity · sample" }),
@@ -329,7 +354,7 @@ it("loads Work and the selected task incrementally, opening related run metadata
     "desk",
     request({ view: "run", known: first, record: "r1" }),
   );
-  expect(new Set(reads)).toEqual(new Set(["overview", "work", "task", "run"]));
+  expect(new Set(reads)).toEqual(new Set(["dashboard", "work", "task", "run"]));
 });
 
 it("updates open task details, preserves handoff text and retires an old preview", async () => {
@@ -394,7 +419,7 @@ it("pins the note editor version across an overview refresh and reloads the next
     "desk",
     request({ view: "note", record: "memo", known: second }),
   );
-  expect(new Set(reads)).toEqual(new Set(["overview", "memory", "note"]));
+  expect(new Set(reads)).toEqual(new Set(["dashboard", "memory", "note"]));
 });
 
 it("drops a closed editor’s delayed record when another note opens", async () => {
@@ -432,13 +457,13 @@ it("keeps an overview private until the last matching part arrives", async () =>
   await waitFor(() =>
     expect(ipc).toHaveBeenCalledWith(
       "desk",
-      request({ view: "overview", known: first, part: "next" }),
+      request({ view: "dashboard", known: first, part: "next" }),
     ),
   );
   expect(screen.queryByText(task.title)).toBeNull();
   expect(screen.queryByRole("button", { name: "Open tasks 143" })).toBeNull();
   const part = emptySnapshot();
-  part.window = reply("overview", first).window;
+  part.window = reply("dashboard", first).window;
   part.tasks = [blocked];
   await act(async () => {
     release(part);
@@ -446,7 +471,7 @@ it("keeps an overview private until the last matching part arrives", async () =>
   });
   await screen.findByText(blocked.title);
   expect(screen.getByText(task.title)).toBeTruthy();
-  expect(new Set(reads)).toEqual(new Set(["overview"]));
+  expect(new Set(reads)).toEqual(new Set(["dashboard"]));
 });
 
 it("does not enable edits when the returned note belongs to a different generation", async () => {
