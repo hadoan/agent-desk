@@ -2,6 +2,13 @@ import { createContext, useContext } from "react";
 export const languages = { en: "English", de: "Deutsch", vi: "Tiếng Việt" };
 export type Language = keyof typeof languages;
 export const Locale = createContext<Language>("en");
+// "release" is also a team permission. In history it means returning a task.
+export function useEventText() {
+  const language = useContext(Locale);
+  const t = useText();
+  return (key: string) =>
+    t(language !== "en" && key === "release" ? "Task released" : key);
+}
 export function useText() {
   const lang = useContext(Locale);
   return (source: string) =>
@@ -12,6 +19,39 @@ export function useText() {
 const dictionary: Record<string, string[]> = Object.fromEntries(
   `
 Today|Heute|Hôm nay
+Publisher verification failed. Check the archive, manifest and independently trusted public key.|Die Herausgeberprüfung ist fehlgeschlagen. Prüfen Sie das Archiv, das Manifest und den öffentlichen Schlüssel, dessen Vertrauenswürdigkeit Sie unabhängig bestätigt haben.|Không xác minh được nhà phát hành. Hãy kiểm tra tệp lưu trữ, tệp kê khai và khóa công khai đã được xác nhận là đáng tin cậy qua một nguồn độc lập.
+Ctrl K|Strg K|Ctrl K
+JSON|JSON-Vorlage|Mẫu JSON
+Coordinator|Koordination|Điều phối viên
+Executive assistant|Assistenz der Geschäftsführung|Trợ lý điều hành
+Marketing assistant|Marketingassistenz|Trợ lý tiếp thị
+Community researcher|Community-Analyse|Chuyên viên nghiên cứu cộng đồng
+Social editor|Social-Media-Redaktion|Biên tập viên mạng xã hội
+Search specialist|Suchmaschinenoptimierung|Chuyên viên tìm kiếm
+Email editor|E-Mail-Redaktion|Biên tập viên email
+Developer 1|Entwicklung 1|Lập trình viên 1
+Developer 2|Entwicklung 2|Lập trình viên 2
+Developer 3|Entwicklung 3|Lập trình viên 3
+CEO|Geschäftsführung (CEO)|Giám đốc điều hành (CEO)
+CTO|Technische Leitung (CTO)|Giám đốc công nghệ (CTO)
+CPO|Produktleitung (CPO)|Giám đốc sản phẩm (CPO)
+CMO|Marketingleitung (CMO)|Giám đốc tiếp thị (CMO)
+ID|Kennung|Mã định danh
+PR|Pull Request|Yêu cầu hợp nhất
+High|Hoch|Cao
+Demo|Demo|Bản thử
+Demo local|Lokale Demo|Bản thử cục bộ
+Demo CLI|CLI-Demo|Bản thử CLI
+demo|Demo|Bản thử
+demo-local|Lokale Demo|Bản thử cục bộ
+demo-cli|CLI-Demo|Bản thử CLI
+demo-timeout|Demo mit Zeitüberschreitung|Mô phỏng hết thời gian
+demo-failure|Demo mit Fehler|Mô phỏng lỗi
+demo-partial|Demo mit Teilantwort|Mô phỏng phản hồi một phần
+demo-malformed|Demo mit Formatfehler|Mô phỏng lỗi định dạng
+demo-tool|Demo mit gesperrtem Werkzeug|Mô phỏng công cụ bị chặn
+wasm-v1|Lokales WebAssembly-Modul v1|Mô-đun WebAssembly cục bộ v1
+native-v1|Lokales Windows-Modul v1|Mô-đun Windows cục bộ v1
 Error reference|Fehlerreferenz|Mã tham chiếu lỗi
 The desktop request failed.|Die Desktop-Anfrage ist fehlgeschlagen.|Yêu cầu đến ứng dụng máy tính đã thất bại.
 Check the required fields and remove unexpected or duplicate fields.|Prüfen Sie die Pflichtfelder und entfernen Sie unerwartete oder doppelte Felder.|Kiểm tra các trường bắt buộc và xóa trường thừa hoặc trùng.
@@ -249,7 +289,45 @@ release|Veröffentlichung|Phát hành
 marketing|Marketing|Tiếp thị
 missed|Verpasst|Đã bỏ lỡ
 blocked|Blockiert|Bị chặn
-proposed|Vorgeschlagen|Đề xuất
+Task released|Aufgabe freigegeben|Đã trả lại nhiệm vụ
+retry_wait|Warten auf Wiederholung|Chờ thử lại
+needs_reconciliation|Abgleich erforderlich|Cần đối chiếu
+memory-review-due|Notizen zur Prüfung archiviert|Đã lưu trữ ghi chú để xem xét
+note-propose|Notiz vorgeschlagen|Đã đề xuất ghi chú
+note-pin|Anheftung geändert|Đã thay đổi trạng thái ghim
+note-remove|Notiz entfernt|Đã xóa ghi chú
+git-plan|Git-Aufgabe geplant|Đã lập kế hoạch cho nhiệm vụ Git
+git-checkout-intent|Anlegen des Arbeitsverzeichnisses angefordert|Đã yêu cầu tạo thư mục làm việc Git
+git-checkout|Git-Arbeitsverzeichnis angelegt|Đã tạo thư mục làm việc Git
+git-checkout-failed|Git-Arbeitsverzeichnis konnte nicht angelegt werden|Không tạo được thư mục làm việc Git
+git-stage-intent|Übernahme in den Git-Index angefordert|Đã yêu cầu đưa thay đổi vào vùng chờ Git
+git-stage|Git-Index aktualisiert|Đã cập nhật vùng chờ Git
+git-stage-failed|Git-Index konnte nicht aktualisiert werden|Không cập nhật được vùng chờ Git
+git-commit-intent|Lokaler Commit angefordert|Đã yêu cầu tạo commit cục bộ
+git-commit|Lokaler Commit erstellt|Đã tạo commit cục bộ
+git-commit-failed|Lokaler Commit fehlgeschlagen|Không tạo được commit cục bộ
+git-reconcile|Git-Status abgeglichen|Đã đối chiếu trạng thái Git
+git-handoff-pin|GitHub-Ziel festgelegt|Đã ghim đích GitHub
+git-handoff-unpin|GitHub-Ziel entfernt|Đã bỏ ghim đích GitHub
+git-handoff-observe|GitHub-Nachweise erfasst|Đã ghi nhận bằng chứng GitHub
+git-handoff-mark|Manuelle GitHub-Aktion vorgemerkt|Đã dành thao tác GitHub để thực hiện thủ công
+post_metrics|Kennzahlen aktualisiert|Đã cập nhật chỉ số
+spend-config|Ausgabenlimits aktualisiert|Đã cập nhật hạn mức chi tiêu
+spend-reserve|Betrag reserviert|Đã giữ tiền
+spend-settle|Ausgaben erfasst|Đã ghi nhận chi phí
+spend-release|Reservierung aufgehoben|Đã giải tỏa khoản tiền giữ
+activity-config|Verlaufseinstellungen aktualisiert|Đã cập nhật cài đặt lịch sử
+activity-clear|Sichtbarer Verlauf geleert|Đã xóa lịch sử hiển thị
+activity-recover|Verlauf wiederhergestellt|Đã khôi phục lịch sử
+activity-export-requested|Verlaufsexport angefordert|Đã yêu cầu xuất lịch sử
+connect|Verbindung gespeichert|Đã lưu kết nối
+disconnect|Verbindung getrennt|Đã ngắt kết nối
+supervised-authorized|Beaufsichtigter Lauf genehmigt|Đã duyệt lượt chạy có giám sát
+supervised-result|Ergebnis des beaufsichtigten Laufs erfasst|Đã ghi nhận kết quả chạy có giám sát
+restricted-interrupted|Eingeschränkter Lauf unterbrochen|Đã gián đoạn lượt chạy bị giới hạn
+uncertain|Ergebnis unklar|Chưa rõ kết quả
+mcp-echo-authorized|MCP-Echo genehmigt|Đã duyệt MCP Echo
+mcp-echo-verified|MCP-Echo geprüft|Đã xác minh MCP Echo
 init|Arbeitsbereich erstellt|Đã tạo không gian
 agent|Mitglied gespeichert|Đã lưu thành viên
 task|Aufgabe gespeichert|Đã lưu nhiệm vụ
@@ -368,7 +446,7 @@ Choose a starting point|Vorlage wählen|Chọn mẫu bắt đầu
 Everything stays on this device. Schedules start disabled.|Alle Daten bleiben auf diesem Gerät. Zeitpläne sind zunächst deaktiviert.|Dữ liệu nằm trên thiết bị này. Lịch chạy ban đầu bị tắt.
 Blank|Leer|Trống
 Start with just an owner.|Nur mit einem Inhaber starten.|Chỉ có chủ sở hữu.
-Solo founder|Gründerteam|Nhà sáng lập
+Solo founder|Einzelgründung|Nhà sáng lập độc lập
 Eight roles and daily schedules.|Acht Rollen mit Tagesplänen.|Tám vai trò và lịch hằng ngày.
 Existing team|Bestehendes Team|Nhóm hiện có
 Six people and a marketing assistant.|Sechs Personen und ein Marketingassistent.|Sáu người và trợ lý tiếp thị.

@@ -210,7 +210,7 @@ export function Desk({
           go("Activity");
           filter("");
         }
-        notify(t("Saved"));
+        notify("Saved");
       }
     } catch (e) {
       fail(e);
@@ -331,7 +331,7 @@ export function Desk({
                 if (e.key === "Escape") filter("");
               }}
             />
-            <kbd>Ctrl K</kbd>
+            <kbd>{t("Ctrl K")}</kbd>
           </label>
           {picker}
           <button
@@ -439,7 +439,7 @@ export function Desk({
       </div>
       {notice && (
         <div role="status" className="toast">
-          {notice}
+          {t(notice)}
           <button
             className="flat"
             onClick={() => notify("")}

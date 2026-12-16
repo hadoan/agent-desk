@@ -25,7 +25,7 @@ import {
   type Snapshot,
 } from "./api";
 import { Alert, Avatar, Badge, Card, Empty, Field } from "./ui";
-import { useText } from "./i18n";
+import { useEventText, useText } from "./i18n";
 import type { Open, Page } from "./navigation";
 import type { Agent, Task, Run, Schedule, EventRow } from "./generated";
 import { Submit } from "./Editor";
@@ -314,6 +314,7 @@ export function Pages({
   go: (p: Page) => void;
 }) {
   const t = useText();
+  const eventText = useEventText();
   const [alternate, view] = useState(false);
   const [filter, search] = useState("");
   const matches = (item: unknown) =>
@@ -405,7 +406,7 @@ export function Pages({
         <span className="grow">
           {r.task} · {r.agent}
           <small>
-            {stamp(r.created)} · {runtime} · #{r.attempt} ·{" "}
+            {stamp(r.created)} · {t(runtime)} · #{r.attempt} ·{" "}
             {costFor(t, runtime, attempt?.cost)}
           </small>
         </span>
@@ -423,7 +424,7 @@ export function Pages({
     >
       <ActivityDot />
       <span className="grow">
-        {t(a.action)}
+        {eventText(a.action)}
         <small>
           {a.actor} · {stamp(a.at)}
         </small>

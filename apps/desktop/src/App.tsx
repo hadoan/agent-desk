@@ -104,7 +104,7 @@ function Setup({
         <details>
           <summary>{t("Import template")}</summary>
           <label>
-            JSON
+            {t("JSON")}
             <textarea
               rows={4}
               value={definition}
@@ -175,7 +175,7 @@ function Seats({
       <div className="fields">
         {roles.data?.agents.map((a) => (
           <label key={a.id}>
-            {a.role}
+            {t(a.role)}
             <select
               value={overrides[a.id] ?? a.kind}
               onChange={(e) => {
@@ -224,6 +224,7 @@ function Session({
   if (!spaces.data)
     return (
       <main>
+        {!spaces.isPending && picker}
         <Alert error={spaces.error} />
         {spaces.isPending ? (
           t("Loading…")
