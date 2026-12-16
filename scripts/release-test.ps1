@@ -4,9 +4,10 @@ param(
     [Parameter(ParameterSetName='Checks')][switch]$SelfTest,
     [Parameter(Mandatory,ParameterSetName='Inspect')][switch]$Inspect,
     [Parameter(Mandatory,ParameterSetName='Stage')][switch]$Prepare,
-    [Parameter(ParameterSetName='Stage')][Parameter(ParameterSetName='Inspect')]
+    [Parameter(Mandatory,ParameterSetName='Rehearse')][switch]$RehearseCli,
+    [Parameter(ParameterSetName='Rehearse')][Parameter(ParameterSetName='Stage')][Parameter(ParameterSetName='Inspect')]
     [string]$CandidateRoot='target\release',
-    [Parameter(ParameterSetName='Stage')][string]$BaselineRoot,
+    [Parameter(Mandatory,ParameterSetName='Rehearse')][Parameter(ParameterSetName='Stage')][string]$BaselineRoot,
     [Parameter(Mandatory,ParameterSetName='Stage')][string]$Output,
     [Parameter(Mandatory,ParameterSetName='Guest')][switch]$RunInSandbox
 )
@@ -231,11 +232,51 @@ function New-DeskTrialKit {
     $records
 }
 
+function Invoke-DeskTrialCli {
+    $response=& $cli --json --workspace trial @args
+    if ($LASTEXITCODE) {throw 'CLI verification failed'}
+    ($response -join "`n") | ConvertFrom-Json
+}
+
+function Test-DeskTrialCliUpgrade {
+    $old=Get-DeskTrialRelease $BaselineRoot -IncludeCli
+    $new=Get-DeskTrialRelease $CandidateRoot -IncludeCli
+    Assert-DeskUpgrade $old $new
+    $original=$env:AGENTDESK_DATA_DIR
+    $scratch=Join-Path ([IO.Path]::GetTempPath()) ('desk-upgrade-'+[guid]::NewGuid().ToString('N'))
+    $null=New-Item -ItemType Directory -Path $scratch
+    try {
+        $env:AGENTDESK_DATA_DIR=$scratch
+        $runId=$null
+        foreach ($root in $BaselineRoot,$CandidateRoot) {
+            $release=if ($root -eq $BaselineRoot) {$old} else {$new}
+            $cli=(Get-Item -LiteralPath (Join-Path $root 'agentdesk.exe')).FullName
+            if ((Get-DeskTrialDigest $cli) -ne $release.cli) {throw 'CLI changed'}
+            $health=Invoke-DeskTrialCli doctor
+            if ($health.root -ne $scratch -or $health.version -ne $release.version -or $health.health -ne 'ok') {
+                throw 'Mismatched CLI, data directory or database health'
+            }
+            if (!$runId) {
+                $null=Invoke-DeskTrialCli demo init --template demo
+                $runId=(Invoke-DeskTrialCli run start --task DEMO-1 --agent cpo --runtime demo --key lifecycle).id
+                Assert-DeskTrialAttempt (Invoke-DeskTrialCli worker once) $runId
+            }
+            Assert-DeskTrialWorkspace (Invoke-DeskTrialCli action state) $runId
+            $receipt=Invoke-DeskTrialCli run start --task DEMO-1 --agent cpo --runtime demo --key lifecycle
+            if ($receipt.id -cne $runId) {throw 'Lost idempotency receipt'}
+            Assert-DeskTrialWorkspace (Invoke-DeskTrialCli action state) $runId
+        }
+        "PASS CLI $($old.version) to $($new.version) with one pending review and stable receipt. No installation."
+    } finally {
+        $env:AGENTDESK_DATA_DIR=$original
+    }
+}
+if ($RehearseCli) {Test-DeskTrialCliUpgrade; return}
 if ($PSCmdlet.ParameterSetName -eq 'Checks') {Test-DeskTrialRules;return}
 if ($Inspect) {Get-DeskTrialRelease $CandidateRoot | ConvertTo-Json;return}
 if ($Prepare) {New-DeskTrialKit;return}
 
-# All installation and execution paths start below this guard. Identity,
+# All installer, uninstaller and desktop launches start below this guard. Identity,
 # virtualization and mapped path come from the guest, never from parameters.
 if (!$RunInSandbox -or [Environment]::OSVersion.Platform -ne 'Win32NT' -or ![Environment]::Is64BitProcess) {
     throw 'Windows Sandbox with 64-bit PowerShell is required'
@@ -266,11 +307,6 @@ for ($i=0;$i -lt $manifest.Count;$i++) {
 $manifest | Format-List | Out-Host
 if ((Read-Host 'Verify these hashes against the trusted release. Type SANDBOX to run the visible wizards') -cne 'SANDBOX') {
     throw 'Cancelled before installation'
-}
-function Invoke-DeskTrialCli {
-    $response=& $cli --json --workspace trial @args
-    if ($LASTEXITCODE) {throw 'CLI verification failed'}
-    ($response -join "`n") | ConvertFrom-Json
 }
 function Get-DeskTrialData {
     $database=Join-Path $dataRoot 'desk.sqlite'

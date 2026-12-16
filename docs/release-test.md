@@ -21,6 +21,14 @@ Inspection reads the desktop executable's PE architecture, product name and stab
 
 The Windows CI job checks the guard logic, package metadata, desktop artifact hygiene and lockfile drift. The Linux job builds and tests both headless entry points. CI never opens the installer or starts a sandbox.
 
+## Rehearse the database transition
+
+With two reviewed local releases, exercise both real CLI builds on the same fresh temporary data directory. This optional step executes the CLIs. No desktop or installer starts. The harness checks the reported root, version, database health, original run ID and pending decision. Retrying the same request must return the original receipt and leave one run. This checks application compatibility independently of Windows registration and uninstallation.
+
+```powershell
+pwsh -NoProfile -File scripts/release-test.ps1 -RehearseCli -BaselineRoot .\target\baseline-0.1.0 -CandidateRoot .\target\release
+```
+
 ## Prepare a kit for a later attended run
 
 Use an existing Windows Sandbox installation and a guest image that includes the WebView2 runtime. The package skips WebView2 installation. A guest without WebView2 stops at preflight. Use an approved test environment if local execution policies prevent running the reviewed script. Keep the host and guest policies unchanged.
