@@ -26,7 +26,7 @@ Desk->>DB: record decision and reviewer
 
 The start command enters execution::RequestRun with a trusted Context. The RunStore port reads a workspace and atomically enqueues a planned run. Concurrent use of the same key returns the winning receipt only if both payloads match. A desktop preview binds the reviewed role, task, input and revision. The scheduler uses the same planning rules inside its slot transaction. Attempt records include a typed RunId and Outcome.
 
-SQLx migrations and WAL avoid a database service. A slug selects one aggregate. Version checks prevent lost updates. Only engine storage writes state. Conflicts require a refresh. This is optimized for small teams. Busy or long-lived workspaces will eventually need paginated projections and normalized run history. The durable audit records versions and correlation IDs. The UI projection is updated in the transaction. A local consumer copies up to 100 audit records per pass to the activity history, with unique correlation IDs. Delivery marks that local copy only. External systems would require separate reconciliation.
+SQLx migrations and WAL avoid a database service. A slug selects one aggregate. Version checks prevent lost updates. Only engine storage writes state. Conflicts require a refresh. This is optimized for small teams. Busy or long-lived workspaces will eventually need paginated projections and normalized run history. The durable audit records versions and correlation IDs. Migration 4 bounds the [displayed history](activity.md) by age and count. The window reads audit rows until the local projection catches up. A local consumer copies up to 100 audit records per pass to the activity history, with unique correlation IDs. Delivery marks that local copy only. External systems would require separate reconciliation.
 
 ## ADR 2 · Recovery and scheduling
 
@@ -34,7 +34,7 @@ Desktop and workers compete through SQLite version checks. One slot advances the
 
 ## ADR 3 · Provider isolation
 
-Skills describe procedures. Text-only execution rejects requested tool permissions. Local packages are hashed and rechecked, scripts never run. Manual and deterministic adapters are registered. The renderer can request narrowly scoped local Git operations and supervised loopback generation. Arbitrary execution, URLs and direct filesystem access stay outside the renderer. Enable additional modes only after testing account, destination, policy, cancellation and reconciliation. See providers.md.
+Skills describe procedures. Text-only execution rejects requested tool permissions. Local packages are hashed and rechecked, scripts never run. Manual and deterministic adapters are registered. The renderer can request narrowly scoped local Git operations and supervised loopback generation. The [restricted provider host](restricted.md) accepts reviewed, digest-pinned WebAssembly bytes. An empty import table denies filesystem, process, network and environment capabilities. The host can run one reviewed input now or consume a separate exact slot grant. A native executable cannot use this ABI. Remain in Manual mode for native vendor CLIs. An independently registered [MCP echo connection](mcp.md) requires a Windows credential and a new per-call approval. No provider receives that tool. Arbitrary host execution, URLs and direct filesystem access stay outside the renderer. Enable additional modes only after testing account, destination, policy, cancellation and reconciliation. See providers.md.
 
 ## ADR 4 · Team authority
 

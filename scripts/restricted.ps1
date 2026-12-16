@@ -1,5 +1,6 @@
 # Run in a child PowerShell. Synthetic input and import-free memory.copy guest only.
-param([string]$Cli='target/debug/agentdesk.exe')
+param([string]$Cli='target/debug/agentdesk.exe',[switch]$Desktop)
+if($Desktop -and (Get-Process -Name agentdesk-desktop -ErrorAction SilentlyContinue)){throw 'Quit the existing desktop before the isolated launch'}
 $ErrorActionPreference='Stop'
 $env:AGENTDESK_DATA_DIR=Join-Path ([IO.Path]::GetTempPath()) ("desk-isolated-"+[guid]::NewGuid().ToString('N'))
 function Invoke-DraftCommand {
@@ -17,7 +18,12 @@ $pin='d85620344aaf46af09c7574f939de8a743c2c390de7a05d2e02e3d233901a99b'
 $null=Invoke-DraftCommand action connect provider=wasm-v1 agent=cpo model=$pin confirm=pin-local
 $id=(Invoke-DraftCommand run start --task DEMO-1 --agent cpo --runtime manual --key local).id
 $null=Invoke-DraftCommand worker once
-$worker=Start-Process -FilePath $Cli -ArgumentList '--workspace','sample','worker','start' -WindowStyle Hidden -PassThru
+$worker=if($Desktop){
+    $app=Join-Path (Split-Path (Resolve-Path $Cli) -Parent) 'agentdesk-desktop.exe'
+    Start-Process -FilePath $app -PassThru
+}else{
+    Start-Process -FilePath $Cli -ArgumentList '--workspace','sample','worker','start' -WindowStyle Hidden -PassThru
+}
 try {
     for($i=0;$i -lt 50;$i++){
         Start-Sleep -Milliseconds 100
@@ -38,9 +44,11 @@ try {
     if($run.status -ne 'succeeded' -or $run.decision -ne 'pending' -or $run.text -cne $preview.input){throw 'Draft mismatch'}
     [pscustomobject]@{Broker=$worker.Id;Provider=$preview.provider;Draft=$run.status;Review=$run.decision}
 } finally {
-    if(!$worker.HasExited){
+    if($Desktop){
+        Write-Host "Inspect the temporary workspace and use Quit to exit."
+    }elseif(!$worker.HasExited){
         $null=Invoke-DraftCommand worker stop
         if(!$worker.WaitForExit(7000)){throw 'Headless stop failed'}
     }
-    if($worker.ExitCode){throw 'Worker failed'}
+    if(!$Desktop -and $worker.ExitCode){throw 'Worker failed'}
 }

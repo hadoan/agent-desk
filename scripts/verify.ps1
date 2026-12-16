@@ -11,6 +11,12 @@ Invoke-Verified cargo fmt --all '--' --check
 Invoke-Verified cargo clippy --workspace --all-targets --locked '--' -D warnings
 Invoke-Verified cargo test --workspace --locked
 Invoke-Verified pwsh -NoProfile -File scripts/smoke.ps1
+if($IsWindows){
+    Invoke-Verified cargo build --locked -p agentdesk-cli
+    $target=(cargo metadata --locked --no-deps --format-version 1 | ConvertFrom-Json).target_directory
+    if($LASTEXITCODE){throw 'Cargo metadata failed'}
+    Invoke-Verified pwsh -NoProfile -File scripts/restricted.ps1 -Cli (Join-Path $target 'debug/agentdesk.exe')
+}
 foreach($job in 'check:contracts','typecheck','lint','test','build'){Invoke-Verified pnpm run $job}
 Invoke-Verified pnpm --dir apps/desktop exec tauri info
 if($Package){

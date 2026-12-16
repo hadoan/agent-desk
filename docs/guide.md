@@ -87,6 +87,12 @@ if ($LASTEXITCODE) {throw 'Policy changed or permission rejected'}
 
 A UTC review date excludes memory from new context on that date and archives it on a worker tick. A note change cancels pending runs that referenced its old revision. Existing historical artifacts may still contain previous input. Review private backups and never put credentials in memory. An archive date is not a permanent erasure deadline.
 
+## Local settings and oversight
+
+Use [Windows controls](desktop.md) for a show shortcut or sign-in startup. See [retention and export](memory.md) for notes and [history settings](activity.md) for activity. The [preset library](presets.md) includes role-specific checklists. The [Outbox report](pilot.md) compares two delivery windows without publishing.
+
 ## Optional integrations
+
+For a reviewed, import-free .wasm draft provider, use [Restricted local module](restricted.md). A separate one-use grant can cover the next start of a specific Manual schedule. It cannot authorize HTTP access. A separate [MCP echo test](mcp.md) is available only for operator-configured destinations.
 
 Use the separate [team enrollment procedure](team.md) for a shared service. Settings supports private appearance preferences, the local Git ticket workflow, explicit connection setup and optional team requests. Keep the desktop running during supervised operations. The operating system user controls all personal workspaces in one root. Isolate different trust domains with separate Windows accounts.

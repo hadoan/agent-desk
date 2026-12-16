@@ -103,7 +103,7 @@ export function Connections({ s, workspace, save }: Props) {
         </div>
       ))}
       <LocalSlots {...{ s, workspace, save }} />
-      <Mcp {...{s,workspace}}/>
+      <Mcp {...{ s, workspace }} />
       <details>
         <summary>{t("Identify CLI executable")}</summary>
         <Submit action="identify-cli" save={save} label="Preview">

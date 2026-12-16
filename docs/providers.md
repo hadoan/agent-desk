@@ -1,6 +1,6 @@
 # Runtimes and tools
 
-The desktop and CLI have an offline default. A run produces draft text for human review. The adapters crate also has opt-in integration code. Loopback HTTP supports explicit one-shot drafting. Cloud HTTP, CLI supervision and MCP connections have no production registration in the application. This separation prevents a renderer, imported skill or schedule from authorizing a connection. No account, model download, automatic fallback, login or API request is needed to start.
+The desktop and CLI have an offline default. A run produces draft text for human review. The adapters crate also has opt-in integration code. Loopback HTTP supports explicit one-shot drafting. Cloud HTTP and vendor CLI supervision remain unavailable in the application. An import-free module host supports local transformations. Optional MCP echo requires a private administrator profile. This separation prevents a renderer, imported skill or schedule from authorizing a connection. No account, model download, automatic fallback, login or API request is needed to start.
 
 | Runtime | Application | Library and evidence | Remaining gate |
 |---|---|---|---|
@@ -13,8 +13,9 @@ The desktop and CLI have an offline default. A run produces draft text for human
 | LM Studio | Supervised, live unverified | OpenAI-compatible model listing and streaming completions on loopback port 1234 | Same destination limitation. No model loads requested by the listing operation |
 | OpenAI API | Disabled | Responses API using SSE and a separate bearer credential | Remote billing, user-selected model, explicit grant and spending limit required |
 | Anthropic API | Disabled | Messages API using SSE and an API key | Remote billing, user-selected model, explicit grant and spending limit required |
+| [Restricted WebAssembly v1](restricted.md) | Local supervised or one scheduled occurrence | Digest validation, empty imports, metered execution, revocation and restart tested | Small text-only modules, no native clients or tools |
 | Custom v1 | Disabled | Tested local one-shot stdio fixture | Requires administrator registration and an independently trusted executable |
-| MCP | Disabled | Tested local stdio loopback echo tool and unverified remote HTTPS echo client | See below |
+| [MCP echo](mcp.md) | Optional owner registration | Tested local stdio loopback echo tool and unverified remote HTTPS echo client | See below |
 
 All HTTP generation implementations reject local-only inference until there is verifiable destination evidence. Authenticated calls are limited to fixed API endpoints with no redirects or system proxy. The caller must enforce a separate discovery grant. The 90-second deadline, 1 MiB response limit, 64 KiB draft limit and count-only progress events keep provider responses bounded. Cancellation drops the client request. If the provider accepted it, billing and remote effects may continue. Reconcile before any retry. Missing usage is unknown. A consumer subscription does not establish API credits or authorization to relay a personal session.
 
@@ -32,7 +33,7 @@ Review the selected task, skill revision and private context locally. Copy only 
 
 ### Custom stdio v1
 
-The runner uses a pinned native binary with no arguments, a private temporary directory, a cleared environment with Windows system root where available, and a 15-second deadline. It accepts a single UTF-8 line over stdin and emits one JSON object then exits successfully. An example request and response follow.
+This trusted-program test adapter is separate from the restricted provider host. It has no application dispatch route. The runner uses a pinned native binary with no arguments, a private temporary directory, a cleared environment with Windows system root where available, and a 15-second deadline. It accepts a single UTF-8 line over stdin and emits one JSON object then exits successfully. An example request and response follow.
 
 ```json
 {"version":1,"task":"Summarize this fixture","response":"plain text draft only","tools":[]}
