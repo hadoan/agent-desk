@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import {
   call,
+  skillStatus,
   useRead,
   stamp,
   values,
@@ -502,7 +503,7 @@ export function Pages({
                 </small>
                 <small>{a.path}</small>
               </span>
-              <Badge>{a.reviewed ? "reviewed" : "unreviewed"}</Badge>
+              <Badge>{skillStatus(s, a)}</Badge>
               <Eye />
             </button>
           ));

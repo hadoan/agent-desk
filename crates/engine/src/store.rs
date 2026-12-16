@@ -199,12 +199,33 @@ impl Desk {
         {
             return Err("backup mismatch".into());
         }
+        let mut seen = std::collections::BTreeSet::new();
         for p in packages {
             p.validate()?;
-            if !state.manifests.contains_key(&p.digest) {
-                return Err("unknown package".into());
+            let saved = state.manifests.get(&p.digest).ok_or("unknown package")?;
+            let expected = p.manifest();
+            if !seen.insert(p.digest.clone())
+                || ["mode", "tools", "name", "files", "digest"]
+                    .iter()
+                    .any(|key| saved[*key] != expected[*key])
+                || state
+                    .data
+                    .skills
+                    .iter()
+                    .filter(|s| s.digest == p.digest)
+                    .any(|s| s.text != p.text)
+            {
+                return Err("backup package metadata mismatch".into());
             }
             state.pending_packages.push(p)
+        }
+        for (id, pin) in &state.snapshot_pins {
+            let skill = state.revision(id)?;
+            if &skill.digest != pin
+                || (!seen.contains(pin) && (!skill.path.is_empty() || digest(&skill.text) != *pin))
+            {
+                return Err("backup snapshot mismatch".into());
+            }
         }
         Ok(state)
     }

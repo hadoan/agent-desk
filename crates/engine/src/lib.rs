@@ -9,6 +9,7 @@ mod execution;
 mod knowledge;
 mod mcp;
 mod memory;
+mod skill_review;
 mod spend;
 mod store;
 mod team_access;
@@ -183,14 +184,18 @@ impl Desk {
                     json!({"version":1,"id":s.id,"source_digest":s.digest,"files":{"SKILL.md":s.text},"mode":"text-only"}),
                 );
             }
-            "skill-test" => {
-                let s = state.revision(required(&args, "id")?)?;
-                let input = required(&args, "input")?;
-                let expected = required(&args, "expected")?;
-                let output = adapters::runtime::demo("demo", &format!("{}\n{input}", s.text))?;
-                return Ok(
-                    json!({"mode":"Demo text inclusion only","matched":output.contains(expected),"output":output,"revision":s.digest}),
-                );
+            "skill-test" => return state.skill_test(&args),
+            "restore-skill" => {
+                let hash = required(&args, "digest")?;
+                let skill = state.selected_skill(&args)?;
+                if state.manifests.contains_key(hash) {
+                    let package = self.package(&w, hash).await?;
+                    if package.text != skill.text {
+                        return Err("snapshot metadata mismatch".into());
+                    }
+                } else if !skill.path.is_empty() || digest(&skill.text) != hash {
+                    return Err("unavailable legacy snapshot".into());
+                }
             }
             "inspect" => {
                 let path = PathBuf::from(required(&args, "path")?);

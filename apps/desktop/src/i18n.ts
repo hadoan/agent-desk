@@ -289,7 +289,31 @@ Example|Beispiel|Ví dụ
 Text only|Nur Text|Chỉ văn bản
 Successful attempts|Erfolgreiche Versuche|Lần thành công
 Cost unknown|Kosten unbekannt|Chưa rõ chi phí
-Demo inclusion test|Textprüfung (Demo)|Kiểm tra nội dung mẫu
+Run|Lauf|Lượt chạy
+Based on|Ausgangsversion|Dựa trên
+Offline snapshot|Offline-Kopie|Bản lưu ngoại tuyến
+Previously approved|Früher genehmigt|Đã được duyệt trước đây
+Restore snapshot|Gespeicherte Kopie wiederherstellen|Khôi phục bản lưu
+Restore the exact saved copy for all assigned agents.|Gespeicherte Kopie für alle zugewiesenen Agenten wiederherstellen.|Khôi phục nguyên bản đã lưu cho tất cả tác nhân được phân công.
+restore-skill|Gespeicherte Kopie wiederhergestellt|Đã khôi phục bản lưu
+Approve and track folder again|Genehmigen und Ordner wieder verfolgen|Duyệt và tiếp tục theo dõi thư mục
+This revision is no longer available.|Diese Version ist nicht mehr verfügbar.|Phiên bản này không còn khả dụng.
+This skill uses a saved copy. Folder changes are ignored until you approve the folder again.|Diese Fähigkeit verwendet eine gespeicherte Kopie. Änderungen am Ordner werden erst nach erneuter Genehmigung berücksichtigt.|Kỹ năng này dùng bản lưu. Thay đổi trong thư mục sẽ bị bỏ qua đến khi bạn duyệt lại thư mục.
+Restore the exact saved copy for all assigned agents. This leaves the folder untouched and ignores later folder changes until you approve it again.|Gespeicherte Kopie für alle zugewiesenen Agenten wiederherstellen. Der Ordner bleibt unverändert. Spätere Änderungen daran werden erst nach erneuter Genehmigung berücksichtigt.|Khôi phục nguyên bản đã lưu cho tất cả tác nhân được phân công. Thư mục không thay đổi. Các thay đổi sau này sẽ bị bỏ qua đến khi bạn duyệt lại thư mục.
+Changing the active skill cancels its live runs and sends undelivered drafts back for review.|Bei einem Wechsel werden laufende Aufträge dieser Fähigkeit abgebrochen und noch nicht zugestellte Entwürfe zur erneuten Prüfung vorgelegt.|Thay đổi kỹ năng đang dùng sẽ hủy các lượt đang chạy và chuyển bản nháp chưa gửi về để duyệt lại.
+The active version changed. Propose a revision from a run using the current version.|Die aktive Version hat sich geändert. Verwenden Sie für den Vorschlag einen Lauf mit der aktuellen Version.|Phiên bản đang dùng đã thay đổi. Hãy đề xuất chỉnh sửa từ lượt chạy dùng phiên bản hiện tại.
+Instruction found|Anweisung gefunden|Đã tìm thấy chỉ dẫn
+Instruction missing|Anweisung fehlt|Thiếu chỉ dẫn
+Edit the skill body and propose a new revision before approval.|Ändern Sie den Anweisungstext und schlagen Sie vor der Genehmigung eine neue Version vor.|Chỉnh sửa nội dung kỹ năng và đề xuất phiên bản mới trước khi duyệt.
+Sanitized example|Bereinigtes Beispiel|Ví dụ đã lọc dữ liệu
+Remove private data and secrets. Maximum 2,048 bytes.|Private Daten und Geheimnisse entfernen. Höchstens 2.048 Byte.|Xóa dữ liệu riêng tư và thông tin bí mật. Tối đa 2.048 byte.
+Expected instruction|Erwartete Anweisung|Chỉ dẫn mong đợi
+Exact text, up to 512 bytes.|Genauer Wortlaut, bis zu 512 Byte.|Nguyên văn, tối đa 512 byte.
+Check skill text|Anweisung prüfen|Kiểm tra nội dung kỹ năng
+Only the SKILL.md body is searched for the exact instruction. The example is context only. No model runs.|Nur der Haupttext von SKILL.md wird nach dem genauen Wortlaut durchsucht. Das Beispiel dient nur als Kontext. Es wird kein Modell ausgeführt.|Chỉ tìm nguyên văn chỉ dẫn trong phần nội dung của SKILL.md. Ví dụ chỉ cung cấp ngữ cảnh. Không chạy mô hình.
+use a short sanitized example and expected instruction|Verwenden Sie ein kurzes, bereinigtes Beispiel und die erwartete Anweisung.|Dùng ví dụ ngắn đã lọc dữ liệu và chỉ dẫn mong đợi.
+skill proposal requires the active revision of a finished run|Verwenden Sie einen abgeschlossenen Lauf mit der aktiven Version der Fähigkeit.|Đề xuất phải dùng phiên bản đang hoạt động từ một lượt chạy đã kết thúc.
+failed check or superseded proposal base|Prüfung fehlgeschlagen oder Ausgangsversion veraltet.|Kiểm tra thất bại hoặc phiên bản gốc của đề xuất đã cũ.
 Input|Eingabe|Đầu vào
 Expected text|Erwarteter Text|Nội dung mong đợi
 Export|Exportieren|Xuất

@@ -85,6 +85,7 @@ fn allowed(action: &str) -> bool {
             | "export-skill"
             | "skill-test"
             | "review-skill"
+            | "restore-skill"
             | "note"
             | "note-history"
             | "note-summary"

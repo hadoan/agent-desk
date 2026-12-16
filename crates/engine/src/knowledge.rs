@@ -193,6 +193,7 @@ impl Company {
             path: path.into(),
             reviewed: false,
         };
+        self.capture_check(a, &skill)?;
         self.add_skill(skill)?;
         self.manifests.entry(p.digest.clone()).or_insert(manifest);
         self.pending_packages.push(p);
@@ -206,6 +207,7 @@ impl Company {
                 return Err("unsupported tool requirement".into());
             }
             if !skill.path.is_empty()
+                && self.snapshot_pins.get(&skill.id) != Some(&skill.digest)
                 && adapters::skills::snapshot(Path::new(&skill.path))?.digest != skill.digest
             {
                 return Err("source changed, import and review again".into());

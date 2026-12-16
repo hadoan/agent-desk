@@ -4,6 +4,7 @@ import type { Agent, Task, Run, Skill, Schedule } from "./generated";
 import type { Panel, Open } from "./navigation";
 import {
   call,
+  skillStatus,
   stamp,
   useRead,
   values,
@@ -559,24 +560,171 @@ function Result({
     </>
   );
 }
+function CheckFields() {
+  const t = useText();
+  return (
+    <>
+      <p className="wide">
+        {t(
+          "Only the SKILL.md body is searched for the exact instruction. The example is context only. No model runs.",
+        )}
+      </p>
+      <Field
+        name="input"
+        label="Sanitized example"
+        kind="area"
+        required
+        hint="Remove private data and secrets. Maximum 2,048 bytes."
+      />
+      <Field
+        name="expected"
+        label="Expected instruction"
+        required
+        hint="Exact text, up to 512 bytes."
+      />
+    </>
+  );
+}
+
+function SkillReview({ s, a, save }: { a: Skill } & Pick<Props, "s" | "save">) {
+  const t = useText();
+  const status = skillStatus(s, a);
+  const pinned = status === "Offline snapshot";
+  const previous = status === "Previously approved";
+  const active = s.skills.find((x) => x.id === a.id && x.reviewed);
+  const checks =
+    s.skillChecks?.filter((x) => x.id === a.id && x.digest === a.digest) ?? [];
+  const incompatible = s.manifests?.[a.digest]?.mode === "incompatible";
+  const stale =
+    !previous && !a.reviewed && checks.some((x) => x.base !== active?.digest);
+  const blocked = incompatible || stale || checks.some((x) => !x.passed);
+  const restore = previous || (a.reviewed && !!a.path && !pinned);
+  const approve = !a.reviewed || (pinned && !!a.path);
+  const revision = { id: a.id, digest: a.digest };
+  return (
+    <>
+      {checks.map((check, index) => (
+        <section key={index}>
+          <h3>
+            {t(check.passed ? "Instruction found" : "Instruction missing")}
+          </h3>
+          <small>
+            {t("Run")} · {check.run} · {t("Based on")} · {check.base}
+          </small>
+          <p>{t("Sanitized example")}</p>
+          <Json value={check.input} />
+          <p>{t("Expected instruction")}</p>
+          <Json value={check.expected} />
+          {!check.passed && (
+            <p role="alert">
+              {t(
+                "Edit the skill body and propose a new revision before approval.",
+              )}
+            </p>
+          )}
+        </section>
+      ))}
+      <details>
+        <summary>{t("Check skill text")}</summary>
+        <Submit
+          action="skill-test"
+          save={save}
+          extra={revision}
+          label="Check skill text"
+        >
+          <CheckFields />
+        </Submit>
+      </details>
+      {incompatible && <p role="alert">{t("Unsupported tool requirement")}</p>}
+      {stale && (
+        <p role="alert">
+          {t(
+            "The active version changed. Propose a revision from a run using the current version.",
+          )}
+        </p>
+      )}
+      {pinned && a.path && (
+        <p>
+          {t(
+            "This skill uses a saved copy. Folder changes are ignored until you approve the folder again.",
+          )}
+        </p>
+      )}
+      {!blocked && (approve || restore) && active && (
+        <p className="warn">
+          {t(
+            "Changing the active skill cancels its live runs and sends undelivered drafts back for review.",
+          )}
+        </p>
+      )}
+      {!blocked && approve && (
+        <button
+          className="primary"
+          onClick={() => save("review-skill", revision)}
+        >
+          {pinned
+            ? t("Approve and track folder again")
+            : t("Review") + " · " + t("Approve")}
+        </button>
+      )}
+      {!blocked && restore && (
+        <Submit
+          action="restore-skill"
+          save={save}
+          label="Restore snapshot"
+          confirm
+          key={JSON.stringify([
+            a.id,
+            a.digest,
+            active?.digest,
+            s.snapshotPins?.[a.id],
+          ])}
+          extra={{ ...revision, confirm: "restore-snapshot" }}
+        >
+          <p className="wide">
+            {t(
+              a.path
+                ? "Restore the exact saved copy for all assigned agents. This leaves the folder untouched and ignores later folder changes until you approve it again."
+                : "Restore the exact saved copy for all assigned agents.",
+            )}
+          </p>
+        </Submit>
+      )}
+    </>
+  );
+}
+
 function SkillEditor({
-  record: a,
+  record,
   s,
   save,
 }: { record?: Skill } & Pick<Props, "s" | "save">) {
   const t = useText();
-  const [source, choose] = useState(a?.path ? "Import folder" : "SKILL.md");
+  const [source, choose] = useState(
+    record?.path ? "Import folder" : "SKILL.md",
+  );
+  const a =
+    record &&
+    s.skills.find((x) => x.id === record.id && x.digest === record.digest);
+  if (record && !a)
+    return <Alert error="This revision is no longer available." />;
   const manifest = a ? s.manifests?.[a.digest] : undefined;
   const other = s.skills.filter(
     (x) => x.id === a?.id && x.digest !== a?.digest,
   );
+  const unique =
+    a && !s.skills.some((x) => x.digest === a.digest && x.id !== a.id);
   const attempts =
-    s.attempts?.filter((x) => x.skill_digest === a?.digest) ?? [];
+    s.attempts?.filter((x) => {
+      if (!a || x.skill_digest !== a.digest) return false;
+      const id = s.skillBindings?.[x.run];
+      return id === undefined ? unique : id === a.id;
+    }) ?? [];
   return (
     <>
       {a && (
         <>
-          <Badge>{a.reviewed ? "reviewed" : "unreviewed"}</Badge>
+          <Badge>{skillStatus(s, a)}</Badge>
           <small>{a.digest}</small>
           {manifest && (
             <details>
@@ -622,33 +770,9 @@ function SkillEditor({
                   <Field name="parent" label="Destination folder" required />
                 </Submit>
               </details>
-              <details>
-                <summary>{t("Demo inclusion test")}</summary>
-                <Submit
-                  action="skill-test"
-                  save={save}
-                  extra={{ id: a.id }}
-                  label="Preview"
-                >
-                  <Field name="input" label="Input" required />
-                  <Field name="expected" label="Expected text" required />
-                </Submit>
-              </details>
             </>
           )}
-          {!a.reviewed && manifest?.mode === "incompatible" && (
-            <p role="alert">{t("Unsupported tool requirement")}</p>
-          )}
-          {!a.reviewed && manifest?.mode !== "incompatible" && (
-            <button
-              className="primary"
-              onClick={() =>
-                save("review-skill", { id: a.id, digest: a.digest })
-              }
-            >
-              {t("Review")} · {t("Approve")}
-            </button>
-          )}
+          <SkillReview {...{ s, a, save }} />
         </>
       )}
       {other.map((o) => (
@@ -812,25 +936,30 @@ export function Editor({ panel: p, s, workspace, open, save }: Props) {
       return <Work record={p.record} {...{ workspace, s, open, save }} />;
     case "run": {
       const current = s.runs.find((x) => x.id === p.record.id);
-      const source = s.attempts?.find((x) => x.run === p.record.id);
-      const revision = s.skills.find((x) => x.digest === source?.skill_digest);
+      const attempts = s.attempts?.filter((x) => x.run === p.record.id) ?? [];
+      const id = s.skillBindings?.[p.record.id];
+      const revision =
+        id && attempts.length
+          ? s.skills.find(
+              (x) =>
+                x.id === id &&
+                x.reviewed &&
+                attempts.every((y) => y.skill_digest === x.digest),
+            )
+          : undefined;
       return (
         <>
-          {s.attempts
-            ?.filter((x) => x.run === p.record.id)
-            .map((x) => (
-              <small key={x.number}>
-                {t("Attempt")} #{x.number} · {t(x.outcome)} · {t("Duration")}{" "}
-                {x.ended === null
-                  ? "…"
-                  : Math.max(0, x.ended - x.started) + " s"}{" "}
-                · {x.runtime?.split(" / ")[0] ?? p.record.runtime} ·{" "}
-                {costFor(t, x.runtime ?? p.record.runtime, x.cost)}
-                {x.tokens != null &&
-                  Number.isSafeInteger(x.tokens) &&
-                  " · " + t("Tokens") + " · " + x.tokens}
-              </small>
-            ))}
+          {attempts.map((x) => (
+            <small key={x.number}>
+              {t("Attempt")} #{x.number} · {t(x.outcome)} · {t("Duration")}{" "}
+              {x.ended === null ? "…" : Math.max(0, x.ended - x.started) + " s"}{" "}
+              · {x.runtime?.split(" / ")[0] ?? p.record.runtime} ·{" "}
+              {costFor(t, x.runtime ?? p.record.runtime, x.cost)}
+              {x.tokens != null &&
+                Number.isSafeInteger(x.tokens) &&
+                " · " + t("Tokens") + " · " + x.tokens}
+            </small>
+          ))}
           <Supervise {...{ s, workspace, save }} r={current ?? p.record} />
           <Result
             s={s}
@@ -851,23 +980,32 @@ export function Editor({ panel: p, s, workspace, open, save }: Props) {
                 <summary>
                   {t("Propose skill revision")} · {revision.name}
                 </summary>
-                <Submit action="skill" save={save} extra={{ id: revision.id }}>
+                <Submit
+                  action="skill"
+                  save={save}
+                  key={JSON.stringify([
+                    current.id,
+                    revision.id,
+                    revision.digest,
+                  ])}
+                  extra={{
+                    id: revision.id,
+                    run: current.id,
+                    base: revision.digest,
+                  }}
+                  label="Propose skill revision"
+                >
+                  <small className="wide">
+                    {revision.id} · {revision.digest}
+                  </small>
                   <Field
                     name="text"
                     label="SKILL.md"
                     kind="area"
                     required
-                    value={
-                      revision.text.trimEnd() +
-                      "\n\n## " +
-                      t("Example") +
-                      " · " +
-                      current.task +
-                      "\n" +
-                      t("Expected text") +
-                      "\n"
-                    }
+                    value={revision.text}
                   />
+                  <CheckFields />
                 </Submit>
               </details>
             )}

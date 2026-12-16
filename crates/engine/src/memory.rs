@@ -34,7 +34,7 @@ fn pin(args: &Args) -> Answer<bool> {
     }
 }
 
-fn contains_credential(value: &str) -> bool {
+pub(crate) fn contains_credential(value: &str) -> bool {
     let text = value.to_ascii_lowercase();
     [
         "-----begin private key-----",

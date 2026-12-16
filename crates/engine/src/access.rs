@@ -168,6 +168,9 @@ impl Company {
     pub fn authorize_result(&self, r: &Run, action: &str) -> Answer<()> {
         let agent = self.agent(&r.agent)?;
         let skill = self.bindings.get(&r.id).unwrap_or(&agent.skill);
+        if self.pins.get(&r.id) != Some(&self.revision(skill)?.digest) {
+            return Err("skill revision changed, request a new run".into());
+        }
         self.policy.require(
             &r.agent,
             &r.task,

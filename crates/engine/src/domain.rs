@@ -37,6 +37,9 @@ pub struct Company {
     pub pending_packages: Vec<adapters::skills::Package>,
     pub policy: access::Policy,
     pub bindings: Args,
+    pub reviewed_skills: BTreeMap<String, std::collections::BTreeSet<String>>,
+    pub skill_checks: Vec<crate::skill_review::Check>,
+    pub snapshot_pins: Args,
     pub scheduled: std::collections::BTreeSet<String>,
     pub workspace: String,
     pub data: State,
@@ -178,6 +181,17 @@ impl Company {
         v["localGrants"] = self.slot_view();
         v["connections"] = json!(self.connections);
         v["transmissions"] = json!(self.transmissions);
+        let mut reviewed = self.reviewed_skills.clone();
+        for skill in self.data.skills.iter().filter(|s| s.reviewed) {
+            reviewed
+                .entry(skill.id.clone())
+                .or_default()
+                .insert(skill.digest.clone());
+        }
+        v["reviewedSkills"] = json!(reviewed);
+        v["snapshotPins"] = json!(self.snapshot_pins);
+        v["skillChecks"] = json!(self.skill_checks);
+        v["skillBindings"] = json!(self.bindings);
         v["manifests"] = json!(self.manifests);
         v["policy"] = self.policy.view();
         v["attempts"] = json!(self.attempts);
@@ -625,21 +639,8 @@ impl Company {
                     .ok_or("unknown message")?
                     .ack = true
             }
-            "review-skill" => {
-                let d = required(a, "digest")?;
-                check(
-                    self.manifests.get(d).is_none_or(|m| m["mode"] == "adapted"),
-                    "unsupported tool requirement",
-                )?;
-                check(
-                    self.data.skills.iter().any(|s| s.id == id && s.digest == d),
-                    "unknown digest",
-                )?;
-                for s in &mut self.data.skills {
-                    if s.id == id {
-                        s.reviewed = s.digest == d
-                    }
-                }
+            "review-skill" | "restore-skill" => {
+                self.activate_skill(a, action == "restore-skill")?
             }
             "note" | "note-pin" | "note-propose" => return self.change_memory(action, a, time),
             "pause-all" => self.data.paused = true,

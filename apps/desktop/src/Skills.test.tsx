@@ -1,0 +1,237 @@
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { Snapshot } from "./api";
+import { Editor } from "./Editor";
+import type { Skill, Run } from "./generated";
+import { Locale, type Language } from "./i18n";
+
+vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+beforeEach(() => {
+  document.documentElement.lang = "en";
+});
+afterEach(cleanup);
+const original: Skill = {
+  id: "draft",
+  name: "Draft",
+  path: "",
+  digest: "one",
+  text: "Summarize",
+  description: "Notes",
+  reviewed: true,
+};
+const copy: Skill = { ...original, id: "other", name: "Other" };
+const candidate: Skill = {
+  ...original,
+  digest: "two",
+  text: "Summarize accurately",
+  reviewed: false,
+};
+const run: Run = {
+  id: "r1",
+  status: "succeeded",
+  task: "private-task",
+  agent: "editor",
+  runtime: "demo",
+  input: "",
+  text: "",
+  destination: "",
+  fingerprint: "",
+  decision: "",
+  receipt: "",
+  created: 1,
+  expires: 0,
+  attempt: 1,
+};
+const check = {
+  id: "draft",
+  digest: "two",
+  base: "one",
+  run: "r1",
+  input: "Example data",
+  expected: "accurately",
+  passed: true,
+};
+const state: Snapshot = {
+  skills: [copy, original, candidate],
+  attempts: [
+    {
+      run: "r1",
+      started: 1,
+      ended: 2,
+      number: 1,
+      outcome: "succeeded",
+      skill_digest: "one",
+    },
+  ],
+  skillBindings: { r1: "draft" },
+  runs: [run],
+  agents: [],
+  messages: [],
+  notes: [],
+  schedules: [],
+  events: [],
+  tasks: [],
+  board: { flows: [], posts: [] },
+  paused: false,
+  used: 1,
+  limit: 10,
+};
+function show(
+  skill?: Skill,
+  override: Partial<Snapshot> = {},
+  lang: Language = "en",
+) {
+  const save = vi.fn();
+  render(
+    <Locale.Provider value={lang}>
+      <Editor
+        workspace="sandbox"
+        open={vi.fn()}
+        save={save}
+        s={{ ...state, ...override }}
+        panel={
+          skill
+            ? { kind: "skill", record: skill }
+            : { kind: "run", record: run }
+        }
+      />
+    </Locale.Provider>,
+  );
+  return save;
+}
+function enterExample() {
+  for (const [label, value] of [
+    [/Sanitized example/, check.input],
+    [/Expected instruction/, check.expected],
+  ] as const) {
+    const field = screen.getByLabelText(label);
+    expect(field.hasAttribute("required")).toBe(true);
+    fireEvent.change(field, { target: { value } });
+  }
+}
+it("proposes only against the exact run binding, without copying private task metadata", () => {
+  const save = show();
+  fireEvent.click(screen.getByText("Propose skill revision · Draft"));
+  const body = screen.getByLabelText(/SKILL.md/);
+  expect((body as HTMLTextAreaElement).value).toBe(original.text);
+  fireEvent.change(body, { target: { value: candidate.text } });
+  enterExample();
+  fireEvent.click(
+    screen.getByRole("button", { name: "Propose skill revision" }),
+  );
+  expect(save).toHaveBeenCalledWith("skill", {
+    id: "draft",
+    base: "one",
+    run: "r1",
+    text: candidate.text,
+    input: check.input,
+    expected: check.expected,
+  });
+});
+it("requires a binding and an active digest even for unique legacy attempts", () => {
+  for (const override of [
+    { skills: [original], skillBindings: undefined },
+    { skills: [{ ...original, reviewed: false }] },
+    { skillBindings: { r1: "missing" } },
+  ]) {
+    show(undefined, override);
+    expect(screen.queryByText(/Propose skill revision/)).toBeNull();
+    cleanup();
+  }
+});
+it("attributes activity by binding and digest, with only unambiguous legacy fallback", () => {
+  const cases: [Skill, Partial<Snapshot>, boolean][] = [
+    [original, {}, true],
+    [candidate, {}, false],
+    [copy, {}, false],
+    [original, { skillBindings: undefined }, false],
+    [original, { skillBindings: undefined, skills: [original] }, true],
+  ];
+  for (const [skill, override, matched] of cases) {
+    show(skill, override);
+    expect(screen.getByText(/Successful attempts/).textContent).toContain(
+      matched ? "1 / 1" : "0 / 0",
+    );
+    cleanup();
+  }
+});
+it("sends a literal check for the displayed unreviewed digest", () => {
+  const save = show(candidate);
+  fireEvent.click(
+    screen.getByText("Check skill text", { selector: "summary" }),
+  );
+  enterExample();
+  fireEvent.click(screen.getByRole("button", { name: "Check skill text" }));
+  expect(save).toHaveBeenCalledWith("skill-test", {
+    id: "draft",
+    digest: "two",
+    input: check.input,
+    expected: check.expected,
+  });
+});
+it("blocks failed and outdated proposals and ignores checks for aliases", () => {
+  for (const invalid of [
+    { ...check, passed: false },
+    { ...check, base: "older" },
+  ]) {
+    show(candidate, { skillChecks: [invalid] });
+    expect(screen.getByRole("alert")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Approve/ })).toBeNull();
+    cleanup();
+  }
+  const save = show(candidate, {
+    skillChecks: [check, { ...check, id: "other", passed: false }],
+  });
+  expect(screen.getByText("Instruction found")).toBeTruthy();
+  expect(screen.getByText(check.input)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: /Approve/ }));
+  expect(save).toHaveBeenCalledWith("review-skill", {
+    id: "draft",
+    digest: "two",
+  });
+});
+it("requires two clicks to restore a previously reviewed or active folder-backed revision", () => {
+  for (const skill of [candidate, { ...original, path: "sample" }]) {
+    const save = show(skill, {
+      skills: [skill],
+      reviewedSkills: { draft: ["two"] },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Restore snapshot" }));
+    expect(save).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+    expect(save).toHaveBeenCalledWith("restore-skill", {
+      id: "draft",
+      digest: skill.digest,
+      confirm: "restore-snapshot",
+    });
+    cleanup();
+  }
+  show(candidate, { reviewedSkills: { other: ["two"] } });
+  expect(screen.queryByRole("button", { name: "Restore snapshot" })).toBeNull();
+});
+it("shows the current offline pin despite stale panel data and allows folder reapproval", () => {
+  const save = show(candidate, {
+    skills: [{ ...candidate, reviewed: true, path: "sample" }],
+    snapshotPins: { draft: "two" },
+  });
+  expect(screen.getByText("Offline snapshot")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Restore snapshot" })).toBeNull();
+  fireEvent.click(
+    screen.getByRole("button", { name: "Approve and track folder again" }),
+  );
+  expect(save).toHaveBeenCalledWith("review-skill", {
+    id: "draft",
+    digest: "two",
+  });
+});
+it("localizes revision status and restore controls", () => {
+  for (const [lang, status, button] of [
+    ["de", "Früher genehmigt", "Gespeicherte Kopie wiederherstellen"],
+    ["vi", "Đã được duyệt trước đây", "Khôi phục bản lưu"],
+  ] as const) {
+    show(candidate, { reviewedSkills: { draft: ["two"] } }, lang);
+    expect(screen.getByText(status)).toBeTruthy();
+    expect(screen.getByRole("button", { name: button })).toBeTruthy();
+    cleanup();
+  }
+});

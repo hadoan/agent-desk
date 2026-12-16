@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useQuery } from "@tanstack/react-query";
-import type { State } from "./generated";
+import type { Skill, State } from "./generated";
 export type Args = Record<string, string>;
 export interface Step {
   failures?: string[];
@@ -99,6 +99,18 @@ export type Snapshot = State & {
     roles?: Record<string, SpendTotals>;
   };
   manifests?: Record<string, { mode: string }>;
+  skillBindings?: Record<string, string>;
+  snapshotPins?: Record<string, string>;
+  reviewedSkills?: Record<string, string[]>;
+  skillChecks?: {
+    id: string;
+    digest: string;
+    run: string;
+    base: string;
+    input: string;
+    expected: string;
+    passed: boolean;
+  }[];
   attempts?: {
     run: string;
     number: number;
@@ -114,6 +126,16 @@ export type Snapshot = State & {
   board: { flows: Flow[]; posts: Post[] };
 };
 export type Start = { utc: number; local: string; brief: boolean };
+export function skillStatus(s: Snapshot, skill: Skill) {
+  if (skill.reviewed)
+    return s.snapshotPins?.[skill.id] === skill.digest
+      ? "Offline snapshot"
+      : "reviewed";
+  const history = s.reviewedSkills?.[skill.id];
+  return Array.isArray(history) && history.includes(skill.digest)
+    ? "Previously approved"
+    : "unreviewed";
+}
 export type Adapter = {
   id: string;
   label: string;

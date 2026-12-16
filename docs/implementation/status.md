@@ -234,3 +234,7 @@ cargo test --locked --offline -p agentdesk-team-server tls::windows_enrollment::
 ## HTTP provider conformance · P4 / AD-05, AD-10
 
 Eight runtime tests including 70 synthetic HTTP/1.1 exchanges exercised fixed-path generation and discovery, fragmented Unicode, missing usage, interrupted streams, post-dispatch cancellation, status classification, nested tool refusal and credential separation. Disabled HTTP retries and tightened invalid credential and tool handling. All routes to ephemeral localhost listeners are test-only. Strict adapters Clippy and production cargo check passed. See docs/http-fixtures.md. No live model or paid request.
+
+## Skill improvement and offline rollback · P3 / AD-06, AD-11
+
+Proposal examples bind to a finished run, stable skill ID, active base and proposed digest. A check must match the instruction body independently of the example or header. Approval rechecks the proposal and invalidates unfinished work and unfulfilled decisions. Restore uses an explicitly confirmed previously reviewed snapshot. Backups with mismatched package metadata or reviewed text are refused. Three skill review tests plus 13 office tests and eight focused desktop tests passed. See docs/skills.md. Literal checks do not establish semantic quality.
