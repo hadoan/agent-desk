@@ -2,7 +2,7 @@
 //! collections in storage order, with no draft receipts or attempt history.
 use super::*;
 
-async fn collection<T: serde::de::DeserializeOwned>(
+pub(super) async fn collection<T: serde::de::DeserializeOwned>(
     db: &mut SqliteConnection,
     w: &str,
     kind: &str,

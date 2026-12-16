@@ -5,15 +5,21 @@ pub(crate) enum Selection {
     Task(String),
     Work(usize),
     Activity(usize),
+    Handoffs(usize),
     Run(String),
     // These projections retain the searchable rows across different terms
     // and offsets. Matching run evidence is fetched after slicing.
+    Inbox,
+    HandoffSearch,
     RunSearch,
     Search,
 }
 impl Selection {
     pub(crate) fn is_index(&self) -> bool {
-        matches!(self, Self::Search | Self::RunSearch)
+        matches!(
+            self,
+            Self::Search | Self::RunSearch | Self::Inbox | Self::HandoffSearch
+        )
     }
 }
 

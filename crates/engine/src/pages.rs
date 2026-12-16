@@ -24,6 +24,9 @@ fn selection(args: &Args) -> Option<Selection> {
         "work" if get(args, "query").is_empty() => Some(Selection::Work(offset()?)),
         "activity" if get(args, "query").is_empty() => Some(Selection::Activity(offset()?)),
         "activity" => Some(Selection::RunSearch),
+        "inbox" => Some(Selection::Inbox),
+        "handoffs" if get(args, "query").is_empty() => Some(Selection::Handoffs(offset()?)),
+        "handoffs" => Some(Selection::HandoffSearch),
         "search" => Some(Selection::Search),
         _ => None,
     }
@@ -417,8 +420,16 @@ impl Desk {
             p.generation == generation
                 && (p.selection.is_none()
                     || p.selection == requested
-                    || p.selection == Some(Selection::Search)
-                        && requested == Some(Selection::RunSearch))
+                    || matches!(
+                        (&p.selection, &requested),
+                        (Some(Selection::Search), Some(Selection::RunSearch))
+                            | (
+                                Some(
+                                    Selection::Search | Selection::Inbox | Selection::HandoffSearch
+                                ),
+                                Some(Selection::Handoffs(_) | Selection::HandoffSearch)
+                            )
+                    ))
         }) {
             Arc::clone(p)
         } else {

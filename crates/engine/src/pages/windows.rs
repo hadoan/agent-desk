@@ -183,6 +183,7 @@ impl Windows {
         let paths: &[&str] = match scope {
             "work" => &["/tasks"],
             "activity" => &["/runs"],
+            "handoffs" => &["/messages"],
             "memory" => &["/notes"],
             "search" => &SEARCH,
             _ => return Err("invalid view".into()),

@@ -156,6 +156,7 @@ impl Expected {
                             "note",
                             "run",
                             "inbox",
+                            "handoffs",
                             "skills",
                             "outbox",
                             "workflows",
