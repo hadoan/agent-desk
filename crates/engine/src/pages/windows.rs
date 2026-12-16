@@ -20,6 +20,8 @@ pub(super) struct Windows {
     search: OnceLock<(index::Index, Vec<usize>)>,
     related: HashMap<String, Vec<usize>>,
     overview: Vec<usize>,
+    unread: usize,
+    unread_ids: Option<Vec<String>>,
     open: usize,
     blocked: HashSet<usize>,
     failures: HashSet<usize>,
@@ -122,7 +124,11 @@ impl Windows {
                     failed || v["decision"] == "pending" || v["status"] == "manual"
                 }
                 "/agents" | "/schedules" => true,
-                "/messages" => v["ack"] == false,
+                "/messages" => {
+                    let unread = v["ack"] == false;
+                    this.unread += usize::from(unread);
+                    unread
+                }
                 "/board/posts" => v["status"] == "pending",
                 "/board/flows" => {
                     v["status"] == "active"
@@ -240,9 +246,13 @@ pub(super) struct WindowPlan {
 }
 
 impl Projection {
-    pub(super) fn initialize_window(&self, summary: &crate::store::WindowSummary) {
+    pub(super) fn initialize_window(&self, summary: crate::store::WindowSummary) {
         self.windows.get_or_init(|| {
-            let mut view = Windows::with_summary(&self.rows, Some(summary));
+            let mut view = Windows::with_summary(&self.rows, Some(&summary));
+            if matches!(self.selection, Some(Selection::Dashboard { .. })) {
+                view.unread = summary.unread;
+                view.unread_ids = summary.unread_ids;
+            }
             view.open = summary.open;
             view.selected_page = summary.selected_page;
             view
@@ -256,7 +266,7 @@ impl Projection {
 
     pub(super) fn plan(&self, args: &Args, known: bool) -> Answer<WindowPlan> {
         let scope = required(args, "view")?;
-        let overview = scope == "overview";
+        let overview = is_overview(scope);
         let settings = scope == "settings";
         let detail = matches!(scope, "task" | "note" | "run");
         let collection = matches!(scope, "skills" | "outbox" | "workflows" | "inbox");
@@ -277,15 +287,22 @@ impl Projection {
             .unwrap_or(0) as usize;
         let windows = self.windows.get_or_init(|| Windows::build(&self.rows));
         let (mut ids, start, total) = if overview {
-            (
-                if unchanged {
-                    vec![]
-                } else {
-                    windows.overview.clone()
-                },
-                0,
-                windows.overview.len(),
-            )
+            // Full projections (including inline workspaces) must match
+            // the one-preview SQLite projection, even on unchanged polls.
+            let mut ids = if unchanged {
+                vec![]
+            } else {
+                windows.overview.clone()
+            };
+            let mut total = windows.overview.len();
+            if scope != "overview" && !matches!(self.selection, Some(Selection::Dashboard { .. })) {
+                total -= windows.unread.saturating_sub(1);
+                let mut preview = false;
+                ids.retain(|&i| {
+                    self.rows[i].path != "/messages" || !std::mem::replace(&mut preview, true)
+                });
+            }
+            (ids, 0, total)
         } else if settings {
             let ids = super::settings::select(&self.rows);
             let total = ids.len();
@@ -440,7 +457,7 @@ impl Projection {
             unchanged,
         } = plan;
         let scope = required(args, "view")?;
-        let overview = scope == "overview";
+        let overview = is_overview(scope);
         let query = get(args, "query");
         let windows = self.windows.get().ok_or("missing window plan")?;
         let mut data = self.header.clone();
@@ -477,6 +494,30 @@ impl Projection {
             0
         };
         let mut bytes = 0;
+        // Notification membership is requested only after explicit opt-in.
+        // Never put message text into the identity list or repeat it on polls.
+        let alerts = if scope == "dashboard_alerts" && !unchanged && first == 0 {
+            let ids = if let Some(ids) = &windows.unread_ids {
+                json!(ids)
+            } else {
+                Value::Array(
+                    windows
+                        .overview
+                        .iter()
+                        .map(|&id| &self.rows[id])
+                        .filter(|row| row.path == "/messages")
+                        .map(|r| json!(r.id()))
+                        .collect(),
+                )
+            };
+            bytes = serde_json::to_vec(&ids).map_err(err)?.len();
+            if bytes > PAGE_BYTES {
+                return Err("request too large".into());
+            }
+            Some(ids)
+        } else {
+            None
+        };
         let mut end = first;
         let mut blocked = Vec::new();
         let mut failures = Vec::new();
@@ -493,7 +534,7 @@ impl Projection {
             if flag.is_some() {
                 bytes += serde_json::to_vec(row.id()).map_err(err)?.len() + 1;
             }
-            if bytes > 8 * 1024 * 1024 {
+            if bytes > PAGE_BYTES {
                 if end == first {
                     return Err("request too large".into());
                 }
@@ -510,6 +551,12 @@ impl Projection {
         }
         data["window"] = json!({"scope":scope,"token":self.generation,"total":total,"offset":start,
             "open_tasks":windows.open,"unchanged":unchanged,"blocked":blocked,"failures":failures});
+        if overview && scope != "overview" {
+            data["window"]["unread"] = json!(windows.unread);
+            if let Some(ids) = alerts {
+                data["window"]["unread_ids"] = ids;
+            }
+        }
         if end < ids.len() {
             data["window"]["more"] = json!(format!("{}.{}", key(), end));
         }

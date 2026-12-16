@@ -2,6 +2,7 @@
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Selection {
     Overview,
+    Dashboard { alerts: bool },
     Task(String),
     Work(usize),
     Activity(usize),

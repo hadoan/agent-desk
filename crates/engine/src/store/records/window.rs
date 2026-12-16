@@ -16,6 +16,8 @@ pub(crate) struct WindowSummary {
     pub done: HashSet<String>,
     pub failed_tasks: HashSet<String>,
     pub open: usize,
+    pub unread: usize,
+    pub unread_ids: Option<Vec<String>>,
     pub selected_page: Option<(usize, usize)>,
 }
 
@@ -159,33 +161,97 @@ async fn history(
     Ok(())
 }
 
-async fn unread_positions(db: &mut SqliteConnection, w: &str) -> Answer<Vec<i64>> {
-    sqlx::query_scalar(
-        "SELECT position FROM workspace_records INDEXED BY dashboard_messages
-         WHERE slug=? AND kind='messages' AND json_extract(payload,'$.ack')=0
-         ORDER BY position",
+// SQLite can count compact index entries without seeking into every body.
+// Check membership against the validated workspace manifest in the same read.
+async fn unread_count(db: &mut SqliteConnection, w: &str, total: usize) -> Answer<usize> {
+    let (n, unread): (i64, i64) = sqlx::query_as(
+        "SELECT count(*), count(*)-coalesce(sum(ack),0)
+         FROM message_summary INDEXED BY message_order WHERE slug=?",
     )
     .bind(w)
-    .fetch_all(&mut *db)
+    .fetch_one(db)
     .await
-    .map_err(err)
+    .map_err(err)?;
+    if n as usize != total {
+        return Err(INVALID.into());
+    }
+    Ok(unread as usize)
 }
 
-// Validated positions are contiguous. Each unread row shifts later archive
-// ranks by one. Walk only the unread index and the requested archive slice,
-// even for a jump to the last page. Windows restores unread-first order.
-fn handoffs(unread: &[i64], start: usize, total: usize) -> Vec<i64> {
-    let end = (start + selection::LIMIT).min(total);
-    let mut positions = unread[start.min(unread.len())..end.min(unread.len())].to_vec();
-    let mut skipped = 0;
-    for rank in start.saturating_sub(unread.len())..end.saturating_sub(unread.len()) {
-        while skipped < unread.len() && unread[skipped] <= (rank + skipped) as i64 {
-            skipped += 1;
+async fn unread_messages(
+    db: &mut SqliteConnection,
+    w: &str,
+    total: usize,
+    compact: bool,
+    alerts: bool,
+    summary: &mut WindowSummary,
+) -> Answer<Vec<Message>> {
+    summary.unread = unread_count(db, w, total).await?;
+    if alerts {
+        let ids: Vec<String> = sqlx::query_scalar(
+            "SELECT record_id FROM message_summary WHERE slug=? AND ack=0 ORDER BY position",
+        )
+        .bind(w)
+        .fetch_all(&mut *db)
+        .await
+        .map_err(err)?;
+        if ids.len() != summary.unread {
+            return Err(INVALID.into());
         }
-        positions.push((rank + skipped) as i64);
+        summary.unread_ids = Some(ids);
     }
-    positions.sort_unstable();
-    positions
+    let take = if compact {
+        summary.unread.min(1)
+    } else {
+        summary.unread
+    };
+    let positions: Vec<i64> = sqlx::query_scalar(
+        "SELECT position FROM message_summary WHERE slug=? AND ack=0 ORDER BY position LIMIT ?",
+    )
+    .bind(w)
+    .bind(take as i64)
+    .fetch_all(&mut *db)
+    .await
+    .map_err(err)?;
+    let messages = selected_rows(db, w, "messages", &positions, |m: &Message| &m.id).await?;
+    if messages.len() != take
+        || messages.iter().any(|m| m.ack)
+        || summary
+            .unread_ids
+            .as_ref()
+            .is_some_and(|ids| ids.first() != messages.first().map(|m| &m.id))
+    {
+        return Err(INVALID.into());
+    }
+    Ok(messages)
+}
+
+async fn handoffs(
+    db: &mut SqliteConnection,
+    w: &str,
+    start: usize,
+    total: usize,
+) -> Answer<Vec<Message>> {
+    let unread = unread_count(db, w, total).await?;
+    let positions: Vec<i64> = sqlx::query_scalar(
+        "SELECT position FROM message_summary INDEXED BY message_order
+         WHERE slug=? ORDER BY ack,position LIMIT ? OFFSET ?",
+    )
+    .bind(w)
+    .bind(selection::LIMIT as i64)
+    .bind(start as i64)
+    .fetch_all(&mut *db)
+    .await
+    .map_err(err)?;
+    // selected_rows returns storage order. Windows then stably partitions by ack.
+    let messages = selected_rows(db, w, "messages", &positions, |m: &Message| &m.id).await?;
+    if messages.len() != selection::LIMIT.min(total - start)
+        || messages.iter().filter(|m| !m.ack).count()
+            != unread.saturating_sub(start).min(selection::LIMIT)
+    {
+        return Err(INVALID.into());
+    }
+    Ok(messages)
 }
 
 // Ascending positions keep each collection in storage order, with
@@ -314,14 +380,19 @@ impl Desk {
         if count as usize != total {
             return Err(INVALID.into());
         }
-        let done = if matches!(selection, Selection::Overview | Selection::Inbox) {
+        let done = if matches!(
+            selection,
+            Selection::Overview | Selection::Dashboard { .. } | Selection::Inbox
+        ) {
             completed(&mut tx, w).await?
         } else {
             HashSet::new()
         };
         let mut selected_page = None;
         let positions = match selection {
-            Selection::Overview => dashboard(&mut tx, w, &done).await?,
+            Selection::Overview | Selection::Dashboard { .. } => {
+                dashboard(&mut tx, w, &done).await?
+            }
             Selection::Task(id) => sqlx::query_scalar::<_, i64>(
                 "SELECT position FROM workspace_records
                  WHERE slug=? AND kind='tasks' AND record_id=? ORDER BY position",
@@ -355,7 +426,7 @@ impl Desk {
         let tasks = selected_rows(&mut tx, w, "tasks", &positions, |t: &Task| &t.id).await?;
 
         let paths: &[&str] = match selection {
-            Selection::Overview => &[
+            Selection::Overview | Selection::Dashboard { .. } => &[
                 "/data/agents",
                 "/data/schedules",
                 "/board/flows",
@@ -400,23 +471,28 @@ impl Desk {
             Selection::RunSearch | Selection::Search => {
                 search::read(&mut tx, w, &mut state, *selection == Selection::RunSearch).await?;
             }
-            Selection::Overview | Selection::Inbox => {
+            Selection::Overview | Selection::Dashboard { .. } => {
                 history(&mut tx, w, &mut state, &mut summary).await?;
-                state.data.messages = if *selection == Selection::Overview {
-                    let positions = unread_positions(&mut tx, w).await?;
-                    selected_rows(&mut tx, w, "messages", &positions, |m: &Message| &m.id).await?
-                } else {
-                    search::collection(&mut tx, w, "messages").await?
-                };
+                state.data.messages = unread_messages(
+                    &mut tx,
+                    w,
+                    messages,
+                    matches!(selection, Selection::Dashboard { .. }),
+                    matches!(selection, Selection::Dashboard { alerts: true }),
+                    &mut summary,
+                )
+                .await?;
+            }
+            Selection::Inbox => {
+                history(&mut tx, w, &mut state, &mut summary).await?;
+                state.data.messages = search::collection(&mut tx, w, "messages").await?;
             }
             Selection::HandoffSearch => {
                 state.data.messages = search::collection(&mut tx, w, "messages").await?;
             }
             Selection::Handoffs(_) => {
                 let (start, total) = summary.selected_page.ok_or(INVALID)?;
-                let positions = handoffs(&unread_positions(&mut tx, w).await?, start, total);
-                state.data.messages =
-                    selected_rows(&mut tx, w, "messages", &positions, |m: &Message| &m.id).await?;
+                state.data.messages = handoffs(&mut tx, w, start, total).await?;
             }
             Selection::Activity(_) => {
                 let (start, total) = summary.selected_page.ok_or(INVALID)?;
@@ -458,24 +534,79 @@ impl Desk {
 mod tests {
     use super::*;
 
-    #[test]
-    fn handoff_ranks_match_stable_partition() {
-        for total in [0, 1, 49, 50, 51, 101, 255] {
-            for gap in [1, 2, 7, 53, 300] {
-                for phase in [0, 1, gap - 1] {
-                    let unread: Vec<i64> = (0..total as i64).filter(|i| i % gap == phase).collect();
-                    let mut ordered: Vec<_> = (0..total as i64).collect();
-                    ordered.sort_by_key(|i| i % gap != phase);
-                    for offset in 0..=total {
-                        let start = selection::page_start(offset, total);
-                        let mut expected =
-                            ordered[start..(start + selection::LIMIT).min(total)].to_vec();
-                        expected.sort_unstable();
-                        assert_eq!(handoffs(&unread, start, total), expected);
-                    }
-                }
+    #[tokio::test]
+    async fn message_index_keeps_preview_counts_and_order_across_rewrites() -> Answer<()> {
+        let root = tempfile::tempdir().unwrap();
+        let desk = Desk::at(root.path().to_owned(), || 0).await?;
+        let mut state =
+            Company::create("desk", &Args::from([("template".into(), "blank".into())]))?;
+        // Keep normalized storage even when the last handoff is removed.
+        state.data.tasks = (0..128)
+            .map(|i| Task {
+                id: format!("t{i}"),
+                ..Default::default()
+            })
+            .collect();
+        for (version, (total, gap)) in [(255, 300), (101, 2), (51, 7), (49, 1), (0, 1)]
+            .into_iter()
+            .enumerate()
+        {
+            state.data.messages = (0..total)
+                .map(|i| Message {
+                    id: format!("v{version}-{i}"),
+                    ack: i % gap == 0,
+                    ..Default::default()
+                })
+                .collect();
+            desk.save("desk", version as i64, &mut state, "update", "owner", 0)
+                .await?;
+            let mut ordered = state.data.messages.iter().collect::<Vec<_>>();
+            ordered.sort_by_key(|m| m.ack);
+            let ids = ordered
+                .iter()
+                .filter(|m| !m.ack)
+                .map(|m| m.id.clone())
+                .collect::<Vec<_>>();
+            for alerts in [false, true] {
+                let window = desk
+                    .load_window(
+                        "desk",
+                        version as i64 + 1,
+                        "1970-01",
+                        &Selection::Dashboard { alerts },
+                    )
+                    .await?
+                    .unwrap();
+                assert_eq!(window.summary.unread, ids.len());
+                assert_eq!(window.summary.unread_ids.as_ref(), alerts.then_some(&ids));
+                assert_eq!(window.state.data.messages.len(), ids.len().min(1));
+                assert_eq!(
+                    window.state.data.messages.first().map(|m| &m.id),
+                    ids.first()
+                );
+            }
+            for offset in [0, 1, 47, 50, 51, 100, 200, 254, 99999] {
+                let start = selection::page_start(offset, total);
+                let mut page = desk
+                    .load_window(
+                        "desk",
+                        version as i64 + 1,
+                        "1970-01",
+                        &Selection::Handoffs(offset),
+                    )
+                    .await?
+                    .unwrap()
+                    .state
+                    .data
+                    .messages;
+                page.sort_by_key(|m| m.ack);
+                assert_eq!(
+                    json!(page),
+                    json!(ordered[start..(start + selection::LIMIT).min(total)])
+                );
             }
         }
+        Ok(())
     }
 
     #[tokio::test]

@@ -9,6 +9,10 @@ use crate::store::WindowData;
 use std::sync::Arc;
 use tokio::sync::Mutex;
 
+fn is_overview(scope: &str) -> bool {
+    matches!(scope, "overview" | "dashboard" | "dashboard_alerts")
+}
+
 fn selection(args: &Args) -> Option<Selection> {
     let offset = || {
         args.get("offset")
@@ -19,6 +23,8 @@ fn selection(args: &Args) -> Option<Selection> {
     };
     match get(args, "view") {
         "overview" => Some(Selection::Overview),
+        "dashboard" => Some(Selection::Dashboard { alerts: false }),
+        "dashboard_alerts" => Some(Selection::Dashboard { alerts: true }),
         "task" => Some(Selection::Task(args.get("record")?.clone())),
         "run" => Some(Selection::Run(args.get("record")?.clone())),
         "work" if get(args, "query").is_empty() => Some(Selection::Work(offset()?)),
@@ -373,7 +379,7 @@ impl Desk {
         let unchanged = args.get("known") == Some(&generation);
         if window
             && (args.contains_key("part")
-                || get(args, "view") != "overview" && args.contains_key("known"))
+                || !is_overview(get(args, "view")) && args.contains_key("known"))
             && !unchanged
         {
             return Err("stale version".into());
@@ -435,10 +441,12 @@ impl Desk {
         } else {
             // Polling Today and opening individual reviews should not evict
             // the index under an active search. Keep only one cached projection.
-            let keep_index = cache.as_ref().is_some_and(|p| {
+            let keep_projection = cache.as_ref().is_some_and(|p| {
                 p.generation == generation
-                    && p.selection.as_ref().is_some_and(Selection::is_index)
-                    && requested.as_ref().is_some_and(|s| !s.is_index())
+                    && ((p.selection.as_ref().is_some_and(Selection::is_index)
+                        && requested.as_ref().is_some_and(|s| !s.is_index()))
+                        || (matches!(p.selection, Some(Selection::Dashboard { .. }))
+                            && matches!(requested, Some(Selection::Handoffs(_)))))
             });
             let limited = match requested.as_ref() {
                 Some(view) => self.load_window(w, version, &month, view).await?,
@@ -469,14 +477,14 @@ impl Desk {
                     let mut view = Projection::build(data, tasks, generation, size)?;
                     if let Some(summary) = summary {
                         view.selection = requested;
-                        view.initialize_window(&summary);
+                        view.initialize_window(summary);
                     }
                     Ok::<_, String>(view)
                 })
                 .await
                 .map_err(err)??,
             );
-            if !keep_index {
+            if !keep_projection {
                 *cache = Some(Arc::clone(&projection));
             }
             projection
@@ -493,8 +501,7 @@ impl Desk {
             snapshot.page(w, version, size, index, unchanged)?
         };
         // The rolling retained history can expire independently of writes.
-        if index == 0 && (!window || get(args, "view") == "overview" && !args.contains_key("part"))
-        {
+        if index == 0 && (!window || is_overview(get(args, "view")) && !args.contains_key("part")) {
             page["events"] = self
                 .activity_rows(w, version.saturating_add(1), 250)
                 .await?;
