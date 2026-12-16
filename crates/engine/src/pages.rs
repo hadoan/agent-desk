@@ -104,6 +104,10 @@ impl Row {
         }
     }
 
+    fn acknowledged(&self) -> bool {
+        self.json()["ack"] == true
+    }
+
     fn id(&self) -> &str {
         match &self.payload {
             Payload::Json(v) => v["id"].as_str().unwrap_or_default(),
@@ -153,6 +157,45 @@ impl Projection {
         let prior = self.generation.split('.').nth(1)?.parse::<i64>().ok()?;
         (prior < version && self.generation == format!("{workspace}.{prior}.{month}.{size}"))
             .then_some(prior)
+    }
+
+    // Apply message positions before task appends move the later groups.
+    // A failed patch discards this exclusively owned projection in full.
+    fn patch_messages(&mut self, messages: Vec<(usize, Message)>, size: usize) -> Answer<bool> {
+        if messages.is_empty() {
+            return Ok(true);
+        }
+        let Some(start) = self.rows.iter().position(|row| row.path == "/messages") else {
+            return Ok(false);
+        };
+        let mut changed = Vec::with_capacity(messages.len());
+        let mut resize = false;
+        for (position, message) in messages {
+            let Some(id) = start.checked_add(position) else {
+                return Ok(false);
+            };
+            let Some(row) = self.rows.get_mut(id) else {
+                return Ok(false);
+            };
+            if row.path != "/messages"
+                || row.id() != message.id
+                || !message.ack
+                || changed.last().is_some_and(|&last| last >= id)
+            {
+                return Ok(false);
+            }
+            let replacement = Row::new("/messages", None, json!(message))?;
+            resize |= row.cost != replacement.cost;
+            *row = replacement;
+            changed.push(id);
+        }
+        if resize && self.selection.is_none() {
+            self.offsets = Self::offsets(&self.rows, size);
+        }
+        if let Some(windows) = self.windows.get_mut() {
+            windows.messages_changed(&self.rows, &changed);
+        }
+        Ok(true)
     }
 
     fn patch_tasks(
@@ -417,6 +460,9 @@ impl Desk {
             let next = generation.clone();
             *cache = tokio::task::spawn_blocking(move || -> Answer<Option<Arc<Projection>>> {
                 let projection = Arc::get_mut(&mut snapshot).ok_or("invalid snapshot")?;
+                if !projection.patch_messages(delta.messages, size)? {
+                    return Ok(None);
+                }
                 projection.header["paused"] = json!(delta.paused);
                 projection.header["limit"] = json!(delta.limit);
                 Ok(projection

@@ -202,6 +202,11 @@ impl Desk {
             return self.snapshot_page(&w, &args).await;
         }
         if actor == "owner" {
+            if a == Action::Ack
+                && let Some(result) = self.acknowledge(&w, &args).await?
+            {
+                return Ok(result);
+            }
             if matches!(
                 a,
                 Action::Task | Action::Claim | Action::Complete | Action::Release

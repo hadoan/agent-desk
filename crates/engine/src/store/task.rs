@@ -1,12 +1,44 @@
-//! Narrow write path for owner task commands. An active workflow or pending
+//! Narrow write path for owner tasks and acknowledgements. A workflow or pending
 //! attempt can change other records during settlement, so use the aggregate
 //! path whenever either could participate.
 use super::*;
+mod ack;
 
 pub(crate) struct Delta {
     pub tasks: Vec<(usize, Task)>,
+    pub messages: Vec<(usize, Message)>,
     pub paused: bool,
     pub limit: u32,
+}
+
+// Read the latest payload for each changed position. Use the revision index
+// even for very deep histories where ordering by position could favor a scan.
+async fn changes<T: serde::de::DeserializeOwned>(
+    db: &mut sqlx::SqliteConnection,
+    w: &str,
+    kind: &str,
+    from: i64,
+    id: fn(&T) -> &str,
+) -> Answer<Vec<(usize, T)>> {
+    let rows: Vec<(i64, String, String)> = sqlx::query_as(
+        "SELECT position,record_id,payload FROM workspace_records INDEXED BY record_changes
+         WHERE slug=? AND kind=? AND revision>? ORDER BY position",
+    )
+    .bind(w)
+    .bind(kind)
+    .bind(from)
+    .fetch_all(db)
+    .await
+    .map_err(err)?;
+    rows.into_iter()
+        .map(|(position, key, raw)| {
+            let record = serde_json::from_str(&raw).map_err(err)?;
+            if id(&record) != key {
+                return Err("storage or format error".into());
+            }
+            Ok((usize::try_from(position).map_err(err)?, record))
+        })
+        .collect()
 }
 
 impl Desk {
@@ -176,8 +208,8 @@ impl Desk {
         Ok(Some(reply))
     }
 
-    // General commits advance task_base. Later edits and appends never
-    // reorder tasks, so a single read can coalesce repeated edits by position.
+    // General commits advance task_base. Task edits and acknowledgements
+    // preserve storage order, so coalesce changes by position in one snapshot.
     pub(crate) async fn task_delta(&self, w: &str, from: i64, to: i64) -> Answer<Option<Delta>> {
         let mut tx = self.pool.begin().await.map_err(err)?;
         let header: Option<(bool, u32)> = sqlx::query_as(
@@ -193,21 +225,12 @@ impl Desk {
         let Some((paused, limit)) = header else {
             return Ok(None);
         };
-        let rows:Vec<(i64,String)>=sqlx::query_as(
-            "SELECT position,payload FROM workspace_records WHERE slug=? AND kind='tasks' AND revision>? ORDER BY position")
-            .bind(w).bind(from).fetch_all(&mut *tx).await.map_err(err)?;
+        let tasks = changes(&mut tx, w, "tasks", from, |t: &Task| &t.id).await?;
+        let messages = changes(&mut tx, w, "messages", from, |m: &Message| &m.id).await?;
         tx.commit().await.map_err(err)?;
-        let delta = rows
-            .into_iter()
-            .map(|(i, raw)| {
-                Ok((
-                    usize::try_from(i).map_err(err)?,
-                    serde_json::from_str(&raw).map_err(err)?,
-                ))
-            })
-            .collect::<Answer<Vec<_>>>()?;
         Ok(Some(Delta {
-            tasks: delta,
+            tasks,
+            messages,
             paused,
             limit,
         }))

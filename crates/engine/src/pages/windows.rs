@@ -17,6 +17,8 @@ const SEARCH: [&str; 9] = [
 #[derive(Default)]
 pub(super) struct Windows {
     order: HashMap<&'static str, Vec<usize>>,
+    // Postings use projection row IDs. Keep display rank separate so an
+    // acknowledgement never shifts every following message's postings.
     search: OnceLock<(index::Index, Vec<usize>)>,
     related: HashMap<String, Vec<usize>>,
     overview: Vec<usize>,
@@ -32,6 +34,39 @@ fn text<'a>(v: &'a Value, k: &str) -> &'a str {
     v[k].as_str().unwrap_or_default()
 }
 impl Windows {
+    fn ranks(order: &HashMap<&'static str, Vec<usize>>, len: usize) -> Vec<usize> {
+        let mut ranks = vec![usize::MAX; len];
+        for (rank, &id) in SEARCH
+            .iter()
+            .filter_map(|path| order.get(path))
+            .flatten()
+            .enumerate()
+        {
+            ranks[id] = rank;
+        }
+        ranks
+    }
+
+    pub(super) fn messages_changed(&mut self, rows: &[Row], changed: &[usize]) {
+        // The only allowed transition is unread to acknowledged. Storage
+        // IDs remain stable. Merge newly acknowledged rows into the tail.
+        let Some(ids) = self.order.get_mut("/messages") else {
+            return;
+        };
+        ids.sort_unstable_by_key(|&id| (rows[id].acknowledged(), id));
+        self.unread = ids.partition_point(|&id| !rows[id].acknowledged());
+        self.overview.retain(|i| changed.binary_search(i).is_err());
+        if let Some((index, ranks)) = self.search.get_mut() {
+            let first = ids.iter().map(|&id| ranks[id]).min().unwrap_or_default();
+            for (offset, &id) in ids.iter().enumerate() {
+                ranks[id] = first + offset;
+            }
+            for &id in changed {
+                index.insert(id, &rows[id].json());
+            }
+        }
+    }
+
     pub(super) fn tasks_changed(
         &mut self,
         rows: &[Row],
@@ -46,22 +81,16 @@ impl Windows {
             *self = Self::build(rows);
             self.search = search;
         }
-        let Some((index, order)) = self.search.get_mut() else {
+        let Some((index, ranks)) = self.search.get_mut() else {
             return;
         };
-        let agents = self.order.get("/agents").map_or(0, Vec::len);
         let count = self.order.get("/tasks").map_or(0, Vec::len);
         if count > old_count {
-            index.make_room(agents + old_count, count - old_count);
-            order.clear();
-            for path in SEARCH {
-                if let Some(ids) = self.order.get(path) {
-                    order.extend_from_slice(ids);
-                }
-            }
+            index.make_room(old_count, count - old_count);
+            *ranks = Self::ranks(&self.order, rows.len());
         }
         for &position in changed {
-            index.insert(agents + position, &rows[position].json());
+            index.insert(position, &rows[position].json());
         }
     }
 
@@ -154,7 +183,7 @@ impl Windows {
             match *k {
                 "/runs" | "/skills" => ids.reverse(),
                 "/notes" => ids.sort_by_key(|i| rows[*i].json()["pinned"] != true),
-                "/messages" => ids.sort_by_key(|i| rows[*i].json()["ack"] == true),
+                "/messages" => ids.sort_by_key(|i| rows[*i].acknowledged()),
                 _ => {}
             }
         }
@@ -162,22 +191,18 @@ impl Windows {
     }
 
     fn hits(&self, rows: &[Row], query: &str) -> Vec<usize> {
-        let (index, order) = self.search.get_or_init(|| {
+        let (index, ranks) = self.search.get_or_init(|| {
             let mut index = index::Index::default();
-            let mut order = vec![];
             for path in SEARCH {
                 for &id in self.order.get(path).into_iter().flatten() {
-                    index.insert(order.len(), &rows[id].json());
-                    order.push(id);
+                    index.insert(id, &rows[id].json());
                 }
             }
-            (index, order)
+            (index, Self::ranks(&self.order, rows.len()))
         });
-        index
-            .matches(query)
-            .into_iter()
-            .map(|pos| order[pos])
-            .collect()
+        let mut hits = index.matches(query);
+        hits.sort_unstable_by_key(|&id| ranks[id]);
+        hits
     }
     fn select(
         &self,
@@ -713,6 +738,79 @@ mod tests {
         assert_eq!(third["tasks"][0]["id"], "row-111");
         assert_ne!(third["window"]["token"], second["window"]["token"]);
         assert_eq!(window(&reader, "work", "replacement")?, second);
+        assert!(!Arc::ptr_eq(
+            &before,
+            &anchor(desk.pages.lock().await.as_deref().unwrap())
+        ));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn acknowledgement_keeps_postings_and_reorders_only_the_message_group() -> Answer<()> {
+        let root = tempfile::tempdir().unwrap();
+        let desk = Desk::at(root.path().to_owned(), || 100).await?;
+        let writer = Desk::at(root.path().to_owned(), || 100).await?;
+        let mut state = Company::create("lab", &Args::from([("template".into(), "blank".into())]))?;
+        state.data.tasks.push(task("one", "shared note"));
+        state.data.messages = (0..200)
+            .map(|i| Message {
+                id: format!("msg-{i}"),
+                ack: i % 3 == 0,
+                text: "shared Straße".into(),
+                ..Default::default()
+            })
+            .collect();
+        desk.save("lab", 0, &mut state, "init", "owner", 100)
+            .await?;
+        let query = |term: &str| {
+            Args::from([
+                ("view".into(), "search".into()),
+                ("query".into(), term.into()),
+            ])
+        };
+        let ack = |id: &str| Request {
+            workspace: "lab".into(),
+            action: "ack".into(),
+            args: Args::from([("id".into(), id.into())]),
+        };
+        let first = desk.snapshot_page("lab", &query("strasse")).await?;
+        assert_eq!(first["messages"][0]["id"], "msg-1");
+        let before = anchor(desk.pages.lock().await.as_deref().unwrap());
+        writer.call(ack("msg-2")).await?;
+        writer.call(ack("msg-1")).await?;
+        // A dashboard refresh arrives before the next search in the desktop.
+        let dashboard = desk
+            .snapshot_page("lab", &Args::from([("view".into(), "dashboard".into())]))
+            .await?;
+        assert_eq!(dashboard["window"]["unread"], 131);
+        assert_eq!(dashboard["messages"][0]["id"], "msg-4");
+        let next = desk.snapshot_page("lab", &query("straße")).await?;
+        assert_eq!(next["messages"][0]["id"], "msg-4");
+        let mut late = query("straße");
+        late.insert("offset".into(), "131".into());
+        let archive = desk.snapshot_page("lab", &late).await?;
+        for i in 0..4 {
+            assert_eq!(archive["messages"][i]["id"], format!("msg-{i}"));
+            assert_eq!(archive["messages"][i]["ack"], true);
+        }
+        let matches = desk.snapshot_page("lab", &query("msg-1")).await?;
+        assert!(
+            matches["messages"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|m| m["ack"] == false)
+        );
+        assert!(Arc::ptr_eq(
+            &before,
+            &anchor(desk.pages.lock().await.as_deref().unwrap())
+        ));
+        // A reader holding the old projection prevents in-place mutation.
+        let reader = desk.pages.lock().await.clone().unwrap();
+        writer.call(ack("msg-4")).await?;
+        let newer = desk.snapshot_page("lab", &query("strasse")).await?;
+        assert_eq!(newer["messages"][0]["id"], "msg-5");
+        assert_eq!(window(&reader, "search", "strasse")?, next);
         assert!(!Arc::ptr_eq(
             &before,
             &anchor(desk.pages.lock().await.as_deref().unwrap())
