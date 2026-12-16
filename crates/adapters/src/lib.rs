@@ -3,6 +3,8 @@ pub mod git;
 pub mod github;
 #[cfg(windows)]
 mod native;
+#[cfg(windows)]
+pub use native::recovery::recover as recover_native;
 mod process;
 pub mod restricted;
 pub mod runtime;

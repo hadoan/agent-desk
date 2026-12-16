@@ -206,3 +206,11 @@ Current local Windows x64 build through d9a8c2d, 2026-12-16. These files superse
 - The two hosts have distinct boundaries. Native programs can access OS and private package resources. Only the import-free WebAssembly host has a one-slot unattended path. No vendor CLI, paid request, company checkout, live MCP connection, private credential or external publication was exercised.
 
 **Resume** with git status -sb and pwsh -NoProfile -File scripts/verify.ps1. Read docs/native.md, docs/restricted.md and the phase table above. ALL remains incomplete. The next local engineering step is crash cleanup for interrupted Windows staging and temporary profiles, with a durable identity record and forced-exit tests in a disposable Windows environment. Verify installation, upgrade and removal there too. No disposable VM was available in this session. Keep vendor CLI execution in Manual pending per-client isolation, supported authentication and separate owner-approved test scope. Live provider and team enrollment, GitHub Projects and remote PR reconciliation, full cross-user testing, production notices, signing and publication decisions remain open.
+
+## Forced-exit recovery · P4 / P5 / AD-07, AD-10, AD-13
+
+Windows native runs now journal the stage, image and profile under the private data root before use. Startup and doctor skip live exclusive leases, clean verified abandoned objects and report ambiguous cases. The native output reader also preserves the output-limit error when a broken pipe causes a failed process exit. See docs/native.md.
+
+- cargo test --locked -p adapters --lib passed 23 tests including seven recovery cases. Strict adapter and engine Clippy passed.
+- pwsh -NoProfile -File scripts/restricted.ps1 -Native -ForceExit -WaitForLease passed. The script terminated only its own synthetic broker. Windows terminated the child. The stage and profile survived the crash, disappeared on restart and remained absent after another restart. After the 105-second lease, one run remained failed with two attempts (handoff and native execution), no replay.
+- This used a disposable application root and temporary AppContainer on the Windows host. It did not simulate sudden disk power loss or a machine reboot. Recovery covers newly journaled resources only. Legacy or unverifiable artifacts require separate review.

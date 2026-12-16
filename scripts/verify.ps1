@@ -17,6 +17,7 @@ if($IsWindows){
     if($LASTEXITCODE){throw 'Cargo metadata failed'}
     Invoke-Verified pwsh -NoProfile -File scripts/restricted.ps1 -Cli (Join-Path $target 'debug/agentdesk.exe')
     Invoke-Verified pwsh -NoProfile -File scripts/restricted.ps1 -Cli (Join-Path $target 'debug/agentdesk.exe') -Native
+    Invoke-Verified pwsh -NoProfile -File scripts/restricted.ps1 -Cli (Join-Path $target 'debug/agentdesk.exe') -Native -ForceExit
 }
 foreach($job in 'check:contracts','typecheck','lint','test','build'){Invoke-Verified pnpm run $job}
 Invoke-Verified pnpm --dir apps/desktop exec tauri info

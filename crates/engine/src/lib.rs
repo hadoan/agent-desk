@@ -29,6 +29,7 @@ pub type Args = BTreeMap<String, String>;
 #[derive(Clone)]
 pub struct Desk {
     pool: SqlitePool,
+    startup_cleanup: Value,
     root: PathBuf,
     clock: fn() -> i64,
 }
@@ -84,7 +85,7 @@ impl Desk {
             match a.as_str() {
                 "doctor" => {
                     return Ok(
-                        json!({"version":env!("CARGO_PKG_VERSION"),"root":self.root,"schema":4,"health":self.integrity().await?,"warning":"Optional providers disabled. Select Manual or Demo."}),
+                        json!({"version":env!("CARGO_PKG_VERSION"),"root":self.root,"schema":4,"native_cleanup":{"startup":self.startup_cleanup,"current":Self::cleanup_native(&self.root).await},"health":self.integrity().await?,"warning":"Optional providers disabled. Select Manual or Demo."}),
                     );
                 }
                 "workspaces" => return Ok(json!(self.spaces().await?)),

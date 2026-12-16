@@ -1,10 +1,11 @@
 //! One pinned, self-contained Windows executable. No shell, arguments, inherited
 //! environment, persistent profile reuse or broad package grants. Fail closed if
 //! LPAC, explicit handles, child restrictions or atomic job placement fail.
+pub(crate) mod recovery;
 use sha2::{Digest, Sha256};
 use std::{
     ffi::{OsStr, c_void},
-    fs::{self, OpenOptions},
+    fs::OpenOptions,
     io::{Read, Write},
     mem::{size_of, size_of_val},
     os::windows::{
@@ -52,12 +53,11 @@ fn check(ok: i32, label: &str) -> Result<()> {
         Ok(())
     }
 }
-struct Package(PSID, Vec<u16>);
+struct Package(PSID);
 impl Drop for Package {
     fn drop(&mut self) {
         unsafe {
             FreeSid(self.0);
-            DeleteAppContainerProfile(self.1.as_ptr());
         }
     }
 }
@@ -69,18 +69,12 @@ impl Drop for Attributes {
 }
 
 impl Package {
-    fn new() -> Result<Self> {
-        // A unique name derived from OS randomness prevents reuse of previous
-        // package ACLs or loopback exemptions. The temporary profile is removed on drop.
-        let mut random = [0u8; 16];
-        getrandom::fill(&mut random).map_err(|_| "randomness unavailable")?;
-        let name = wide(format!(
-            "AgentDesk.Run.{:032x}",
-            u128::from_le_bytes(random)
-        ));
+    fn new(lease: &mut recovery::Lease) -> Result<Self> {
+        let name = lease.profile();
+        lease.arm_profile().map_err(|_| "profile journal")?;
         let mut sid = null_mut();
         // SAFETY: name is NUL terminated. A successful call transfers a FreeSid allocation.
-        if unsafe {
+        let hr = unsafe {
             CreateAppContainerProfile(
                 name.as_ptr(),
                 name.as_ptr(),
@@ -89,12 +83,18 @@ impl Package {
                 0,
                 &mut sid,
             )
-        } != 0
-            || sid.is_null()
-        {
+        };
+        if hr as u32 == 0x800700b7 {
+            // A pre-existing profile is never our cleanup target.
+            lease
+                .disarm_profile()
+                .map_err(|_| "profile collision journal")?;
+            return Err("existing package refused".into());
+        }
+        if hr != 0 || sid.is_null() {
             return Err("package sid".into());
         }
-        Ok(Self(sid, name))
+        Ok(Self(sid))
     }
     fn sid(&self) -> Result<String> {
         let mut encoded = null_mut();
@@ -233,30 +233,21 @@ pub(super) fn exchange(exe: &Path, pin: &str, body: String, cancel: &AtomicBool)
     if cancel.load(Ordering::Acquire) {
         return Err("cancelled".into());
     }
-    let package = Package::new()?;
-    let dir = tempfile::Builder::new()
-        .prefix("agentdesk-lpac-")
-        .tempdir()
-        .map_err(|_| "private root")?;
-    if dir.path().to_string_lossy().starts_with(['\\', '/']) {
-        return Err("local staging required".into());
-    }
+    let root = exe.parent().ok_or("provider root")?;
+    let mut dir = recovery::Lease::begin(root).map_err(|_| "native journal")?;
     let file = dir.path().join("provider.exe");
     let source = OpenOptions::new()
         .read(true)
         .share_mode(1)
         .open(exe)
         .map_err(|_| "provider unavailable")?;
-    let mut staged = OpenOptions::new()
-        .create_new(true)
-        .write(true)
-        .open(&file)
-        .map_err(|_| "staging")?;
+    let mut staged = dir.create_image().map_err(|_| "staging")?;
     let n = std::io::copy(&mut source.take(134217729), &mut staged).map_err(|_| "copy")?;
     drop(staged);
     if n == 0 || n > 134217728 {
         return Err("executable size".into());
     }
+    let package = Package::new(&mut dir)?;
     package.readonly(&file)?;
     package.readonly(dir.path())?;
     let mut guard = OpenOptions::new()
@@ -419,15 +410,19 @@ pub(super) fn exchange(exe: &Path, pin: &str, body: String, cancel: &AtomicBool)
             WAIT_TIMEOUT => continue,
             WAIT_OBJECT_0 => {
                 let mut code = 0;
-                if unsafe { GetExitCodeProcess(process.as_raw_handle(), &mut code) } == 0
-                    || code != 0
-                {
-                    break Err(format!("provider exited ({code:x})"));
-                }
-                break response.map(Ok).unwrap_or_else(|| {
+                let exit_ok = unsafe { GetExitCodeProcess(process.as_raw_handle(), &mut code) }
+                    != 0
+                    && code == 0;
+                // A writer may exit with a broken pipe after we reject its
+                // oversized response. Preserve the protocol error in that race.
+                let output = response.map(Ok).unwrap_or_else(|| {
                     rx.recv_timeout(Duration::from_secs(1))
                         .unwrap_or_else(|_| Err("missing output".into()))
                 });
+                if !exit_ok && output.is_ok() {
+                    break Err(format!("provider exited ({code:x})"));
+                }
+                break output;
             }
             _ => break Err("process wait".into()),
         }
@@ -442,6 +437,8 @@ pub(super) fn exchange(exe: &Path, pin: &str, body: String, cancel: &AtomicBool)
         return Err("input delivery".into());
     }
     drop((thread, process, guard));
-    fs::remove_file(file).map_err(|_| "stage cleanup")?;
+    drop(package);
+    dir.finish()
+        .map_err(|e| format!("stage cleanup ({:?})", e.raw_os_error()))?;
     result
 }

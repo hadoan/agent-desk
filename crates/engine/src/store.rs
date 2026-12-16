@@ -34,7 +34,27 @@ impl Desk {
         .await
         .map_err(err)?;
         sqlx::migrate!().run(&pool).await.map_err(err)?;
-        Ok(Self { pool, root, clock })
+        let startup_cleanup = Self::cleanup_native(&root).await;
+        Ok(Self {
+            pool,
+            root,
+            clock,
+            startup_cleanup,
+        })
+    }
+    pub(crate) async fn cleanup_native(root: &std::path::Path) -> Value {
+        #[cfg(windows)]
+        {
+            let path = root.to_path_buf();
+            tokio::task::spawn_blocking(move || json!(adapters::recover_native(&path)))
+                .await
+                .unwrap_or_else(|_| json!({"pending":1}))
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = root;
+            Value::Null
+        }
     }
     pub(crate) async fn spaces(&self) -> Answer<Vec<String>> {
         sqlx::query_scalar("SELECT slug FROM spaces ORDER BY slug")
