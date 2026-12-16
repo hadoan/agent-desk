@@ -4,18 +4,22 @@ use contracts::Message;
 // Fifty-eight unread messages interleaved with more than nine archive pages.
 const COUNT: usize = 521;
 
-fn populate(snapshot: &mut Value) {
-    let data = &mut snapshot["data"];
-    data["messages"] = json!(
+fn messages(acknowledged: impl Fn(usize) -> bool) -> Value {
+    json!(
         (0..COUNT)
             .map(|i| Message {
                 id: format!("m-{i}"),
                 text: format!("{} number {i}.", if i % 2 == 0 { "Büro" } else { "Office" }),
-                ack: i % 9 != 0,
+                ack: acknowledged(i),
                 ..Default::default()
             })
             .collect::<Vec<_>>()
-    );
+    )
+}
+
+fn populate(snapshot: &mut Value) {
+    let data = &mut snapshot["data"];
+    data["messages"] = messages(|i| i % 9 != 0);
     data["tasks"].as_array_mut().unwrap().push(json!(Task {
         id: "finished".into(),
         status: "done".into(),
@@ -111,6 +115,181 @@ fn ids<'a>(page: &'a Value, field: &str) -> Vec<&'a str> {
         .iter()
         .map(|row| row["id"].as_str().unwrap())
         .collect()
+}
+
+const DASHBOARDS: [&str; 2] = ["dashboard", "dashboard_alerts"];
+
+// Derive the entire expected reply from the original owner view, including
+// event order, badge inputs, failures, deadlines and the pinned generation.
+fn compact(mut overview: Value, scope: &str) -> Value {
+    let unread = ids(&overview, "messages");
+    let count = unread.len();
+    let alert_ids = (scope == "dashboard_alerts").then(|| json!(unread));
+    overview["messages"].as_array_mut().unwrap().truncate(1);
+    let meta = &mut overview["window"];
+    meta["scope"] = json!(scope);
+    meta["unread"] = json!(count);
+    meta["total"] = json!(meta["total"].as_u64().unwrap() - count.saturating_sub(1) as u64);
+    if let Some(ids) = alert_ids {
+        meta["unread_ids"] = ids;
+    }
+    overview
+}
+
+#[tokio::test]
+async fn compact_dashboards_keep_decisions_events_and_scoped_alert_ids() -> Answer<()> {
+    let (root, warm) = inbox_fixture().await?;
+    let overview = cold_window(&root, &warm, json!({"view":"overview"})).await?;
+    let token = &overview["window"]["token"];
+    assert_eq!(rows(&overview, "messages").len(), 58);
+    assert_eq!(
+        ids(&overview, "runs"),
+        ["pending", "draft", "manual", "latest"]
+    );
+    assert_eq!(overview["window"]["failures"], json!(["latest"]));
+    assert_eq!(rows(&overview["board"], "posts").len(), 1);
+    assert_eq!(rows(&overview["board"], "flows").len(), 1);
+    assert!(!rows(&overview, "events").is_empty());
+    for view in DASHBOARDS {
+        let current = cold_window(&root, &warm, json!({"view":view})).await?;
+        assert_eq!(current, compact(overview.clone(), view));
+        let poll = cold_window(&root, &warm, json!({"view":view,"known":token})).await?;
+        assert_eq!(poll["window"]["unchanged"], true);
+        assert_eq!(poll["window"]["unread"], 58);
+        assert!(poll["window"].get("unread_ids").is_none());
+        assert_eq!(poll["events"], current["events"]);
+        assert!(rows(&poll, "messages").is_empty());
+        for invalid in [
+            json!({"view":view,"offset":"0"}),
+            json!({"view":view,"record":"draft"}),
+            json!({"view":view,"query":""}),
+            json!({"view":view,"known":token,"part":"invalid"}),
+        ] {
+            assert!(state(&warm, invalid).await.is_err());
+        }
+    }
+
+    // Neither a compact projection nor a retained search index can substitute
+    // for the original overview or a detail that needs complete evidence.
+    let reader = Desk::at(root.path().to_owned(), || 1770000000).await?;
+    for fields in [
+        json!({"view":"dashboard"}),
+        json!({"view":"dashboard_alerts"}),
+        json!({"view":"overview"}),
+        json!({"view":"dashboard"}),
+        json!({"view":"handoffs","offset":"57","known":token}),
+        json!({"view":"search","query":"Büro number 520."}),
+        json!({"view":"dashboard_alerts"}),
+        json!({"view":"run","record":"draft","known":token}),
+        json!({"view":"inbox"}),
+        json!({"view":"dashboard"}),
+    ] {
+        assert_eq!(
+            state(&reader, fields.clone()).await?,
+            state(&warm, fields.clone()).await?,
+            "{fields}"
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn dashboard_refresh_tracks_replacement_and_last_acknowledgement() -> Answer<()> {
+    let root = tempfile::tempdir().unwrap();
+    let writer = Desk::at(root.path().to_owned(), || 1770000000).await?;
+    writer
+        .call(request("lab", "init", json!({"template":"demo"})))
+        .await?;
+    seed(&root, |snapshot| {
+        snapshot["data"]["messages"] = messages(|i| i < COUNT - 2);
+    })
+    .await;
+    writer.call(request("lab", "pause-all", json!({}))).await?;
+    let reader = Desk::at(root.path().to_owned(), || 1770000000).await?;
+    let mut previous = state(&reader, json!({"view":"dashboard_alerts"})).await?;
+    assert_eq!(previous["window"]["unread_ids"], json!(["m-519", "m-520"]));
+    for (index, remaining) in [(1, 2), (0, 1), (0, 0)] {
+        let id = &previous["window"]["unread_ids"][index];
+        writer.call(request("lab", "ack", json!({"id":id}))).await?;
+        if remaining == 2 {
+            // Same count and same first message, but a new notification is due.
+            writer
+                .call(request(
+                    "lab",
+                    "handoff",
+                    json!({
+                        "task":"DEMO-1","agent":"cto","text":"New handoff"
+                    }),
+                ))
+                .await?;
+        }
+        let overview = cold_window(&root, &writer, json!({"view":"overview"})).await?;
+        assert_eq!(rows(&overview, "messages").len(), remaining);
+        assert!(!rows(&overview, "messages").iter().any(|m| m["id"] == *id));
+        if remaining == 2 {
+            assert_eq!(overview["messages"][0], previous["messages"][0]);
+        }
+        let token = &previous["window"]["token"];
+        for view in DASHBOARDS {
+            let refreshed = state(&reader, json!({"view":view,"known":token})).await?;
+            assert_eq!(refreshed["window"]["unchanged"], false);
+            assert_ne!(refreshed["window"]["token"], *token);
+            assert_eq!(refreshed, compact(overview.clone(), view));
+        }
+        previous = compact(overview, "dashboard_alerts");
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn dashboard_alerts_send_ids_once_even_when_the_preview_is_on_a_later_part() -> Answer<()> {
+    let root = tempfile::tempdir().unwrap();
+    let d = Desk::at(root.path().to_owned(), || 1770000000).await?;
+    d.call(request("lab", "init", json!({"template":"blank"})))
+        .await?;
+    // Enough blocked tasks to put messages on the second transport part.
+    seed(&root, |snapshot| {
+        let data = &mut snapshot["data"];
+        data["tasks"] = json!(
+            (0..COUNT)
+                .map(|i| Task {
+                    id: format!("blocked-{i}"),
+                    status: "open".into(),
+                    dependencies: "missing".into(),
+                    criteria: "x".repeat(16384),
+                    ..Default::default()
+                })
+                .collect::<Vec<_>>()
+        );
+        data["messages"] = messages(|_| false);
+    })
+    .await;
+    let first = state(&d, json!({"view":"dashboard_alerts"})).await?;
+    let meta = &first["window"];
+    assert_eq!(meta["unread"], COUNT);
+    assert_eq!(meta["total"], COUNT + 2); // Blocked tasks, owner and preview.
+    assert_eq!(
+        meta["unread_ids"],
+        json!((0..COUNT).map(|i| format!("m-{i}")).collect::<Vec<_>>())
+    );
+    assert!(rows(&first, "messages").is_empty());
+    assert!(meta["more"].is_string());
+    let next = json!({"view":"dashboard_alerts","known":meta["token"],"part":meta["more"]});
+    let tail = state(&d, next.clone()).await?;
+    assert_eq!(ids(&tail, "agents"), ["owner"]);
+    assert_eq!(ids(&tail, "messages"), ["m-0"]);
+    assert_eq!(tail["window"]["unread"], COUNT);
+    assert!(tail["window"].get("unread_ids").is_none());
+    assert!(tail["window"].get("more").is_none());
+    assert!(rows(&tail, "events").is_empty());
+    assert_eq!(
+        rows(&first, "tasks").len() + rows(&tail, "tasks").len(),
+        COUNT
+    );
+    let mut wrong_scope = next;
+    wrong_scope["view"] = json!("dashboard");
+    assert!(state(&d, wrong_scope).await.is_err());
+    Ok(())
 }
 
 #[tokio::test]
