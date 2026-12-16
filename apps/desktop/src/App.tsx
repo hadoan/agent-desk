@@ -61,7 +61,9 @@ function Setup({
       args.seats = JSON.stringify(overrides);
     try {
       await call(slug, "init", args);
-      client.setQueryData(["", "workspaces", {}], [...spaces, slug]);
+      client.setQueryData<string[]>(["", "workspaces", {}], (latest) =>
+        Array.from(new Set([...(latest ?? spaces), slug])),
+      );
       open(slug);
     } catch (e) {
       setError(e);
@@ -82,7 +84,9 @@ function Setup({
         <h1>{t("Choose a starting point")}</h1>
         <p>
           <span>{t(description)}</span>{" "}
-          <span>{t("Everything stays on this device. Schedules start disabled.")}</span>
+          <span>
+            {t("Everything stays on this device. Schedules start disabled.")}
+          </span>
         </p>
         <div className="templates">
           {templates.map(([id, title, body, Icon]) => (
@@ -205,10 +209,8 @@ function Session({
   language: Language;
   setLanguage: (l: Language) => void;
 }) {
-  const spaces = useRead("", ["workspaces", {}]);
-  const [current, select] = useState<string>();
+  const spaces = useRead("", ["workspaces", {}], 5000);
   const t = useText();
-  const workspace = current ?? spaces.data?.[0];
   const picker = (
     <label className="locale">
       <Globe2 />
@@ -237,12 +239,31 @@ function Session({
         )}
       </main>
     );
+  return <WorkspaceSession spaces={spaces.data} picker={picker} />;
+}
+
+// Initialize the selection exactly once. A CLI-created workspace can sort
+// ahead of the current one or arrive while an onboarding form is open.
+function WorkspaceSession({
+  spaces,
+  picker,
+}: {
+  spaces: string[];
+  picker: React.ReactNode;
+}) {
+  const [current, setCurrent] = useState(spaces[0]);
+  const [creating, setCreating] = useState(!current);
+  const workspace = creating ? undefined : current;
+  function select(id: string) {
+    if (id) setCurrent(id);
+    setCreating(!id);
+  }
   return workspace ? (
     <PreferencesProvider key={workspace}>
       <Desk
         key={workspace}
         workspace={workspace}
-        spaces={spaces.data}
+        spaces={spaces}
         select={select}
         picker={picker}
       />
@@ -252,9 +273,11 @@ function Session({
       <PreferencesProvider>
         <div className="onboard">{picker}</div>
         <Setup
-          spaces={spaces.data}
+          spaces={spaces}
           open={select}
-          cancel={spaces.data.length ? () => select(undefined) : undefined}
+          cancel={
+            spaces.length ? () => select(current || spaces[0]) : undefined
+          }
         />
       </PreferencesProvider>
     </>

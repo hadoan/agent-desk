@@ -373,7 +373,10 @@ export function Desk({
           {picker}
           <button
             className="flat"
-            onClick={() => state.refetch()}
+            onClick={() => {
+              void state.refetch();
+              void client.invalidateQueries({ queryKey: ["", "workspaces"] });
+            }}
             aria-label={t("Retry")}
           >
             <RefreshCw />

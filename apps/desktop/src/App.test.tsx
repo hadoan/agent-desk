@@ -179,9 +179,44 @@ function fixture(spaces: string[] = []) {
       <App />
     </QueryClientProvider>,
   );
-  return { requests, user: userEvent.setup(), s, run };
+  return { requests, user: userEvent.setup(), s, run, client };
 }
 describe("desktop actions", () => {
+  it("refreshes CLI workspace creation without switching the active company or discarding setup", async () => {
+    const names = ["north"];
+    const { user, client, requests } = fixture(names);
+    const picker = (await screen.findByLabelText(
+      "Workspace",
+    )) as HTMLSelectElement;
+    names.unshift("alpha");
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    await screen.findByRole("option", { name: "alpha" });
+    expect(picker.value).toBe("north");
+    expect(
+      requests.some((r) => r.workspace === "alpha" && r.action === "state"),
+    ).toBe(false);
+    await user.selectOptions(picker, "");
+    const id = (await screen.findByLabelText(
+      /^Workspace ID/,
+    )) as HTMLInputElement;
+    await user.type(id, "working");
+    names.unshift("aaa");
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: ["", "workspaces"] });
+    });
+    expect(id.value).toBe("working");
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    const returned = (await screen.findByLabelText(
+      "Workspace",
+    )) as HTMLSelectElement;
+    expect(returned.value).toBe("north");
+    await user.selectOptions(returned, "alpha");
+    await waitFor(() =>
+      expect(
+        requests.some((r) => r.workspace === "alpha" && r.action === "state"),
+      ).toBe(true),
+    );
+  });
   it("starts at the first editable field, wraps keyboard focus and returns to the launcher on cancel", async () => {
     const { user, requests } = fixture(["demo"]);
     const launch = await screen.findByRole("button", { name: "New task" });
