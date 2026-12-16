@@ -10,6 +10,7 @@ mod knowledge;
 mod mcp;
 mod memory;
 mod pages;
+mod selection;
 mod skill_review;
 mod spend;
 mod store;
@@ -163,7 +164,7 @@ impl Desk {
             match a {
                 Action::Doctor => {
                     return Ok(
-                        json!({"version":env!("CARGO_PKG_VERSION"),"root":self.root,"schema":5,"native_cleanup":{"startup":self.startup_cleanup,"current":Self::cleanup_native(&self.root).await},"health":self.integrity().await?,"warning":"Optional providers disabled. Select Manual or Demo."}),
+                        json!({"version":env!("CARGO_PKG_VERSION"),"root":self.root,"schema":6,"native_cleanup":{"startup":self.startup_cleanup,"current":Self::cleanup_native(&self.root).await},"health":self.integrity().await?,"warning":"Optional providers disabled. Select Manual or Demo."}),
                     );
                 }
                 Action::Workspaces => return Ok(json!(self.spaces().await?)),

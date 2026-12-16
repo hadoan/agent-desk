@@ -4,12 +4,31 @@ mod index;
 mod settings;
 mod windows;
 use super::*;
+use crate::selection::{LIMIT, OVERVIEW_TASKS, Selection, blocked, page_start};
+use crate::store::WindowData;
 use std::sync::Arc;
 use tokio::sync::Mutex;
+
+fn selection(args: &Args) -> Option<Selection> {
+    match get(args, "view") {
+        "overview" => Some(Selection::Overview),
+        "task" => Some(Selection::Task(args.get("record")?.clone())),
+        "work" if get(args, "query").is_empty() => Some(Selection::Work(
+            args.get("offset")
+                .map(|s| s.parse::<u32>())
+                .transpose()
+                .ok()?
+                .unwrap_or(0) as usize,
+        )),
+        _ => None,
+    }
+}
 
 pub(super) type Cache = Arc<Mutex<Option<Arc<Projection>>>>;
 pub(super) struct Projection {
     generation: String,
+    // Partial projections can only serve their original logical window.
+    selection: Option<Selection>,
     windows: std::sync::OnceLock<windows::Windows>,
     header: Value,
     rows: Vec<Row>,
@@ -108,6 +127,9 @@ const COLLECTIONS: &[&str] = &[
 
 impl Projection {
     fn delta_base(&self, workspace: &str, month: &str, size: usize, version: i64) -> Option<i64> {
+        if self.selection.is_some() {
+            return None;
+        }
         let prior = self.generation.split('.').nth(1)?.parse::<i64>().ok()?;
         (prior < version && self.generation == format!("{workspace}.{prior}.{month}.{size}"))
             .then_some(prior)
@@ -225,6 +247,7 @@ impl Projection {
         }
         let offsets = Self::offsets(&rows, size);
         Ok(Self {
+            selection: None,
             windows: Default::default(),
             header,
             generation,
@@ -323,6 +346,7 @@ impl Desk {
         } else {
             0
         };
+        let requested = selection(args);
         let mut cache = self.pages.lock().await;
         // A live reader owns its previous generation until it finishes. Only
         // move the cached allocation to a worker under exclusive ownership.
@@ -345,14 +369,32 @@ impl Desk {
             .await
             .map_err(err)??;
         }
-        if cache.as_ref().is_none_or(|p| p.generation != generation) {
-            let (mut state, v, tasks) = self
-                .load_for_projection(w)
-                .await?
-                .ok_or("workspace not found")?;
-            if v != version {
-                return Err("stale version".into());
-            }
+        if cache.as_ref().is_none_or(|p| {
+            p.generation != generation || p.selection.is_some() && p.selection != requested
+        }) {
+            let limited = match requested.as_ref() {
+                Some(view) => self.load_window(w, version, view).await?,
+                None => None,
+            };
+            let (mut state, tasks, summary) = if let Some(WindowData {
+                mut state,
+                done,
+                open,
+                work_page,
+            }) = limited
+            {
+                let tasks = std::mem::take(&mut state.data.tasks);
+                (state, tasks, Some((done, open, work_page)))
+            } else {
+                let (state, v, tasks) = self
+                    .load_for_projection(w)
+                    .await?
+                    .ok_or("workspace not found")?;
+                if v != version {
+                    return Err("stale version".into());
+                }
+                (state, tasks, None)
+            };
             *cache = Some(Arc::new(
                 tokio::task::spawn_blocking(move || {
                     state.history.clear();
@@ -361,7 +403,12 @@ impl Desk {
                     state.mask_knowledge_view();
                     let mut data = state.view()?;
                     data["spend"] = state.ledger.view(time);
-                    Projection::build(data, tasks, generation, size)
+                    let mut view = Projection::build(data, tasks, generation, size)?;
+                    if let Some((done, open, work_page)) = summary {
+                        view.selection = requested;
+                        view.initialize_window(&done, open, work_page);
+                    }
+                    Ok::<_, String>(view)
                 })
                 .await
                 .map_err(err)??,

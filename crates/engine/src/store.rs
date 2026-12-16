@@ -1,6 +1,7 @@
 mod records;
 mod task;
 use super::*;
+pub(crate) use records::window::WindowData;
 use std::sync::{Arc, Mutex};
 
 // One bounded hint per Desk. A cache miss or concurrent read can only

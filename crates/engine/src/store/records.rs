@@ -1,5 +1,6 @@
 //! Ordered records and key-addressed maps in a single workspace transaction.
 //! The header contains null placeholders that cannot decode as a legacy Company.
+pub(crate) mod window;
 use super::*;
 use sha2::{Digest, Sha256};
 use sqlx::{QueryBuilder, Sqlite, SqliteConnection};

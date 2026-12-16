@@ -2,7 +2,6 @@ use super::*;
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 
-const LIMIT: usize = 50;
 const SEARCH: [&str; 9] = [
     "/agents",
     "/tasks",
@@ -24,6 +23,7 @@ pub(super) struct Windows {
     open: usize,
     blocked: HashSet<usize>,
     failures: HashSet<usize>,
+    work_page: Option<(usize, usize)>,
 }
 
 fn text<'a>(v: &'a Value, k: &str) -> &'a str {
@@ -64,8 +64,11 @@ impl Windows {
     }
 
     fn build(rows: &[Row]) -> Self {
+        Self::with_done(rows, HashSet::new())
+    }
+
+    fn with_done<'a>(rows: &'a [Row], mut done: HashSet<&'a str>) -> Self {
         let mut this = Self::default();
-        let mut done = HashSet::new();
         let mut last = HashMap::new();
         for (i, row) in rows.iter().enumerate() {
             match &row.payload {
@@ -90,15 +93,11 @@ impl Windows {
                         continue;
                     }
                     this.open += 1;
-                    let blocked = t
-                        .dependencies
-                        .split(',')
-                        .map(str::trim)
-                        .any(|dep| !dep.is_empty() && !done.contains(dep));
+                    let blocked = blocked(&t.dependencies, &done);
                     if blocked {
                         this.blocked.insert(i);
                     }
-                    if this.open <= 6 || blocked {
+                    if this.open <= OVERVIEW_TASKS || blocked {
                         this.overview.push(i);
                     }
                     continue;
@@ -182,13 +181,13 @@ impl Windows {
             "search" => &SEARCH,
             _ => return Err("invalid view".into()),
         };
-        let page = |total: usize| {
-            if offset >= total {
-                total.saturating_sub(1) / LIMIT * LIMIT
-            } else {
-                offset
-            }
-        };
+        if let Some((start, total)) = self.work_page {
+            return Ok((
+                self.order.get("/tasks").cloned().unwrap_or_default(),
+                start,
+                total,
+            ));
+        }
         if !query.is_empty() {
             // Index positions in display order. A rare hit only visits the
             // candidate postings, even when the match is on the last page.
@@ -197,7 +196,7 @@ impl Windows {
                 .into_iter()
                 .filter(|&id| paths.contains(&rows[id].path))
                 .collect();
-            let start = page(hits.len());
+            let start = page_start(offset, hits.len());
             return Ok((
                 hits[start..(start + LIMIT).min(hits.len())].to_vec(),
                 start,
@@ -206,7 +205,7 @@ impl Windows {
         }
         let groups = paths.iter().filter_map(|path| self.order.get(path));
         let total = groups.clone().map(Vec::len).sum();
-        let start = page(total);
+        let start = page_start(offset, total);
         let mut skip = start;
         let mut selected = vec![];
         for ids in groups {
@@ -221,6 +220,21 @@ impl Windows {
 }
 
 impl Projection {
+    pub(super) fn initialize_window(
+        &self,
+        done: &HashSet<String>,
+        open: usize,
+        work_page: Option<(usize, usize)>,
+    ) {
+        self.windows.get_or_init(|| {
+            let mut view =
+                Windows::with_done(&self.rows, done.iter().map(String::as_str).collect());
+            view.open = open;
+            view.work_page = work_page;
+            view
+        });
+    }
+
     pub(super) fn window(&self, args: &Args, known: bool) -> Answer {
         let scope = required(args, "view")?;
         let overview = scope == "overview";
@@ -583,6 +597,44 @@ mod tests {
             &before,
             &anchor(desk.pages.lock().await.as_deref().unwrap())
         ));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn partial_cache_never_answers_a_different_window_or_full_page() -> Answer<()> {
+        let root = tempfile::tempdir().unwrap();
+        let desk = Desk::at(root.path().to_owned(), || 100).await?;
+        let mut state = Company::create("lab", &Args::from([("template".into(), "blank".into())]))?;
+        state.data.tasks = (0..135)
+            .map(|i| task(&format!("row-{i}"), &format!("title {i}")))
+            .collect();
+        desk.save("lab", 0, &mut state, "init", "owner", 100)
+            .await?;
+        for (request, count, first) in [
+            (json!({"view":"overview"}), 6, "row-0"),
+            (json!({"view":"task","record":"row-122"}), 1, "row-122"),
+            (json!({"view":"task","record":"row-16"}), 1, "row-16"),
+            (json!({"view":"work","offset":"100"}), 35, "row-100"),
+            (json!({"view":"work","offset":"0"}), 50, "row-0"),
+            (json!({"view":"overview"}), 6, "row-0"),
+            (json!({"page_size":"100"}), 135, "row-0"),
+            (json!({"view":"work","query":"title 133"}), 135, "row-133"),
+        ] {
+            let reply = desk
+                .snapshot_page("lab", &serde_json::from_value(request).unwrap())
+                .await?;
+            assert_eq!(reply["tasks"][0]["id"], first);
+            let guard = desk.pages.lock().await;
+            let projection = guard.as_ref().unwrap();
+            assert_eq!(
+                projection
+                    .rows
+                    .iter()
+                    .filter(|r| r.path == "/tasks")
+                    .count(),
+                count
+            );
+        }
         Ok(())
     }
 

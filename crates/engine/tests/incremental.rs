@@ -71,6 +71,15 @@ struct MapEntry {
     payload: String,
 }
 
+async fn summary(db: &SqlitePool) -> Vec<(String, bool, String)> {
+    sqlx::query_as(
+        "SELECT record_id,done,dependencies FROM task_summary WHERE slug='lab' ORDER BY position",
+    )
+    .fetch_all(db)
+    .await
+    .unwrap()
+}
+
 async fn fields(db: &SqlitePool) -> Vec<MapEntry> {
     sqlx::query_as("SELECT kind,field,revision,payload FROM workspace_fields WHERE slug='lab' ORDER BY kind,field")
         .fetch_all(db).await.unwrap()
@@ -451,6 +460,7 @@ async fn audit_failure_rolls_back_both_promotion_and_incremental_edits() -> Answ
         let rows = records(&db, "lab", "").await;
         let maps = fields(&db).await;
         let metadata = layout(&db).await;
+        let summarized = summary(&db).await;
         let view = call(&d, "state", json!({"view":"work","query":"item-129"})).await?;
         assert_eq!(view["window"]["total"], 1);
         sqlx::query(
@@ -477,6 +487,7 @@ async fn audit_failure_rolls_back_both_promotion_and_incremental_edits() -> Answ
             call(&d, "state", json!({})).await?["tasks"][129],
             view["tasks"][0]
         );
+        assert_eq!(summary(&db).await, summarized);
         sqlx::query("DROP TRIGGER reject_test_audit")
             .execute(&db)
             .await
@@ -600,11 +611,58 @@ async fn restoring_small_backup_clears_the_promoted_layout() -> Answer<()> {
     assert!(!fields(&db).await.is_empty());
     call(&d, "restore", json!({"id":saved["id"],"confirm":"lab"})).await?;
     assert!(layout(&db).await.is_none());
+    assert!(summary(&db).await.is_empty());
     assert!(fields(&db).await.is_empty());
     assert!(records(&db, "lab", "").await.is_empty());
     drop(d);
     let restored = call(&open(&root).await?, "state", json!({})).await?;
     assert_eq!(restored["tasks"].as_array().unwrap().len(), 126);
     assert_eq!(restored["notes"], json!([]));
+    Ok(())
+}
+
+#[tokio::test]
+async fn summary_is_transactional_and_a_missing_row_never_returns_partial_totals() -> Answer<()> {
+    let (root, d, db) = fixture().await?;
+    legacy(&d, &db, "lab", "blank", 132, None).await?;
+    save_header(&d, "lab").await?;
+    let before = summary(&db).await;
+    assert_eq!(before.len(), 132);
+    sqlx::query(
+        "CREATE TRIGGER reject_summary BEFORE UPDATE ON task_summary
+       BEGIN SELECT RAISE(ABORT,'summary update'); END",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+    call(&d, "task", json!({"id":"item-98","title":"Only the title"})).await?;
+    let version = stored(&db, "lab").await;
+    let edit = json!({"id":"item-98","title":"Depends","dependencies":"item-5"});
+    assert!(call(&d, "task", edit.clone()).await.is_err());
+    assert_eq!(version, stored(&db, "lab").await);
+    assert_eq!(before, summary(&db).await);
+    sqlx::query("DROP TRIGGER reject_summary")
+        .execute(&db)
+        .await
+        .unwrap();
+    call(&d, "task", edit).await?;
+    assert_eq!(summary(&db).await[98].2, "item-5");
+    let overview = call(&d, "state", json!({"view":"overview"})).await?;
+    assert_eq!(overview["window"]["blocked"], json!(["item-98"]));
+    sqlx::query("DELETE FROM task_summary WHERE slug='lab' AND position=130")
+        .execute(&db)
+        .await
+        .unwrap();
+    let reader = open(&root).await?;
+    for fields in [
+        json!({"view":"overview"}),
+        json!({"view":"task","record":"item-1"}),
+        json!({"view":"work"}),
+    ] {
+        assert_eq!(
+            call(&reader, "state", fields).await.unwrap_err(),
+            "storage or format error"
+        );
+    }
     Ok(())
 }
