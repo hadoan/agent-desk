@@ -35,6 +35,17 @@ struct Input {
     decision: String,
     fingerprint: String,
     lease: String,
+    title: String,
+    copy: String,
+    destination: String,
+    evidence: String,
+    live: String,
+    revision: String,
+    receipt: String,
+    qualified: String,
+    prepared_minutes: String,
+    review_minutes: String,
+    corrections: String,
 }
 
 struct Lease {
@@ -193,7 +204,78 @@ async fn dispatch(
     }
     let d = service.authenticate(&headers).await?;
     let result = match action.as_str() {
-        "tasks" => service.query(&d, &action, &[]).await?,
+        "tasks" | "post_list" => service.query(&d, &action, &[]).await?,
+        "post_create" => {
+            service
+                .query(
+                    &d,
+                    &action,
+                    &[
+                        ("title", &input.title),
+                        ("evidence", &input.evidence),
+                        ("copy", &input.copy),
+                        ("destination", &input.destination),
+                    ],
+                )
+                .await?
+        }
+        "post_confirm" => {
+            service
+                .query(
+                    &d,
+                    &action,
+                    &[
+                        ("id", &input.id),
+                        ("revision", &input.revision),
+                        ("live", &input.live),
+                    ],
+                )
+                .await?
+        }
+        "post_edit" => {
+            service
+                .query(
+                    &d,
+                    &action,
+                    &[
+                        ("id", &input.id),
+                        ("revision", &input.revision),
+                        ("copy", &input.copy),
+                        ("destination", &input.destination),
+                    ],
+                )
+                .await?
+        }
+        "decide" | "post_decide" => {
+            service
+                .query(
+                    &d,
+                    &action,
+                    &[
+                        ("id", &input.id),
+                        ("decision", &input.decision),
+                        ("fingerprint", &input.fingerprint),
+                    ],
+                )
+                .await?
+        }
+        "post_receipt" => {
+            service
+                .query(
+                    &d,
+                    &action,
+                    &[
+                        ("id", &input.id),
+                        ("receipt", &input.receipt),
+                        ("fingerprint", &input.fingerprint),
+                        ("qualified", &input.qualified),
+                        ("prepared_minutes", &input.prepared_minutes),
+                        ("review_minutes", &input.review_minutes),
+                        ("corrections", &input.corrections),
+                    ],
+                )
+                .await?
+        }
         "reviews" => {
             let mut rows = service.query(&d, &action, &[]).await?;
             if let Some(reviews) = rows.as_array_mut() {
@@ -221,19 +303,6 @@ async fn dispatch(
                 .query(&d, "claim", &[("agent", &d.actor), ("task", &input.task)])
                 .await?
         }
-        "decide" => {
-            service
-                .query(
-                    &d,
-                    "decide",
-                    &[
-                        ("id", &input.id),
-                        ("decision", &input.decision),
-                        ("fingerprint", &input.fingerprint),
-                    ],
-                )
-                .await?
-        }
         "lease" => service.lease(&d, &input.task).await?,
         "complete" | "relinquish" => service.consume(&d, input, action == "complete").await?,
         _ => return Err(fail(StatusCode::NOT_FOUND, "unknown_action")),
@@ -244,6 +313,17 @@ async fn dispatch(
     ))
 }
 
+async fn health() -> Json<Value> {
+    Json(json!({
+        "version": 1,
+        "transport": "loopback",
+        "capabilities": [
+            "tasks", "reviews", "claim", "decide", "lease", "complete", "relinquish",
+            "post_create", "post_list", "post_confirm", "post_edit", "post_decide", "post_receipt"
+        ]
+    }))
+}
+
 pub fn router(desk: Desk, rows: Vec<Enrollment>) -> Result<Router, String> {
     let service = Arc::new(Service {
         desk,
@@ -252,8 +332,8 @@ pub fn router(desk: Desk, rows: Vec<Enrollment>) -> Result<Router, String> {
         checks: Arc::new(Semaphore::new(4)),
     });
     Ok(Router::new()
-        .route("/v1/health",get(||async{Json(json!({"version":1,"transport":"loopback","capabilities":["tasks","reviews","claim","decide","lease","complete","relinquish"]}))}))
-        .route("/v1/{action}",post(dispatch))
+        .route("/v1/health", get(health))
+        .route("/v1/{action}", post(dispatch))
         .layer(DefaultBodyLimit::max(8192))
         .with_state(service))
 }

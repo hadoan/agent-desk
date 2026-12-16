@@ -187,6 +187,7 @@ impl Desk {
                     .await;
             }
             "state" => return state.view(),
+            "post_list" => return Ok(state.board.post_list()),
             "worker-status" => return Ok(json!({"worker":state.worker})),
             "tasks" => return Ok(json!(state.data.tasks)),
             "reviews" => {

@@ -31,6 +31,20 @@ pub struct Post {
     pub history: Vec<Decision>,
     #[serde(default)]
     pub revisions: Vec<CopyRevision>,
+    /// Absent on local owner attestations, including older workspaces.
+    #[serde(default)]
+    pub team: Option<ReleaseRecord>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct ReleaseRecord {
+    pub submitted_by: String,
+    pub submitted_at: i64,
+    pub confirmed_by: String,
+    pub confirmed_at: Option<i64>,
+    pub edited_by: String,
+    pub recorded_by: String,
+    pub withdrawn: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -41,6 +55,8 @@ pub struct CopyRevision {
     pub live: String,
     pub expires: i64,
     pub fingerprint: String,
+    #[serde(default)]
+    pub team: Option<ReleaseRecord>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -93,10 +109,22 @@ impl Post {
             delivered: None,
             history: vec![],
             revisions: vec![],
+            team: None,
         })
     }
 
     fn digest(&self, workspace: &str) -> String {
+        let scope = match &self.team {
+            Some(team) => json!([
+                "team-marketing",
+                team.submitted_by,
+                team.submitted_at,
+                team.confirmed_by,
+                team.confirmed_at,
+                team.edited_by
+            ]),
+            None => json!("owner"),
+        };
         let canonical = json!([
             "v1",
             "manual_handoff",
@@ -109,7 +137,7 @@ impl Post {
             self.evidence,
             self.live,
             self.expires,
-            "owner"
+            scope
         ]);
         format!("{:x}", Sha256::digest(canonical.to_string().as_bytes()))
     }
@@ -122,6 +150,7 @@ impl Post {
             live: self.live.clone(),
             expires: self.expires,
             fingerprint: self.fingerprint.clone(),
+            team: self.team.clone(),
         }
     }
 
@@ -142,8 +171,36 @@ impl Post {
         action: &str,
         args: &Args,
         now: i64,
+        actor: &str,
     ) -> Result<(), String> {
         use PostStatus::*;
+        if self.team.is_some() != (actor != "owner") {
+            return Err("permission denied".into());
+        }
+        if let Some(team) = &self.team {
+            if team.withdrawn
+                || team.submitted_by == actor
+                || (action != "post_confirm"
+                    && (team.confirmed_by.is_empty() || team.confirmed_by == actor))
+            {
+                return Err("independent release confirmation required".into());
+            }
+            if matches!(action, "post_edit" | "post_confirm")
+                && required(args, "revision", 10)? != self.revision.to_string()
+            {
+                return Err("stale revision".into());
+            }
+            if action == "post_decide" && team.edited_by.is_empty() {
+                return Err("marketing must prepare the final copy".into());
+            }
+            if action == "post_receipt"
+                && !self.history.last().is_some_and(|d| {
+                    d.actor == actor && d.revision == self.revision && d.status == Approved
+                })
+            {
+                return Err("receipt requires the approving reviewer".into());
+            }
+        }
         if self.status == Delivered {
             return Err("receipt already recorded".into());
         }
@@ -155,11 +212,19 @@ impl Post {
                 let previous = self.snapshot();
                 if action == "post_confirm" {
                     self.live = required(args, "live", 2048)?.into();
+                    if let Some(team) = &mut self.team {
+                        team.confirmed_by = actor.into();
+                        team.confirmed_at = Some(now);
+                        team.edited_by.clear();
+                    }
                 } else {
                     let copy = required(args, "copy", 16384)?.to_owned();
                     let destination = required(args, "destination", 512)?.to_owned();
                     self.copy = copy;
                     self.destination = destination;
+                    if let Some(team) = &mut self.team {
+                        team.edited_by = actor.into();
+                    }
                 }
                 self.revisions.push(previous);
                 self.revision += 1;
@@ -181,7 +246,7 @@ impl Post {
                 };
                 self.decided = Some(now);
                 self.history.push(Decision {
-                    actor: "owner".into(),
+                    actor: actor.into(),
                     at: now,
                     revision: self.revision,
                     fingerprint: self.fingerprint.clone(),
@@ -204,6 +269,9 @@ impl Post {
                     self.corrections,
                 ) = metrics;
                 self.receipt = receipt;
+                if let Some(team) = &mut self.team {
+                    team.recorded_by = actor.into();
+                }
                 self.status = Delivered;
                 self.delivered = Some(now);
             }
@@ -217,11 +285,43 @@ impl Board {
     /// A restored database may predate a manual delivery. Require fresh
     /// release evidence and a new explicit review before recording a receipt.
     pub fn freeze(&mut self) {
+        self.invalidate(None);
+    }
+
+    /// Losing a grant also retires undelivered decisions made under it.
+    /// A withdrawn evidence source requires a fresh developer submission.
+    pub fn revoke(&mut self, actor: &str) {
+        self.invalidate(Some(actor));
+    }
+
+    fn invalidate(&mut self, actor: Option<&str>) {
         for p in &mut self.posts {
-            if matches!(p.status, PostStatus::Delivered | PostStatus::Draft) {
+            if p.status == PostStatus::Delivered {
+                continue;
+            }
+            if let Some(id) = actor {
+                let Some(team) = &p.team else { continue };
+                if team.withdrawn
+                    || (team.submitted_by != id
+                        && team.confirmed_by != id
+                        && team.edited_by != id
+                        && !p
+                            .history
+                            .last()
+                            .is_some_and(|d| d.revision == p.revision && d.actor == id))
+                {
+                    continue;
+                }
+            } else if p.status == PostStatus::Draft && p.team.as_ref().is_none_or(|t| t.withdrawn) {
                 continue;
             }
             p.revisions.push(p.snapshot());
+            if let Some(team) = &mut p.team {
+                team.withdrawn = actor.is_none() || actor == Some(team.submitted_by.as_str());
+                team.confirmed_by.clear();
+                team.confirmed_at = None;
+                team.edited_by.clear();
+            }
             p.revision += 1;
             p.status = PostStatus::Draft;
             p.submitted = None;
@@ -232,21 +332,68 @@ impl Board {
         }
     }
 
+    /// Exclude local posts, historical payloads, delivery records and metrics.
+    pub fn post_list(&self) -> Value {
+        let pending = self.posts.iter().filter(|p| {
+            p.team.as_ref().is_some_and(|t| !t.withdrawn) && p.status != PostStatus::Delivered
+        });
+        Value::Array(
+            pending
+                .map(|p| {
+                    json!({
+                        "id": p.id,
+                        "title": p.title,
+                        "copy": p.copy,
+                        "destination": p.destination,
+                        "evidence": p.evidence,
+                        "live": p.live,
+                        "revision": p.revision,
+                        "status": p.status,
+                        "fingerprint": p.fingerprint,
+                        "expires": p.expires,
+                        "team": p.team
+                    })
+                })
+                .collect(),
+        )
+    }
+
     pub(crate) fn apply_post(
         &mut self,
         action: &str,
         args: &Args,
         now: i64,
     ) -> Result<Value, String> {
+        self.post_as(action, args, now, "owner")
+    }
+
+    pub(crate) fn post_as(
+        &mut self,
+        action: &str,
+        args: &Args,
+        now: i64,
+        actor: &str,
+    ) -> Result<Value, String> {
         if self.workspace.is_empty() {
             return Err("missing workspace".into());
+        }
+        if action == "post_list" {
+            return Ok(self.post_list());
         }
         if action == "post_create" {
             if self.posts.len() >= 256 {
                 return Err("outbox limit".into());
             }
             let id = format!("post-{}", self.posts.len() + 1);
-            self.posts.push(Post::new(id.clone(), args)?);
+            let mut post = Post::new(id.clone(), args)?;
+            if actor != "owner" {
+                post.team = Some(ReleaseRecord {
+                    submitted_by: actor.into(),
+                    submitted_at: now,
+                    ..ReleaseRecord::default()
+                });
+            }
+            self.posts.push(post);
             return Ok(json!({"id":id}));
         }
         if action == "post_report" {
@@ -273,8 +420,8 @@ impl Board {
         {
             return Err("stale revision".into());
         }
-        p.apply(&self.workspace, action, args, now)?;
-        Ok(json!({"id":id,"status":p.status,"fingerprint":p.fingerprint}))
+        p.apply(&self.workspace, action, args, now, actor)?;
+        Ok(json!({"id":id,"status":p.status,"revision":p.revision,"fingerprint":p.fingerprint}))
     }
 
     fn window(&self, end: i64) -> Value {
@@ -305,6 +452,86 @@ impl Board {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn team_decisions_remain_bound_to_live_work_and_authority() {
+        let members = crate::template("existing").unwrap().agents;
+        let mut board = Board {
+            workspace: "review".into(),
+            ..Board::default()
+        };
+        let mut args = [
+            ("id", "post-1"),
+            ("title", "Support article"),
+            ("copy", "Filter by carrier."),
+            ("destination", "Help center"),
+            ("evidence", "Demo check passed"),
+            ("live", "Live in demo 42"),
+            ("actor", "owner"),
+            ("revision", "1"),
+            ("decision", "approve"),
+            ("receipt", "Simulation 1"),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.into(), v.into()))
+        .collect::<Args>();
+        assert!(
+            board
+                .apply_as("post_create", &args, &members, 1, "marketing")
+                .is_err()
+        );
+        board
+            .apply_as("post_create", &args, &members, 1, "dev-1")
+            .unwrap();
+        assert!(board.apply("post_confirm", &args, &members, 2).is_err());
+        assert!(
+            board
+                .apply_as("post_confirm", &args, &members, 2, "dev-1")
+                .is_err()
+        );
+        board
+            .apply_as("post_confirm", &args, &members, 2, "cto")
+            .unwrap();
+        assert!(
+            board
+                .apply_as("post_edit", &args, &members, 3, "cmo")
+                .is_err()
+        );
+        args.insert("revision".into(), "2".into());
+        assert!(
+            board
+                .apply_as("post_edit", &args, &members, 3, "cto")
+                .is_err()
+        );
+        board
+            .apply_as("post_edit", &args, &members, 3, "cmo")
+            .unwrap();
+        args.insert("revision".into(), "3".into());
+        args.insert("fingerprint".into(), board.posts[0].fingerprint.clone());
+        assert!(board.apply("post_decide", &args, &members, 4).is_err());
+        board
+            .apply_as("post_decide", &args, &members, 4, "cmo")
+            .unwrap();
+        assert!(
+            board
+                .apply_as("post_receipt", &args, &members, 5, "ceo")
+                .is_err()
+        );
+        let mut restored: Board =
+            serde_json::from_slice(&serde_json::to_vec(&board).unwrap()).unwrap();
+        restored.freeze();
+        assert_eq!(restored.post_list(), json!([]));
+        board.revoke("cmo");
+        assert!(
+            board
+                .apply_as("post_receipt", &args, &members, 6, "cmo")
+                .is_err()
+        );
+        assert_eq!(board.posts[0].status, PostStatus::Draft);
+        assert!(board.posts[0].fingerprint.is_empty());
+        board.revoke("dev-1");
+        assert_eq!(board.post_list(), json!([]));
+    }
+
     #[test]
     fn exact_release_and_manual_receipt() {
         let mut b = Board {

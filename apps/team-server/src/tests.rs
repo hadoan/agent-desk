@@ -27,6 +27,12 @@ struct Client {
 }
 
 impl Client {
+    async fn ok(&self, action: &str, args: Value) -> Value {
+        let (status, response) = self.post(action, args).await;
+        assert_eq!(status, 200, "unexpected status for {action}");
+        response["result"].clone()
+    }
+
     async fn post(&self, action: &str, args: Value) -> (u16, Value) {
         let mut socket = TcpStream::connect(self.addr).await.unwrap();
         let body = args.to_string();
@@ -43,6 +49,94 @@ impl Client {
         let status = header.split_whitespace().nth(1).unwrap().parse().unwrap();
         (status, serde_json::from_str(body).unwrap_or_default())
     }
+}
+
+#[tokio::test]
+async fn release_evidence_requires_distinct_human_grants_and_current_copy() {
+    let root = std::env::temp_dir().join(format!("team release {}", Uuid::new_v4()));
+    let desk = Desk::at(root, || 12345).await.unwrap();
+    call(&desk, "init", &[("template", "existing")]).await;
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let mut devices = vec![];
+    let mut clients = vec![];
+    for (actor, role) in [
+        ("dev-1", "worker"),
+        ("cto", "release"),
+        ("cmo", "marketing"),
+    ] {
+        call(&desk, "grant", &[("id", actor), ("role", role)]).await;
+        let secret = Uuid::new_v4().to_string();
+        let device = enroll("team", actor, &secret).unwrap();
+        clients.push(Client {
+            addr,
+            credential: format!("{}.{secret}", device.device),
+        });
+        devices.push(device);
+    }
+    let [dev, cto, cmo] = clients.as_slice() else {
+        unreachable!()
+    };
+    let router = service::router(desk.clone(), devices).unwrap();
+    let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+
+    call(
+        &desk,
+        "post_create",
+        &[
+            ("title", "Local draft"),
+            ("evidence", "Local only"),
+            ("copy", "Private"),
+            ("destination", "local"),
+        ],
+    )
+    .await;
+    let create = json!({"title":"Carrier release","copy":"Dispatch filter","destination":"Carrier newsletter","evidence":"Synthetic check 14 verified the new filter"});
+    let id = dev.ok("post_create", create).await["id"].clone();
+    let queue = cto.ok("post_list", json!({})).await;
+    assert_eq!(queue.as_array().unwrap().len(), 1);
+    assert_eq!(queue[0]["team"]["submitted_by"], "dev-1");
+    let confirm = json!({"id":id,"revision":"1","live":"Production release 42 confirmed"});
+    assert_eq!(cmo.post("post_confirm", confirm.clone()).await.0, 403);
+    assert_eq!(dev.post("post_confirm", confirm.clone()).await.0, 403);
+    let mut decide = json!({"id":id,"decision":"approve","fingerprint":"unknown"});
+    assert_eq!(cmo.post("post_decide", decide.clone()).await.0, 409);
+    let confirmed = cto.ok("post_confirm", confirm).await;
+    decide["fingerprint"] = confirmed["fingerprint"].clone();
+    assert_eq!(cmo.post("post_decide", decide.clone()).await.0, 409);
+    let mut edit =
+        json!({"id":id,"revision":"2","copy":"Filter by carrier.","destination":"Carrier news"});
+    let draft = cmo.ok("post_edit", edit.clone()).await;
+    decide["fingerprint"] = draft["fingerprint"].clone();
+    assert_eq!(cto.post("post_decide", decide.clone()).await.0, 403);
+    cmo.ok("post_decide", decide.clone()).await;
+    edit["revision"] = json!("3");
+    edit["destination"] = json!("Support article");
+    let changed = cmo.ok("post_edit", edit).await;
+    assert_eq!(cmo.post("post_decide", decide.clone()).await.0, 409);
+    decide["fingerprint"] = changed["fingerprint"].clone();
+    cmo.ok("post_decide", decide.clone()).await;
+    let mut receipt = json!({"id":id,"fingerprint":decide["fingerprint"],"receipt":"Simulated receipt","qualified":"2"});
+    call(&desk, "revoke", &[("id", "cto")]).await;
+    assert_eq!(cmo.post("post_receipt", receipt.clone()).await.0, 409);
+    assert_eq!(cto.post("post_list", json!({})).await.0, 403);
+    call(&desk, "grant", &[("id", "cto"), ("role", "release")]).await;
+    let queue = cto.ok("post_list", json!({})).await;
+    let confirmed=cto.ok("post_confirm",json!({"id":id,"revision":queue[0]["revision"].to_string(),"live":"Verified release 42"})).await;
+    let next=cmo.ok("post_edit",json!({"id":id,"revision":confirmed["revision"].to_string(),"copy":"Filter by carrier.","destination":"Support article"})).await;
+    decide["fingerprint"] = next["fingerprint"].clone();
+    cmo.ok("post_decide", decide.clone()).await;
+    receipt["fingerprint"] = decide["fingerprint"].clone();
+    cmo.ok("post_receipt", receipt.clone()).await;
+    assert_eq!(cmo.post("post_receipt", receipt).await.0, 409);
+    let state = call(&desk, "state", &[]).await;
+    let post = &state["board"]["posts"][1];
+    assert_eq!(post["status"], "delivered");
+    assert_eq!(post["qualified"], 2);
+    assert_eq!(post["team"]["confirmed_by"], "cto");
+    assert_eq!(post["history"][0]["actor"], "cmo");
+    assert_eq!(post["team"]["recorded_by"], "cmo");
+    server.abort();
 }
 
 #[tokio::test]

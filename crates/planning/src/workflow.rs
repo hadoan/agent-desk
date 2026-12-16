@@ -210,6 +210,37 @@ impl Flow {
 }
 
 impl Board {
+    /// The engine authenticates the principal and checks the current grant
+    /// before entering this method. Ignore any actor supplied in user fields.
+    pub fn apply_as(
+        &mut self,
+        action: &str,
+        args: &Args,
+        agents: &[Agent],
+        now: i64,
+        actor: &str,
+    ) -> Result<Value, String> {
+        if actor == "owner" {
+            return self.apply(action, args, agents, now);
+        }
+        if !agents
+            .iter()
+            .any(|a| a.id == actor && a.kind == "human" && a.status == "active")
+            || !matches!(
+                action,
+                "post_list"
+                    | "post_create"
+                    | "post_confirm"
+                    | "post_edit"
+                    | "post_decide"
+                    | "post_receipt"
+            )
+        {
+            return Err("permission denied".into());
+        }
+        self.post_as(action, args, now, actor)
+    }
+
     /// Caller authenticates the local owner and persists changes and audit in
     /// one transaction. A chart entry cannot act as a verified principal.
     pub fn apply(

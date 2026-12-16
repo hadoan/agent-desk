@@ -66,3 +66,7 @@ Inspect git status and latest commits. Run `pwsh -NoProfile -File scripts/verify
 ## Continuation · broker
 
 P5 and AD-02 implemented and verified on Windows with cargo test --locked -p engine broker:: and cargo test --locked -p agentdesk-cli. Windows desktop and CLI now use a user-restricted local named pipe with peer SID checks, framed requests and exclusive host election. The live test verified the serving worker PID, competing worker denial, pause, stop and recovery. Synthetic bad frames, wrong SID expectations and endpoint collision were rejected. A distinct Windows login remains untested. See docs/broker.md. Earlier notes about independent Windows engine instances are superseded.
+
+## Continuation · release authority
+
+P8/P9 and AD-09/12 implemented and verified for separate authenticated developer, release and marketing grants. The loopback integration checks exact revision decisions, re-review after destination changes, revocation and a manual receipt. Publication is simulated. cargo test --locked -p planning -p agentdesk-team-server passed 13 tests. See docs/team.md for the team endpoints. Local owner attestations remain separate.

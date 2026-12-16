@@ -65,6 +65,34 @@ Use GET `/v1/health` for the supported capabilities. Other requests use POST, JS
 | `/v1/reviews` | none | Pending drafts for an enrolled reviewer |
 | `/v1/decide` | id, fingerprint, decision | Exact draft decision of approved, rejected or changes |
 
+### Release review with separate human grants
+
+Use the existing-team preset. Enroll three separate verified human users with distinct credentials following the enrollment procedure above. Give the developer the `worker` grant, the CTO the `release` grant and the CMO the `marketing` grant. The administrator sets each grant on the server host. Job titles alone cannot authorize release or copy decisions. Each member holds one grant at a time. Changing a grant can invalidate earlier decisions.
+
+```powershell
+& $cli --workspace sample action grant id=dev-1 role=worker
+if ($LASTEXITCODE) { throw 'Developer grant failed' }
+& $cli --workspace sample action grant id=cto role=release
+if ($LASTEXITCODE) { throw 'Release grant failed' }
+& $cli --workspace sample action grant id=cmo role=marketing
+if ($LASTEXITCODE) { throw 'Marketing grant failed' }
+```
+
+In the HTTP protocol each field is a string. Submit the observed revision as a decimal string. Each edit and confirmation creates a new revision. Read the updated queue before making a decision. A developer can submit the same evidence for an announcement and a support article as two distinct records. Review and approve each separately.
+
+| Endpoint | Required grant | JSON fields and result |
+| --- | --- | --- |
+| `/v1/post_create` | worker | Provide `title`, `copy` describing observed behavior, `destination` and `evidence` from the developer. The server records the authenticated submitter. |
+| `/v1/post_list` | release or marketing | Send an empty object. Returns active team posts with the current evidence, copy, destination, human provenance, fingerprint and expiry. Local owner posts and delivery receipts stay private. |
+| `/v1/post_confirm` | release | Provide `id`, `revision` and `live` describing where and when this change shipped. The submitter cannot confirm their own evidence. |
+| `/v1/post_edit` | marketing | Provide `id`, `revision`, exact final `copy` and `destination` after release confirmation. Prepare copy with an assistant through a separate reviewed handoff if desired. |
+| `/v1/post_decide` | marketing | Provide `id`, `fingerprint` and `decision` of approve, reject or changes. The marketing editor must have supplied copy after the most recent confirmation. |
+| `/v1/post_receipt` | marketing | The approving reviewer provides `id`, `fingerprint` and `receipt` from a manual external handoff. Optional fields are `prepared_minutes`, `review_minutes`, `corrections` and `qualified`. |
+
+The server checks credentials, membership and active human status at request time. It records who attested each fact. It cannot verify the actual deployment environment or truth of submitted evidence. Nothing is published through these endpoints. The marketing reviewer must be distinct from both the developer and release approver. A changed target, changed copy, renewed release confirmation, revocation or expired review blocks the old approval. Revoking the evidence submitter withdraws undelivered records. Revoking the release approver or marketing reviewer resets affected drafts for fresh confirmation. A database restore requires new developer submissions for undelivered team posts. Keep completed receipts and check them before retrying a handoff.
+
+The loopback test `release_evidence_requires_distinct_human_grants_and_current_copy` exercises three authenticated clients with synthetic evidence, rejection of a stale destination, revocation, fresh review and a single simulated receipt.
+
 Task completion requires the same device, member, workspace, task and workspace version. Any intervening workspace write forces a refresh. Leases live only in server memory and never unlock external tools. A client losing the response should read current state before retrying. Failed connections and authorization errors leave the client offline or denied. A client cannot commit shared writes locally. Return codes include 401 for invalid credentials, 403 for denied actions, 409 for conflicting state and 429 for authentication saturation.
 
 ## Moving beyond the pilot

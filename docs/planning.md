@@ -74,7 +74,9 @@ Inspect `action state` for the current board. Repeat with the next ready step an
 
 ## Release copy and manual delivery
 
-Use the existing-team preset for a practice release. Record a developer's observed behavior in `evidence`. Obtain release confirmation from the CTO. Prepare an announcement and a support article as separate posts with exact channels and audiences. Review both with the CMO. The local owner records those attestations. The product cannot verify the CTO or CMO independently in this path.
+Use the existing-team preset for a practice release. Record a developer's observed behavior in `evidence`. Obtain release confirmation from the CTO. Prepare an announcement and a support article as separate posts with exact channels and audiences. Review both with the CMO.
+
+The local owner records these attestations in a personal workspace. For independently verified human decisions, use the [team release protocol](team.md#release-review-with-separate-human-grants). A developer submits the initial evidence, a release approver confirms deployment and a marketing reviewer supplies the final copy and decision. The owner cannot substitute a local decision on a team post. A fresh team submission is required after restoring undelivered team work.
 
 | Action | Required string fields |
 | --- | --- |

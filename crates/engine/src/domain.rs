@@ -135,7 +135,11 @@ impl Company {
         check(
             self.agent(actor)?.kind == "human"
                 && match a {
-                    "tasks" => true,
+                    "tasks" => matches!(role.as_str(), "worker" | "reviewer"),
+                    "post_create" => role == "worker",
+                    "post_list" => matches!(role.as_str(), "release" | "marketing"),
+                    "post_confirm" => role == "release",
+                    "post_edit" | "post_decide" | "post_receipt" => role == "marketing",
                     "claim" | "complete" => role == "worker" && get(args, "agent") == actor,
                     "decide" | "reviews" => role == "reviewer",
                     _ => false,
@@ -321,16 +325,27 @@ impl Company {
                 check(
                     self.agent(id)?.kind == "human"
                         && id != "owner"
-                        && matches!(get(a, "role"), "worker" | "reviewer"),
+                        && matches!(
+                            get(a, "role"),
+                            "worker" | "reviewer" | "release" | "marketing"
+                        ),
                     "invalid grant",
                 )?;
                 if get(a, "role") != "reviewer" {
                     self.invalidate_reviewer(id);
                 }
+                if self
+                    .grants
+                    .get(id)
+                    .is_some_and(|role| role != get(a, "role"))
+                {
+                    self.board.revoke(id);
+                }
                 self.grants.insert(id.into(), f("role"));
             }
             "revoke" => {
                 self.grants.remove(id);
+                self.board.revoke(id);
                 self.invalidate_reviewer(id);
             }
             "agent" => {
@@ -343,6 +358,7 @@ impl Company {
                     "invalid member",
                 )?;
                 if get(a, "status") != "active" {
+                    self.board.revoke(id);
                     self.invalidate_reviewer(id);
                 }
                 let mut m = get(a, "manager");
@@ -635,7 +651,7 @@ impl Company {
             "worker-start" => self.worker = Some(required(a, "id")?.into()),
             "worker-stop" => self.worker = None,
             a1 if a1.starts_with("flow_") || a1.starts_with("post_") => {
-                return self.board.apply(a1, a, &self.data.agents, time);
+                return self.board.apply_as(a1, a, &self.data.agents, time, actor);
             }
             _ => return Err("unknown action".into()),
         }
