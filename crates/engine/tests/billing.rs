@@ -158,3 +158,67 @@ async fn reject_ambiguous_mismatched_unknown_and_duplicate_charges() -> Answer<(
     assert!(d.call(preview(&wide)).await.is_err());
     Ok(())
 }
+
+#[tokio::test]
+async fn normalized_matching_checks_other_references_but_only_changes_target_rows() -> Answer<()> {
+    let root = tempfile::tempdir().unwrap();
+    let desk = setup(&root).await?;
+    let db = SqlitePool::connect_with(
+        SqliteConnectOptions::new().filename(root.path().join("desk.sqlite")),
+    )
+    .await
+    .unwrap();
+    let raw: String = sqlx::query_scalar("SELECT snapshot FROM spaces WHERE slug='lab'")
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    let mut state: Value = serde_json::from_str(&raw).unwrap();
+    state["data"]["messages"] = json!(
+        (0..160)
+            .map(|i| contracts::Message {
+                id: format!("archive-{i}"),
+                ack: true,
+                ..Default::default()
+            })
+            .collect::<Vec<_>>()
+    );
+    sqlx::query("UPDATE spaces SET snapshot=? WHERE slug='lab'")
+        .bind(state.to_string())
+        .execute(&db)
+        .await
+        .unwrap();
+    desk.call(req("budget", json!({"limit":"500"}))).await?;
+    let ledger = statement(json!([line("a", "13")]));
+    let a = desk.call(preview(&ledger)).await?;
+    desk.call(apply(&ledger, &a)).await?;
+    let mut same = line("c", "13");
+    same["reference"] = json!("charge-a");
+    assert!(desk.call(preview(&statement(json!([same])))).await.is_err());
+    let both = statement(json!([line("a", "13"), line("b", "27")]));
+    let peer = Desk::at(root.path().into(), || 1).await?;
+    let review = peer.call(preview(&both)).await?;
+    assert_eq!(review["rows"][0]["already_matched"], true);
+    sqlx::raw_sql("CREATE TRIGGER forbid_other BEFORE UPDATE ON workspace_fields WHEN old.field<>'b' BEGIN SELECT RAISE(ABORT,'unrelated'); END;
+ CREATE TRIGGER forbid_record BEFORE UPDATE ON workspace_records BEGIN SELECT RAISE(ABORT,'unrelated'); END;").execute(&db).await.unwrap();
+    let (one, two) = tokio::join!(
+        peer.call(apply(&both, &review)),
+        desk.call(apply(&both, &review))
+    );
+    assert_ne!(one.is_ok(), two.is_ok());
+    let versions:Vec<(String,i64)>=sqlx::query_as("SELECT field,revision FROM workspace_fields WHERE slug='lab' AND kind='entries' ORDER BY field").fetch_all(&db).await.unwrap();
+    assert_eq!(versions.len(), 3);
+    assert_eq!(versions[0].1 + 1, versions[1].1);
+    assert!(versions[2].1 < versions[0].1);
+    let totals = peer.call(req("spend-view", json!({}))).await?;
+    assert_eq!(totals["workspace"]["known"], "40");
+    assert_eq!(totals["workspace"]["held"], "100");
+    assert_eq!(
+        desk.call(req("state", json!({"view":"dashboard"}))).await?["spend"]["workspace"],
+        totals["workspace"]
+    );
+    assert_eq!(
+        desk.call(req("state", json!({"view":"settings"}))).await?["spend"],
+        totals
+    );
+    Ok(())
+}

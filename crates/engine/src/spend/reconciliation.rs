@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Statement {
+pub(crate) struct Statement {
     workspace: String,
     currency: String,
     rows: Vec<Line>,
@@ -30,23 +30,34 @@ fn opaque_id(s: &str) -> bool {
         && !memory::contains_credential(s)
 }
 
+impl Statement {
+    pub(crate) fn parse(raw: &str) -> Answer<Self> {
+        if raw.len() > 65536 {
+            return Err("request too large".into());
+        }
+        let input: Self = serde_json::from_str(raw).map_err(|_| "invalid billing statement")?;
+        if !(1..=100).contains(&input.rows.len()) {
+            return Err("invalid billing statement".into());
+        }
+        Ok(input)
+    }
+    pub(crate) fn lookup(&self) -> (Vec<&str>, Vec<String>) {
+        self.rows
+            .iter()
+            .map(|line| (line.run.as_str(), digest(&line.reference)))
+            .unzip()
+    }
+}
+
 impl Ledger {
     pub(crate) fn match_statement(
         &self,
         w: &str,
         version: i64,
-        raw: &str,
+        input: Statement,
     ) -> Answer<BillingReview> {
         const INVALID: &str = "invalid billing statement";
-        if raw.len() > 65536 {
-            return Err("request too large".into());
-        }
-        let input: Statement = serde_json::from_str(raw).map_err(|_| INVALID)?;
-        if input.workspace != w
-            || !self.configured()
-            || input.currency != self.currency
-            || !(1..=100).contains(&input.rows.len())
-        {
+        if input.workspace != w || !self.configured() || input.currency != self.currency {
             return Err(INVALID.into());
         }
         let refs: BTreeMap<_, _> = self
@@ -106,6 +117,13 @@ impl Ledger {
             total: total.to_string(),
             rows,
         })
+    }
+
+    pub(crate) fn settled_rows(&self) -> impl Iterator<Item = (&str, Value)> {
+        self.entries
+            .iter()
+            .filter(|(_, e)| e.reference_hash.is_some())
+            .map(|(id, e)| (id.as_str(), json!(e)))
     }
 
     pub(crate) fn reconcile(&mut self, review: &BillingReview) -> Answer<bool> {

@@ -219,6 +219,35 @@ impl Desk {
                 .execute(ctx, self)
                 .await;
         }
+        if matches!(a, Action::SpendPreview | Action::SpendReconcile) {
+            if actor != "owner" {
+                return Err("permission denied".into());
+            }
+            let input = spend::Statement::parse(required(&args, "statement")?)?;
+            let (mut state, basis) = if let Some(scoped) = self
+                .run_scope(&w, store::RunRead::Statement(&input))
+                .await?
+            {
+                scoped
+            } else {
+                let (full, version) = self.load(&w).await?.ok_or("workspace not found")?;
+                (full, store::RunVersion::full(version))
+            };
+            let review = state.ledger.match_statement(&w, basis.version(), input)?;
+            if a == Action::SpendReconcile {
+                if required(&args, "confirm")? != w {
+                    return Err("confirm workspace slug".into());
+                }
+                if required(&args, "fingerprint")? != review.fingerprint {
+                    return Err("stale version".into());
+                }
+                if state.ledger.reconcile(&review)? {
+                    self.save_run(basis, &mut state, a.name(), actor, (self.clock)())
+                        .await?;
+                }
+            }
+            return Ok(json!(review));
+        }
         let scope = match a {
             Action::Decide | Action::Cancel | Action::Edit | Action::Result | Action::Receipt => {
                 Some(store::RunRead::Record(a, get(&args, "id")))
@@ -403,26 +432,6 @@ impl Desk {
             }
             Action::SpendEntry => return state.ledger.entry(required(&args, "run")?),
             Action::SpendView => return Ok(state.ledger.view(time)),
-            Action::SpendPreview | Action::SpendReconcile => {
-                if actor != "owner" {
-                    return Err("permission denied".into());
-                }
-                let review = state
-                    .ledger
-                    .match_statement(&w, v, required(&args, "statement")?)?;
-                if a == Action::SpendReconcile {
-                    if required(&args, "confirm")? != w {
-                        return Err("confirm workspace slug".into());
-                    }
-                    if required(&args, "fingerprint")? != review.fingerprint {
-                        return Err("stale version".into());
-                    }
-                    if state.ledger.reconcile(&review)? {
-                        self.save(&w, v, &mut state, a.name(), actor, time).await?;
-                    }
-                }
-                return Ok(json!(review));
-            }
             Action::ProviderModels => return connections::discover(&args).await,
             Action::IdentifyCli => {
                 return tokio::task::spawn_blocking(move || connections::identify(&args))

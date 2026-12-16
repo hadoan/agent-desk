@@ -13,6 +13,7 @@ pub(crate) enum RunRead<'a> {
     Dispatch(i64),
     Finish(&'a str),
     Flow(&'a Args),
+    Statement(&'a spend::Statement),
     Task(Action, &'a str),
 }
 
@@ -21,6 +22,9 @@ pub(crate) struct RunVersion {
     patch: Option<Box<Patch>>,
 }
 impl RunVersion {
+    pub(crate) fn version(&self) -> i64 {
+        self.version
+    }
     pub(crate) fn for_worker(mut self, id: &str) -> Self {
         if let Some(patch) = self.patch.as_mut()
             && let Change::Worker(target) = &mut patch.kind
@@ -55,6 +59,7 @@ enum Change {
     Record(Action, String),
     Worker(Option<String>),
     Flow,
+    Statement,
     Task {
         id: String,
         position: Option<i64>,
@@ -81,7 +86,10 @@ async fn positions(
         .await
         .map_err(err);
     }
-    if matches!(mode, RunRead::Flow(_) | RunRead::Task(..)) {
+    if matches!(
+        mode,
+        RunRead::Flow(_) | RunRead::Task(..) | RunRead::Statement(_)
+    ) {
         return Ok(Vec::new());
     }
     let mut ids: Vec<i64> = sqlx::query_scalar(
@@ -193,7 +201,7 @@ async fn fill(
 ) -> Answer<Option<(Vec<i64>, Vec<i64>)>> {
     let inputs = matches!(mode, RunRead::Start(..) | RunRead::Dispatch(_));
     let evidence = evidence::load(db, w, root, mode).await?;
-    if !matches!(mode, RunRead::Finish(_))
+    if !matches!(mode, RunRead::Finish(_) | RunRead::Statement(_))
         || !root["board"]["flows"].as_array().ok_or(INVALID)?.is_empty()
     {
         for path in [
@@ -455,6 +463,20 @@ impl Desk {
                 selection = RunRead::Start(&slot_args, now);
             }
         }
+        if let RunRead::Statement(input) = mode {
+            // Search the ledger for both reservation and reference collisions.
+            // A reference already applied to another run must never be reused.
+            let (keys, hashes) = input.lookup();
+            let entries:Vec<(String,String)>=sqlx::query_as(
+                "SELECT field,payload FROM workspace_fields WHERE slug=? AND kind='entries'
+                 AND (field IN (SELECT value FROM json_each(?))
+                   OR json_extract(payload,'$.reference_hash') IN (SELECT value FROM json_each(?)))")
+                 .bind(w).bind(json!(keys).to_string()).bind(json!(hashes).to_string())
+                 .fetch_all(&mut *tx).await.map_err(err)?;
+            for (key, raw) in entries {
+                root["ledger"]["entries"][key] = serde_json::from_str(&raw).map_err(err)?;
+            }
+        }
         let Some((runs, attempts)) = fill(&mut tx, w, &mut root, selection).await? else {
             return Ok(None);
         };
@@ -480,6 +502,7 @@ impl Desk {
         state.bind_workspace(w)?;
         let kind = match mode {
             RunRead::Flow(_) => Change::Flow,
+            RunRead::Statement(_) => Change::Statement,
             RunRead::Task(_, id) => Change::Task {
                 id: id.into(),
                 position: task_position,

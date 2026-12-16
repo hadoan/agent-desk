@@ -4,6 +4,7 @@
 mod reconciliation;
 use crate::{Answer, Args, get, required};
 use contracts::Action;
+pub(crate) use reconciliation::Statement;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;

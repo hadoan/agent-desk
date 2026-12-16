@@ -191,6 +191,14 @@ impl Patch {
                 }
             }
             Change::Flow => {}
+            Change::Statement => {
+                for (id, entry) in state.ledger.settled_rows() {
+                    let body = entry.to_string();
+                    sqlx::query("UPDATE workspace_fields SET payload=?,revision=? WHERE slug=? AND kind='entries' AND field=? AND payload<>?")
+                    .bind(&body).bind(version).bind(w).bind(id).bind(&body)
+                    .execute(&mut *db).await.map_err(err)?;
+                }
+            }
             Change::Task {
                 id,
                 position,
