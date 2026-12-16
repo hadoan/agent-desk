@@ -45,6 +45,21 @@ Commit e9121c5 integrated the shell, commands and independent modules. Git 2.38.
 
 Intel Core i7-12700K, Windows build 26300, release profile opt-level 1, one offline workspace and one draft. One launch took 553 ms to a nonzero main window handle. This does not measure a usable Today screen. Over four seconds hidden, the main executable used 7,421,952 private bytes and the sampled CPU delta rounded to zero. WebView subprocesses excluded. One observed SQLite snapshot comprised 8,192 database bytes and 201,912 WAL bytes, plus 32,768 shared memory bytes. Screens at 1182×812 and 1440×852 showed scrollable content. Found retained scroll after navigation and added a page-change reset. Representative streaming load, repeat cold measurements and real sleep tests pending.
 
+## Final verification · 2026-12-16
+
+The later evidence here supersedes the initial release observations above. The Windows verification script exited 0, including frozen install, formatting, strict Clippy, workspace tests, child-process CLI smoke, bindings drift, TypeScript, ESLint, three React tests, frontend build and Tauri info. A final separate `cargo test --workspace --locked` passed 30 Rust tests. The final engine suite includes parallel replay, refusal of self-authorization, preview invalidation, reviewer revocation, expired review, schedule supersession, cycle rejection and simulated runtime replacement. Worker termination was exercised during an actual manual handoff and recovered without another attempt. The overnight calendar test used an injected clock.
+
+The final app contains attempt outcomes, note history and scoped text exports, a line-by-line skill comparison and a proposed revision form linked to a completed or failed run. The inclusion check is a deterministic text fixture. Semantic improvement tests remain pending. Activity delivery now projects immutable audit rows into a deduplicated history table. Version-one database upgrade and repeated delivery both passed. Each tick holds a local per-workspace file lock as well as transactional fencing.
+
+AD-13 implemented and verified for native startup, close-to-tray, single-instance restoration, explicit sidebar Quit and local NSIS build. The final release displayed Today and Quit in the Windows accessibility tree. A second launch returned to the original process. Invoking Quit exited it. Tray-menu-specific Quit, installation, upgrade and removal remain unverified. No disposable Windows VM was used. The existing OS was left uninstalled.
+
+AD-14 implemented and verified for staged path and private identifier review, synthetic screenshots and the final compiler path scan. The first release binary contained a compiler source path. Rebuilding via `pwsh -NoProfile -File scripts/package.ps1` remapped paths. The executable and installer passed the user-profile and checkout path scan. The frontend notices and dependency inventory are available. Full redistribution and independent binary review are pending.
+
+- Unsigned x64 installer `target/release/bundle/nsis/Agent Desk_0.1.0_x64-setup.exe` SHA-256 `BDE170F8BC20158F1364D90AF4DBC22DBDAB487562EB7BB3E45FB109BA13BD70`
+- Release executable `target/release/agentdesk-desktop.exe` SHA-256 `FB71A2D2BC09D02A58AD0D5597627D1257A9A6DADB0F6645F06AAB950D4860A3`
+
+`pwsh -NoProfile -File scripts/workload.ps1` exercised the debug CLI on the same host. Eight queued runs produced seven drafts, one cancellation and 40 events. Two samples including CLI process startup measured 34 ms and 715 ms for queued cancellation and 566 ms and 9011 ms for seven sequential dispatches with log reads. The slower measurement coincided with compilation. The final sample's data directory grew from 168,640 to 221,792 bytes including transient WAL files. No provider or network wait. These are observations only, not service targets.
+
 ## Resume
 
 Inspect git status and latest commits. Run `pwsh -NoProfile -File scripts/verify.ps1`. Reproduce the native flow in docs/guide.md on a disposable root. Continue with the typed engine boundary, worker broker and per-capability approval enforcement before exposing any live adapter. Keep license decision, public ownership, contact route and signing pending.

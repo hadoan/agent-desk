@@ -26,7 +26,7 @@ Desk->>DB: record decision and reviewer
 
 The start command enters execution::RequestRun with a trusted Context. The RunStore port reads a workspace and atomically enqueues a planned run. Concurrent use of the same key returns the winning receipt only if both payloads match. A desktop preview binds the reviewed role, task, input and revision. The scheduler uses the same planning rules inside its slot transaction. Attempt records include a typed RunId and Outcome.
 
-SQLx migrations and WAL avoid a database service. A slug selects one aggregate. Version checks prevent lost updates. Only engine storage writes state. Conflicts require a refresh. This is optimized for small teams. Busy or long-lived workspaces will eventually need paginated projections and normalized run history. The durable audit records versions and correlation IDs. The UI projection is updated in the transaction. The delivered bit only marks local draining and provides no external delivery guarantee.
+SQLx migrations and WAL avoid a database service. A slug selects one aggregate. Version checks prevent lost updates. Only engine storage writes state. Conflicts require a refresh. This is optimized for small teams. Busy or long-lived workspaces will eventually need paginated projections and normalized run history. The durable audit records versions and correlation IDs. The UI projection is updated in the transaction. A local consumer copies up to 100 audit records per pass to the activity history, with unique correlation IDs. Delivery marks that local copy only. External systems would require separate reconciliation.
 
 ## ADR 2 · Recovery and scheduling
 
