@@ -22,6 +22,7 @@ fn check(ok: bool, msg: &str) -> Answer<()> {
 #[serde(default)]
 pub struct Company {
     pub review_dates: Args,
+    pub retention: BTreeMap<String, crate::memory::Retention>,
     pub note_versions: BTreeMap<String, u32>,
     pub context_notes: BTreeMap<String, BTreeMap<String, u32>>,
     pub engineering: crate::engineering::Projects,
@@ -138,6 +139,7 @@ impl Company {
         let mut v = json!(self.data);
         v["grants"] = json!(self.grants);
         v["review_dates"] = json!(self.review_dates);
+        v["retention"] = json!(self.retention);
         v["note_versions"] = json!(self.note_versions);
         v["engineering"] = json!(self.engineering);
         v["connections"] = json!(self.connections);
@@ -602,61 +604,7 @@ impl Company {
                     }
                 }
             }
-            "note" => {
-                check(
-                    get(a, "text").len() <= 8192 && get(a, "source").len() <= 512,
-                    "note exceeds context limit",
-                )?;
-                required(a, "id")?;
-                let scope = f("scope");
-                let revision = self.note_versions.entry(id.to_owned()).or_default();
-                if let Some(expected) = a.get("version") {
-                    check(
-                        expected == &revision.to_string(),
-                        "note changed, refresh before editing",
-                    )?;
-                }
-                *revision = revision.checked_add(1).ok_or("note revision exhausted")?;
-                self.review_dates.remove(id);
-                if !get(a, "review_date").is_empty() && get(a, "status") != "deleted" {
-                    let date = chrono::NaiveDate::parse_from_str(get(a, "review_date"), "%Y-%m-%d")
-                        .map_err(|_| "invalid review date")?;
-                    self.review_dates.insert(id.to_owned(), date.to_string());
-                }
-                for run in &mut self.data.runs {
-                    if live(run)
-                        && self
-                            .context_notes
-                            .get(&run.id)
-                            .is_some_and(|notes| notes.contains_key(id))
-                    {
-                        run.status = "cancelled".into()
-                    }
-                }
-                if scope != "private" && scope != "shared" {
-                    self.agent(&scope)?;
-                }
-                if let Some(i) = self.data.notes.iter().position(|n| n.id == id) {
-                    self.history.push(self.data.notes.remove(i))
-                }
-                if get(a, "status") != "deleted" {
-                    check(
-                        matches!(get(a, "status"), "active" | "archived" | "proposed"),
-                        "invalid note status",
-                    )?;
-                    self.data.notes.push(Note {
-                        id: id.into(),
-                        scope,
-                        status: f("status"),
-                        text: required(a, "text")?.into(),
-                        pinned: get(a, "pinned") == "true",
-                        source: f("source"),
-                        confidence: f("confidence"),
-                    })
-                } else {
-                    self.history.retain(|n| n.id != id)
-                }
-            }
+            "note" | "note-pin" | "note-propose" => return self.change_memory(action, a, time),
             "pause-all" => self.data.paused = true,
             "resume" => self.data.paused = false,
             "emergency" => {
@@ -795,10 +743,13 @@ impl Company {
         }
     }
     pub fn note_due(&self, id: &str, time: i64) -> bool {
-        self.review_dates.get(id).is_some_and(|date| {
-            chrono::DateTime::from_timestamp(time, 0)
-                .is_none_or(|now| date <= &now.date_naive().to_string())
-        })
+        self.retention
+            .get(id)
+            .is_some_and(|rule| time >= rule.until)
+            || self.review_dates.get(id).is_some_and(|date| {
+                chrono::DateTime::from_timestamp(time, 0)
+                    .is_none_or(|now| date <= &now.date_naive().to_string())
+            })
     }
     pub fn context_valid(&self, id: &str, time: i64) -> bool {
         self.context_notes.get(id).is_some_and(|notes| {

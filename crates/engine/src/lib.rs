@@ -6,6 +6,7 @@ mod domain;
 mod engineering;
 mod execution;
 mod knowledge;
+mod memory;
 mod spend;
 mod store;
 mod team_access;
@@ -134,27 +135,44 @@ impl Desk {
                         .collect::<Vec<_>>()
                 ));
             }
-            "export-memory" => {
-                let scope = required(&args, "scope")?;
-                let notes = state
-                    .data
-                    .notes
-                    .iter()
-                    .filter(|n| n.scope == scope)
-                    .collect::<Vec<_>>();
-                if get(&args, "format") == "markdown" {
-                    return Ok(json!(
-                        notes
-                            .iter()
-                            .map(|n| format!(
-                                "## {}\n\n{}\n\nSource: {} · {} · {}",
-                                n.id, n.text, n.source, n.confidence, n.status
-                            ))
-                            .collect::<Vec<_>>()
-                            .join("\n\n")
-                    ));
+            "export-memory" => return state.export_memory(&args),
+            "memory-file" => {
+                if required(&args, "confirm")? != w {
+                    return Err("confirm workspace before exporting".into());
                 }
-                return Ok(json!(notes));
+                let result = state.export_memory(&args)?;
+                let (extension, bytes) = match required(&args, "format")? {
+                    "markdown" => (
+                        "md",
+                        result
+                            .as_str()
+                            .ok_or("invalid Markdown")?
+                            .as_bytes()
+                            .to_vec(),
+                    ),
+                    "json" => ("json", serde_json::to_vec_pretty(&result).map_err(err)?),
+                    _ => return Err("select json or markdown".into()),
+                };
+                let path = self.root.join(format!("memory-{w}-{}.{extension}", uid()));
+                let mut options = tokio::fs::OpenOptions::new();
+                options.write(true).create_new(true);
+                #[cfg(unix)]
+                options.mode(0o600);
+                let mut file = options.open(&path).await.map_err(err)?;
+                tokio::io::AsyncWriteExt::write_all(&mut file, &bytes)
+                    .await
+                    .map_err(err)?;
+                file.sync_all().await.map_err(err)?;
+                return Ok(json!({"path":path,"privacy":"Private plaintext, keep on this device"}));
+            }
+            "note-summary" => return state.summary(&args, time),
+            "note-remove" | "note" if a == "note-remove" || get(&args, "status") == "deleted" => {
+                state.check_removal(&args)?;
+                let backup = self.backup(&w, &state).await?;
+                state.remove_note(&args)?;
+                self.save(&w, v, &mut state, "note-remove", actor, time)
+                    .await?;
+                return Ok(json!({"removed":required(&args,"id")?,"backup":backup}));
             }
             "export-skill" => {
                 let s = state.revision(required(&args, "id")?)?;

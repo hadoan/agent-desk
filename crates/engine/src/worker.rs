@@ -49,7 +49,9 @@ impl Desk {
             .data
             .notes
             .iter()
-            .filter(|n| n.status == "active" && c.note_due(&n.id, time))
+            .filter(|n| {
+                matches!(n.status.as_str(), "active" | "proposed") && c.note_due(&n.id, time)
+            })
             .map(|n| n.id.clone())
             .collect::<std::collections::BTreeSet<_>>();
         if !due_notes.is_empty() {
@@ -64,7 +66,12 @@ impl Desk {
                         .get(&r.id)
                         .is_some_and(|map| map.keys().any(|id| due_notes.contains(id)))
                 {
-                    r.status = "cancelled".into()
+                    r.status = if r.status == "supervising" {
+                        "needs_reconciliation"
+                    } else {
+                        "cancelled"
+                    }
+                    .into()
                 }
             }
             self.save(w, v, &mut c, "memory-review-due", "worker", time)

@@ -57,6 +57,7 @@ export interface Post {
   qualified: number | null;
 }
 export type Snapshot = State & {
+  retention?: Record<string, { days: number; until: number }>;
   review_dates?:Record<string,string>
   note_versions?:Record<string,number>
   connections?: Record<string, { provider: string; model: string }>;

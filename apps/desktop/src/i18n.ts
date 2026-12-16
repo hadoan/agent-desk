@@ -13,6 +13,25 @@ const dictionary: Record<string, string[]> = Object.fromEntries(
   `
 Today|Heute|Hôm nay
 Archive for review (UTC)|Zur Prüfung archivieren (UTC)|Lưu trữ để xem xét (UTC)
+Archive after days|Nach Tagen archivieren|Lưu trữ sau số ngày
+From this save, 1–3650 days. Leave blank for no timer.|Ab dem Speichern, 1–3650 Tage. Leer lassen für unbegrenzt.|Từ lần lưu này, 1–3650 ngày. Để trống nếu không giới hạn.
+Archive deadline|Archivierungstermin|Hạn lưu trữ
+Keep credentials and customer records out of notes. Only active role and shared notes can enter a run.|Keine Zugangsdaten oder Kundendaten in Notizen speichern. Nur aktive Rollen- und gemeinsame Notizen gelangen in Läufe.|Không lưu thông tin đăng nhập hoặc hồ sơ khách hàng. Chỉ ghi chú đang hoạt động của vai trò và nhóm được dùng khi chạy.
+Pin|Anheften|Ghim
+Unpin|Lösen|Bỏ ghim
+proposed|Vorgeschlagen|Đề xuất
+Summary proposal|Zusammenfassung vorschlagen|Đề xuất bản tóm tắt
+Review excerpts from up to eight active notes. No provider receives them.|Auszüge aus bis zu acht aktiven Notizen prüfen. Kein Anbieter erhält sie.|Xem trích đoạn từ tối đa tám ghi chú đang hoạt động. Không gửi cho nhà cung cấp.
+Preview summary|Zusammenfassung anzeigen|Xem trước bản tóm tắt
+Save proposal|Vorschlag speichern|Lưu đề xuất
+New note ID|Neue Notiz-ID|Mã ghi chú mới
+Export scope|Bereich exportieren|Xuất phạm vi
+The file contains all current notes in this scope, including archived notes. Store it privately.|Die Datei enthält alle aktuellen Notizen dieses Bereichs einschließlich archivierter Notizen. Vertraulich aufbewahren.|Tệp chứa tất cả ghi chú hiện có trong phạm vi này, kể cả ghi chú đã lưu trữ. Hãy lưu giữ riêng tư.
+Format|Format|Định dạng
+Remove note|Notiz entfernen|Xóa ghi chú
+Removal clears this note and its history. A private backup is created. Existing runs, copies and exports remain.|Die Notiz und ihr Verlauf werden entfernt. Eine private Sicherung wird erstellt. Frühere Läufe, Kopien und Exporte bleiben erhalten.|Xóa ghi chú và lịch sử của ghi chú, đồng thời tạo bản sao lưu riêng tư. Các lượt chạy, bản sao và bản xuất trước đây vẫn còn.
+Type the note ID|Notiz-ID eingeben|Nhập mã ghi chú
+No active notes in this scope|Keine aktiven Notizen in diesem Bereich|Không có ghi chú đang hoạt động trong phạm vi này
 Local Git|Lokales Git|Git cục bộ
 Connections|Verbindungen|Kết nối
 Only Manual agents can use supervised drafting. No automatic sends.|Nur manuelle Agenten können beaufsichtigte Entwürfe nutzen. Kein automatischer Versand.|Chỉ tác nhân thủ công có thể soạn thảo có giám sát. Không tự động gửi.

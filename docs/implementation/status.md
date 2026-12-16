@@ -122,3 +122,7 @@ Implemented an import-free, metered WebAssembly ABI in adapters. Registration ch
 ## Nested Git review · P7 / AD-08
 
 Verified up to 16 selected new or modified text files under a local ticket worktree. Discovery, literal paths, link and size rejection, stale changes and exact reviewed tree validation are covered. Eight Engineering UI tests, two engine tests, two adapter boundary tests and the two-role ticket integration passed. See docs/git.md. Deletions, binary patches and remote writes stay disabled.
+
+## Memory lifecycle · P3 / AD-04, AD-11
+
+Per-note archive timers, version-bound local summary proposals, pinning, removal with a private backup and scoped UTF-8 exports verified. cargo test --locked -p engine --test memory --test office passed 16 tests, and 12 Memory and App UI tests passed. Logical removal leaves existing runs, exports and private backups intact. See docs/memory.md.

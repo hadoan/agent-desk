@@ -16,6 +16,7 @@ import { Alert, Badge, Field, Json } from "./ui";
 import { useText } from "./i18n";
 import { Workflow, Publication } from "./Planning";
 import { Supervise } from "./Connections";
+import { MemoryEditor } from "./Memory";
 type Props = {
   workspace: string;
   s: Snapshot;
@@ -880,81 +881,8 @@ export function Editor({ panel: p, s, workspace, open, save }: Props) {
           </button>
         </>
       );
-    case "note": {
-      const a = p.record;
-      return (
-        <>
-          {a && (
-            <div className="actions">
-              <button onClick={() => save("note-history", { id: a.id })}>
-                {t("History")}
-              </button>
-              {["markdown", "json"].map((format) => (
-                <button
-                  key={format}
-                  onClick={() =>
-                    save("export-memory", { scope: a.scope, format })
-                  }
-                >
-                  {t("Export")} · {a.scope} · {format}
-                </button>
-              ))}
-            </div>
-          )}
-          <Submit
-            action="note"
-            save={save}
-            extra={a ? { version: String(s.note_versions?.[a.id] ?? 0) } : {}}
-          >
-            <Id record={a} />
-            <Field
-              name="scope"
-              label="Scope"
-              value={a?.scope || "private"}
-              options={[
-                "private",
-                "shared",
-                ...s.agents.filter((x) => x.kind === "agent").map((x) => x.id),
-              ]}
-              required
-            />
-            <Field name="source" label="Source" value={a?.source} required />
-            <Field
-              name="review_date"
-              label="Archive for review (UTC)"
-              kind="date"
-              value={a ? s.review_dates?.[a.id] : ""}
-            />
-            <Field
-              name="confidence"
-              label="Confidence"
-              value={a?.confidence || "medium"}
-            />
-            <Field
-              name="status"
-              label="Status"
-              value={a?.status || "active"}
-              options={["active", "proposed", "archived", "deleted"]}
-              required
-            />
-            <Field
-              name="pinned"
-              label="Pinned"
-              value={a?.pinned ?? false}
-              options={["true", "false"]}
-              required
-            />
-            <Field
-              name="text"
-              label="Note"
-              kind="area"
-              value={a?.text}
-              required
-            />
-          </Submit>
-        </>
-      );
-    }
+    case "note":
+      return <MemoryEditor record={p.record} {...{ workspace, s, save }} />;
   }
 }
 export function lineChanges(before: string, after: string) {

@@ -198,6 +198,8 @@ export function Desk({
           "schedule-preview",
           "export-template",
           "export-memory",
+          "memory-file",
+          "note-remove",
           "export-skill",
           "archive-skill",
           "discover",
