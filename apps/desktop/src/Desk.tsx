@@ -1,3 +1,4 @@
+import { reviewGates } from "./gates";
 import {
   useContext,
   useEffect,
@@ -262,11 +263,7 @@ export function Desk({
   const pending = s
     ? (s.window?.unread ?? s.messages.filter((m) => !m.ack).length) +
       s.board.posts.filter((p) => p.status === "pending").length +
-      s.board.flows.filter(
-        (f) =>
-          f.status === "active" &&
-          f.steps.some((st) => st.gate && st.status === "ready"),
-      ).length +
+      s.board.flows.filter((f) => reviewGates(f).length > 0).length +
       s.runs.filter((r) => r.decision === "pending" || r.status === "manual")
         .length
     : 0;
@@ -566,12 +563,17 @@ function PanelEditor(props: ComponentProps<typeof Editor>) {
     );
   if ((panel.kind === "work" || run) && record.data) {
     return (
-      <fieldset disabled={record.isPlaceholderData} aria-busy={record.isPlaceholderData}>
+      <fieldset
+        disabled={record.isPlaceholderData}
+        aria-busy={record.isPlaceholderData}
+      >
         <Editor
           {...props}
-          panel={run
-            ? { kind: "run", record: run }
-            : { kind: "work", record: record.data.tasks[0] }}
+          panel={
+            run
+              ? { kind: "run", record: run }
+              : { kind: "work", record: record.data.tasks[0] }
+          }
           s={record.data}
         />
       </fieldset>

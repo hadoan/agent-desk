@@ -90,6 +90,44 @@ const verbatim = new Set([
   "→ v",
 ]);
 
+it("covers dynamic labels from generated desktop contracts in both locales", () => {
+  const shared = sharedKeys();
+  const types = new Map([
+    ["RuntimeMode", shared],
+    ["AttemptOutcome", shared],
+    ["FlowStatus", shared],
+    ["StepWhen", shared],
+    ["StepStatus", shared],
+    ["PostStatus", shared],
+    ["PermissionCapability", shared],
+    ["PermissionScope", shared],
+    ["StepAutomation", localKeys(source("Planning.tsx"))],
+    ["GitTicketStatus", localKeys(source("Engineering.tsx"))],
+    ["GitChangeKind", localKeys(source("Engineering.tsx"))],
+    ["McpStatus", localKeys(source("Mcp.tsx"))],
+  ]);
+  visit(source("generated.ts"), (node) => {
+    if (!ts.isTypeAliasDeclaration(node)) return;
+    const name = node.name.text;
+    const labels = types.get(name);
+    if (!labels) return;
+    for (const type of node.type.types) {
+      const value = type.literal.text;
+      // Permissions renders scope nouns in title case. Lowercase keys
+      // include unrelated activity log actions such as "task".
+      const key =
+        name === "PermissionScope"
+          ? value[0].toUpperCase() + value.slice(1)
+          : value;
+      expect(labels.has(key) || shared.has(key), name + " " + key).toBe(true);
+    }
+    types.delete(name);
+  });
+  expect([...types.keys()]).toEqual([]);
+  for (const action of ["spend-reconcile", "evaluate-skill"])
+    expect(shared.has(action), action).toBe(true);
+});
+
 it("translates literal UI text, labels, hints and form options in both locales", () => {
   const shared = sharedKeys();
   const missing = [];

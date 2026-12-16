@@ -3,6 +3,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Workflow } from "./Planning";
+import { Locale } from "./i18n";
 import type { Snapshot, Flow } from "./api";
 
 afterEach(cleanup);
@@ -14,6 +15,62 @@ const snapshot: Snapshot = {
     taskFixture("p2", "Unrelated", "cto"),
   ],
 };
+
+it.each([
+  [
+    "de",
+    "Die Nachweise haben sich geändert.",
+    "Die Berechtigung für diesen Arbeitsablauf fehlt.",
+  ],
+  ["vi", "Bằng chứng đã thay đổi.", "Không có quyền thực hiện quy trình này."],
+] as const)(
+  "localizes only recognized workflow diagnostics in %s",
+  (language, changed, denied) => {
+    const save = vi.fn();
+    const evidence = "workflow evidence changed, cancel and recreate";
+    const record: Flow = {
+      blocked: evidence,
+      id: "flow-2",
+      name: "Today",
+      status: "active",
+      revision: 1,
+      steps: [
+        {
+          id: "source",
+          title: "Today",
+          actor: "owner",
+          gate: false,
+          automation: "manual",
+          task: "",
+          run: "",
+          failures: [],
+          updated: 0,
+          source_digest: "",
+          recorded_by: "Today",
+          when: "success",
+          after: [],
+          status: "done",
+          evidence,
+        },
+      ],
+    };
+    const display = (blocked: string) => (
+      <Locale.Provider value={language}>
+        <Workflow s={snapshot} save={save} record={{ ...record, blocked }} />
+      </Locale.Provider>
+    );
+    const view = render(display(evidence));
+    expect(screen.getByRole("alert").textContent).toContain(changed);
+    const source = within(screen.getByRole("group", { name: "Today" }));
+    expect(source.getByText(evidence)).toBeTruthy();
+    expect(source.getByText(/· Today$/, { selector: "small" })).toBeTruthy();
+    view.rerender(display("workflow permission denied"));
+    expect(screen.getByRole("alert").textContent).toContain(denied);
+    view.rerender(display("Today"));
+    expect(screen.getByRole("alert").textContent).toContain("Today");
+    expect(save).not.toHaveBeenCalled();
+  },
+);
 
 it("pins the selected actor's task and removes rule fields from human gates", async () => {
   const user = userEvent.setup();
@@ -41,7 +98,8 @@ it("pins the selected actor's task and removes rule fields from human gates", as
     { actor: "owner", gate: true, automation: "manual", task: "", run: "" },
   ]);
 });
-it("offers no override for an evidence rule and hides blocked review actions", () => {
+it("hides blocked review actions while retaining evidence and confirmed cancellation", async () => {
+  const user = userEvent.setup();
   const save = vi.fn();
   const base: Omit<Flow["steps"][number], "id" | "evidence"> = {
     automation: "manual",
@@ -93,7 +151,16 @@ it("offers no override for an evidence rule and hides blocked review actions", (
   expect(screen.getByText(/- old \+ new/)).toBeTruthy();
   const blocked = { ...flow, blocked: "edited source" };
   view.rerender(<Workflow s={snapshot} save={save} record={blocked} />);
-  expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+  for (const name of ["Approve", "Reject", "Retry", "Done"])
+    expect(screen.queryByRole("button", { name })).toBeNull();
+  expect(screen.queryByText("Awaiting local evidence")).toBeNull();
+  expect(screen.getByText(/- old \+ new/)).toBeTruthy();
   expect(screen.getByRole("alert").textContent).toContain("edited source");
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
   expect(save).not.toHaveBeenCalled();
+  await user.click(screen.getByRole("button", { name: "Confirm" }));
+  expect(save).toHaveBeenCalledExactlyOnceWith("flow_cancel", {
+    id: flow.id,
+    revision: String(flow.revision),
+  });
 });

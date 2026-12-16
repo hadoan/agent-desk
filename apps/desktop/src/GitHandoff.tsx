@@ -99,6 +99,28 @@ const actions = {
   link_project: "Link the repository to the private Project",
   add_issue: "Add the issue to the private Project",
 };
+function recoveryReason(code: string, t: (key: string) => string) {
+  switch (code) {
+    case "incomplete_inventory":
+      return t("The comparison is incomplete.");
+    case "access_or_issue_changed":
+      return t("Write access or issue status has changed.");
+    case "target_changed":
+      return t("The observations differ from the pinned target.");
+    case "pull_conflict":
+      return t("The pull request records conflict.");
+    case "item_conflict":
+      return t("The project item records conflict.");
+    case "project_conflict":
+      return t("Check project privacy, edit access and the repository link.");
+    case "outcome_unknown":
+      return t("The outcome of the reserved action is unconfirmed.");
+    case "restored_history":
+      return t("The handoff history was restored from a backup.");
+    default:
+      return "";
+  }
+}
 export function GitHandoff({
   record: h,
   save,
@@ -208,7 +230,7 @@ export function GitHandoff({
                   {t(
                     "Manual review required. Do not retry the external action. Check the original account and compare fresh records.",
                   )}{" "}
-                  · {h.reason}
+                  {recoveryReason(h.reason, t)} · {h.reason}
                 </p>
               )}
               {h.status === "pending" && (

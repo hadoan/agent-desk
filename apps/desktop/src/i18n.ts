@@ -36,6 +36,14 @@ export function useText() {
 const dictionary: Record<string, string[]> = Object.fromEntries(
   `
 Today|Heute|Hôm nay
+The comparison is incomplete.|Der Vergleich ist unvollständig.|Việc đối chiếu chưa hoàn tất.
+Write access or issue status has changed.|Schreibzugriff oder Ticketstatus hat sich geändert.|Quyền ghi hoặc trạng thái phiếu đã thay đổi.
+The observations differ from the pinned target.|Die Angaben weichen vom festgelegten Ziel ab.|Thông tin quan sát được khác với đích đã ghim.
+The pull request records conflict.|Die Angaben zum Pull Request widersprechen sich.|Thông tin về yêu cầu hợp nhất không khớp.
+The project item records conflict.|Die Angaben zum Projekteintrag widersprechen sich.|Thông tin về mục dự án không khớp.
+Check project privacy, edit access and the repository link.|Prüfen Sie die Sichtbarkeit des Projekts, die Bearbeitungsrechte und die Repository-Verknüpfung.|Hãy kiểm tra quyền riêng tư của dự án, quyền chỉnh sửa và liên kết kho mã.
+The outcome of the reserved action is unconfirmed.|Das Ergebnis der vorgemerkten Aktion ist unbestätigt.|Kết quả của thao tác đã ghi nhận chưa được xác nhận.
+The handoff history was restored from a backup.|Der Übergabeverlauf wurde aus einer Sicherung wiederhergestellt.|Lịch sử bàn giao đã được khôi phục từ bản sao lưu.
 Publisher keys|Herausgeberschlüssel|Khóa nhà phát hành
 After the first trust or revocation, every archive import in this workspace requires a signed release from a trusted key.|Nach der ersten Freigabe oder dem ersten Widerruf erfordert jeder Archivimport in diesem Arbeitsbereich eine Signatur mit einem vertrauenswürdigen Schlüssel.|Sau lần đầu tin cậy hoặc thu hồi khóa, mọi tệp lưu trữ nhập vào không gian này phải có chữ ký từ khóa được tin cậy.
 Load publisher keys|Herausgeberschlüssel laden|Tải khóa nhà phát hành
@@ -423,6 +431,8 @@ spend-config|Ausgabenlimits aktualisiert|Đã cập nhật hạn mức chi tiêu
 spend-reserve|Betrag reserviert|Đã giữ tiền
 spend-settle|Ausgaben erfasst|Đã ghi nhận chi phí
 spend-release|Reservierung aufgehoben|Đã giải tỏa khoản tiền giữ
+spend-reconcile|Ausgaben abgeglichen|Đã đối soát chi phí
+evaluate-skill|Fähigkeit bewertet|Đã đánh giá kỹ năng
 activity-config|Verlaufseinstellungen aktualisiert|Đã cập nhật cài đặt lịch sử
 activity-clear|Sichtbarer Verlauf geleert|Đã xóa lịch sử hiển thị
 activity-recover|Verlauf wiederhergestellt|Đã khôi phục lịch sử

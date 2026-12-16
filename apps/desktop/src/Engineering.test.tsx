@@ -5,6 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { invoke } from "@tauri-apps/api/core";
 import type { Snapshot } from "./api";
 import { Engineering } from "./Engineering";
+import { GitHandoff, type Handoff } from "./GitHandoff";
 import { Locale } from "./i18n";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
@@ -315,36 +316,66 @@ describe("local engineering approval", () => {
   });
 });
 
+const ambiguous: Handoff = {
+  checked_at: 1,
+  restored: false,
+  version: 4,
+  target: {
+    account: "fixture",
+    repository: "example/product",
+    repository_id: "123",
+    issue: "14",
+    branch: "desk/ticket-14",
+    head: "b".repeat(40),
+    base: "a".repeat(40),
+    base_branch: "main",
+    project: null,
+  },
+  status: "escalate",
+  next: null,
+  pending: "draft",
+  reason: "outcome_unknown",
+  pull: "",
+  item: "",
+  linked: false,
+  expires: 0,
+  fingerprint: "",
+};
+
+it.each([
+  ["de", "Das Ergebnis der vorgemerkten Aktion ist unbestätigt."],
+  ["vi", "Kết quả của thao tác đã ghi nhận chưa được xác nhận."],
+] as const)(
+  "explains uncertain handoffs in %s and keeps the code and URL intact",
+  async (language, message) => {
+    const save = vi.fn();
+    const pull = "https://github.com/example/product/pull/42";
+    const view = render(
+      <Locale.Provider value={language}>
+        <GitHandoff
+          record={{ ...ambiguous, pull }}
+          save={save}
+          head={ambiguous.target.head}
+          task={task.id}
+        />
+      </Locale.Provider>,
+    );
+    await userEvent.setup().click(view.container.querySelector("summary")!);
+    const warning = await screen.findByRole("alert");
+    expect(warning.textContent).toContain(message);
+    expect(warning.textContent).toContain(ambiguous.reason);
+    expect(view.container.textContent).toContain(pull);
+    expect(save).not.toHaveBeenCalled();
+    expect(invoke).not.toHaveBeenCalled();
+  },
+);
+
 it("never marks an ambiguous handoff for a second attempt", async () => {
   const initial: Ticket = {
     ...ticket,
     status: "committed",
     receipt: "b".repeat(40),
-    handoff: {
-      checked_at: 1,
-      restored: false,
-      version: 4,
-      target: {
-        account: "fixture",
-        repository: "example/product",
-        repository_id: "123",
-        issue: "14",
-        branch: "desk/ticket-14",
-        head: "b".repeat(40),
-        base: "a".repeat(40),
-        base_branch: "main",
-        project: null,
-      },
-      status: "escalate",
-      next: null,
-      pending: "draft",
-      reason: "outcome_unknown",
-      pull: "",
-      item: "",
-      linked: false,
-      expires: 0,
-      fingerprint: "",
-    },
+    handoff: ambiguous,
   };
   const { user, save, select } = fixture(initial);
   await select();

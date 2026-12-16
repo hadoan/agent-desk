@@ -1,17 +1,40 @@
 import { useState, useContext } from "react";
 import { ArrowDown, Plus, Trash2 } from "lucide-react";
-import {
-  values,
-  type Flow,
-  type Post,
-  type Save,
-  type Snapshot,
-} from "./api";
+import { values, type Flow, type Post, type Save, type Snapshot } from "./api";
 import { Badge, Field, Json } from "./ui";
 import { useStamp, useText, Locale } from "./i18n";
 import { Submit, lineChanges } from "./Editor";
 import { DeliveryMetrics, MetricFields } from "./Pilot";
 import { Pagination } from "./Pagination";
+
+// Only known workflow diagnostics can be translated. Older records can
+// contain free-form text that coincides with an unrelated UI label.
+const blockReasons: Record<string, [string, string]> = {
+  "invalid evidence rule or automated human gate": [
+    "Ungültige Nachweisregel. Eine menschliche Prüfung darf nicht automatisiert werden.",
+    "Quy tắc bằng chứng không hợp lệ. Không được tự động hóa bước xét duyệt của con người.",
+  ],
+  "unavailable actor or gate requires verified owner": [
+    "Die zuständige Person oder der Agent ist nicht verfügbar oder die Prüfung erfordert einen verifizierten Inhaber.",
+    "Người hoặc tác nhân phụ trách không khả dụng hoặc bước xét duyệt yêu cầu chủ sở hữu đã xác minh.",
+  ],
+  "workflow permission denied": [
+    "Die Berechtigung für diesen Arbeitsablauf fehlt.",
+    "Không có quyền thực hiện quy trình này.",
+  ],
+  "claim the bound task with the selected actor": [
+    "Lassen Sie die ausgewählte Person oder den Agenten die verknüpfte Aufgabe übernehmen.",
+    "Hãy để người hoặc tác nhân đã chọn nhận nhiệm vụ liên kết.",
+  ],
+  "missing, expired or invalidated run approval": [
+    "Die Freigabe für den Lauf fehlt, ist abgelaufen oder wurde ungültig.",
+    "Phê duyệt cho lần chạy bị thiếu, đã hết hạn hoặc không còn hiệu lực.",
+  ],
+  "workflow evidence changed, cancel and recreate": [
+    "Die Nachweise haben sich geändert. Brechen Sie den Arbeitsablauf ab und erstellen Sie ihn neu.",
+    "Bằng chứng đã thay đổi. Hãy hủy và tạo lại quy trình.",
+  ],
+};
 
 const workflowText: Record<string, [string, string]> = {
   "Completion rule": ["Abschlussregel", "Quy tắc hoàn thành"],
@@ -190,6 +213,7 @@ export function Workflow({
 }) {
   const stamp = useStamp();
   const t = useWorkflowText();
+  const language = useContext(Locale);
   const [steps, set] = useState([step("s1", [])]);
   function update(i: number, patch: Partial<ReturnType<typeof step>>) {
     set(
@@ -435,6 +459,7 @@ export function Workflow({
       </form>
     );
   const { blocked } = f;
+  const canAdvance = f.status === "active" && !blocked && !s.paused;
   return (
     <>
       <h3>
@@ -446,7 +471,9 @@ export function Workflow({
           {t(
             "Source changed or inaccessible. Check the original evidence before continuing.",
           )}{" "}
-          {blocked}
+          {language !== "en" && Object.hasOwn(blockReasons, blocked)
+            ? blockReasons[blocked][language === "de" ? 0 : 1]
+            : blocked}
         </p>
       )}
       <CompareEvidence steps={f.steps} />
@@ -474,7 +501,7 @@ export function Workflow({
                 {t(modes[a.automation])} · {a.task} {a.run}
               </p>
               {a.source_digest && <small>{a.source_digest}</small>}
-              {a.status === "ready" && f.status === "active" && (
+              {a.status === "ready" && canAdvance && (
                 <p>{t("Awaiting local evidence")}</p>
               )}
             </>
@@ -482,7 +509,10 @@ export function Workflow({
           {a.evidence && <Json value={a.evidence} />}
           {a.recorded_by && (
             <small>
-              {t("Recorded by")} · {t(a.recorded_by)}{" "}
+              {t("Recorded by")} ·{" "}
+              {["owner", "local-rule"].includes(a.recorded_by)
+                ? t(a.recorded_by)
+                : a.recorded_by}{" "}
               {a.updated ? stamp(a.updated) : ""}
             </small>
           )}
@@ -497,10 +527,8 @@ export function Workflow({
             </details>
           )}
           {a.status === "ready" &&
-            f.status === "active" &&
-            (!a.automation || a.automation === "manual") &&
-            !s.paused &&
-            !blocked && (
+            canAdvance &&
+            (!a.automation || a.automation === "manual") && (
               <form
                 onSubmit={(e) => {
                   e.preventDefault();

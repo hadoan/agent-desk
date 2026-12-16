@@ -14,8 +14,36 @@ import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { invoke } from "@tauri-apps/api/core";
 import { App } from "./App";
-import type { Run } from "./generated";
+import type { Run, Flow } from "./generated";
 import type { Snapshot } from "./api";
+function readyFlow(): Flow {
+  return {
+    id: "flow",
+    name: "QA",
+    blocked: "",
+    status: "active",
+    revision: 1,
+    steps: [
+      {
+        id: "s1",
+        title: "Acceptance gate",
+        failures: [],
+        automation: "manual",
+        task: "",
+        run: "",
+        updated: 0,
+        source_digest: "",
+        recorded_by: "",
+        actor: "owner",
+        gate: true,
+        when: "success",
+        status: "ready",
+        evidence: "",
+        after: [],
+      },
+    ],
+  };
+}
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 // Native compilation may saturate the shared Windows runner during UI tests.
 vi.setConfig({ testTimeout: 30000 });
@@ -426,6 +454,10 @@ describe("desktop actions", () => {
     await user.click(await screen.findByLabelText("Desktop notifications"));
     await waitFor(() => expect(ask).toHaveBeenCalledTimes(1));
     expect(sent).not.toHaveBeenCalled();
+    s.board.flows = [readyFlow()];
+    s.board.flows[0].blocked = "workflow evidence changed, cancel and recreate";
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    expect(sent).not.toHaveBeenCalled();
     s.runs.push(run);
     await user.click(screen.getByRole("button", { name: "Retry" }));
     await waitFor(() =>
@@ -493,36 +525,16 @@ describe("desktop actions", () => {
         ],
       },
     ];
-    s.board.flows = [
-      {
-        id: "flow",
-        name: "QA",
-        blocked: "",
-        status: "active",
-        revision: 1,
-        steps: [
-          {
-            id: "s1",
-            title: "Acceptance gate",
-            failures: [],
-            automation: "manual",
-            task: "",
-            run: "",
-            updated: 0,
-            source_digest: "",
-            recorded_by: "",
-            actor: "owner",
-            gate: true,
-            when: "success",
-            status: "ready",
-            evidence: "",
-            after: [],
-          },
-        ],
-      },
-    ];
+    s.board.flows = [readyFlow()];
+    s.board.flows.push({
+      ...s.board.flows[0],
+      id: "stale",
+      name: "Blocked workflow",
+      blocked: "workflow evidence changed, cancel and recreate",
+    });
     await user.click(await screen.findByRole("button", { name: /^Inbox 2/ }));
     expect(screen.getByText(/Acceptance gate/)).toBeTruthy();
+    expect(screen.queryByText(/Blocked workflow/)).toBeNull();
     await user.click(screen.getByText(/A release announcement/));
     const details = within(screen.getByRole("dialog"));
     expect(

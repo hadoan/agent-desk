@@ -1,3 +1,4 @@
+import { reviewGates } from "./gates";
 import {
   createContext,
   useContext,
@@ -120,7 +121,9 @@ export function Appearance() {
       <WindowsControls />
       <details>
         <summary>{t("Keyboard shortcuts")}</summary>
-        <p>{t("Search workspace")} · {t("Ctrl K")}</p>
+        <p>
+          {t("Search workspace")} · {t("Ctrl K")}
+        </p>
         <p>{t("Today")} · Alt 1</p>
         <p>{t("Work")} · Alt 2</p>
         <p>{t("Inbox")} · Alt 3</p>
@@ -165,13 +168,9 @@ export function DesktopAlerts({ s }: { s: Snapshot }) {
       ...s.board.posts
         .filter((p) => p.status === "pending")
         .map((p) => "post/" + p.fingerprint),
-      ...s.board.flows
-        .filter((f) => f.status === "active")
-        .flatMap((f) =>
-          f.steps
-            .filter((x) => x.gate && x.status === "ready")
-            .map((x) => "gate/" + f.id + "/" + x.id),
-        ),
+      ...s.board.flows.flatMap((f) =>
+        reviewGates(f).map((x) => "gate/" + f.id + "/" + x.id),
+      ),
     ];
     const changed =
       previous.current && keys.some((k) => !previous.current?.has(k));

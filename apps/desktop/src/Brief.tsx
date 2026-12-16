@@ -1,3 +1,4 @@
+import { reviewGates } from "./gates";
 import { AlertCircle, ArrowRight, Clock3 } from "lucide-react";
 import type { Snapshot } from "./api";
 import type { Open, Panel } from "./navigation";
@@ -37,8 +38,7 @@ export function decisions(s: Snapshot): Decision[] {
       });
   }
   for (const f of s.board.flows) {
-    if (f.status !== "active") continue;
-    const gate = f.steps.find((st) => st.gate && st.status === "ready");
+    const [gate] = reviewGates(f);
     if (gate)
       items.push({
         id: "flow/" + f.id,
@@ -107,9 +107,7 @@ export function Brief({
   );
   const last = new Map(s.runs.map((r) => [r.task, r]));
   const failures = Array.from(last.values()).filter((r) =>
-    s.window
-      ? failedIds.has(r.id)
-      : r.status === "failed" && !done.has(r.task),
+    s.window ? failedIds.has(r.id) : r.status === "failed" && !done.has(r.task),
   );
   const missed = s.events.find(
     (e) => e.action === "missed" || e.action === "blocked",
