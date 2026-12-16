@@ -34,7 +34,7 @@ impl Desk {
             let local = c
                 .transmissions
                 .get(&run.id)
-                .is_some_and(|x| x["provider"] == "wasm-v1");
+                .is_some_and(|x| x["provider"] == "wasm-v1" || x["provider"] == "native-v1");
             if local {
                 run.status = "failed".into();
                 if let Some(record) = c.transmissions.get_mut(&run.id) {

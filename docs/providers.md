@@ -14,7 +14,7 @@ The desktop and CLI have an offline default. A run produces draft text for human
 | OpenAI API | Disabled | Responses API using SSE and a separate bearer credential | Remote billing, user-selected model, explicit grant and spending limit required |
 | Anthropic API | Disabled | Messages API using SSE and an API key | Remote billing, user-selected model, explicit grant and spending limit required |
 | [Restricted WebAssembly v1](restricted.md) | Local supervised or one scheduled occurrence | Digest validation, empty imports, metered execution, revocation and restart tested | Small text-only modules, no native clients or tools |
-| Custom v1 | Disabled | Tested local one-shot stdio fixture | Requires administrator registration and an independently trusted executable |
+| [Windows stdio v1](native.md) | Supervised on Windows | Pinned example in a locked-down AppContainer, tested denial of file access, socket setup and child processes | Self-contained native executable provisioned by the operator. No scheduled execution |
 | [MCP echo](mcp.md) | Optional owner registration | Tested local stdio loopback echo tool and unverified remote HTTPS echo client | See below |
 
 All HTTP generation implementations reject local-only inference until there is verifiable destination evidence. Authenticated calls are limited to fixed API endpoints with no redirects or system proxy. The caller must enforce a separate discovery grant. The 90-second deadline, 1 MiB response limit, 64 KiB draft limit and count-only progress events keep provider responses bounded. Cancellation drops the client request. If the provider accepted it, billing and remote effects may continue. Reconcile before any retry. Missing usage is unknown. A consumer subscription does not establish API credits or authorization to relay a personal session.
@@ -33,7 +33,7 @@ Review the selected task, skill revision and private context locally. Copy only 
 
 ### Custom stdio v1
 
-This trusted-program test adapter is separate from the restricted provider host. It has no application dispatch route. The runner uses a pinned native binary with no arguments, a private temporary directory, a cleared environment with Windows system root where available, and a 15-second deadline. It accepts a single UTF-8 line over stdin and emits one JSON object then exits successfully. An example request and response follow.
+The [Windows native host](native.md) runs one pinned binary in an AppContainer with no arguments, a private staging directory, an explicit environment and a 15-second deadline. Other operating systems have no application dispatch route for this protocol. It accepts a single UTF-8 line over stdin and emits one JSON object then exits successfully. An example request and response follow.
 
 ```json
 {"version":1,"task":"Summarize this fixture","response":"plain text draft only","tools":[]}
@@ -43,7 +43,7 @@ This trusted-program test adapter is separate from the restricted provider host.
 {"version":1,"draft":"Fixture summary"}
 ```
 
-See the harmless test program in [fixtures/server.rs](../crates/adapters/tests/fixtures/server.rs). Unknown fields, invalid versions, oversized output and nonzero exits fail. Trust the program and protect its installation and dependencies against modification. SHA-256 pinning alone cannot prevent a concurrent replacement or contain a malicious binary.
+See the [example provider](../examples/native/draft.rs) and [boundary test fixture](../crates/adapters/tests/fixtures/server.rs). Unknown fields, invalid versions, oversized output and nonzero exits fail. Trust the program and protect its installation and dependencies against modification. SHA-256 pinning alone cannot prevent a concurrent replacement or contain a malicious binary.
 
 ### MCP
 

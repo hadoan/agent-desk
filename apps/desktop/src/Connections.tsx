@@ -9,7 +9,8 @@ type Props = { s: Snapshot; workspace: string; save: Save };
 export function Connections({ s, workspace, save }: Props) {
   const t = useText();
   const [provider, select] = useState("ollama");
-  const isolated = provider === "wasm-v1";
+  const native = provider === "native-v1";
+  const isolated = provider === "wasm-v1" || native;
   const [models, set] = useState<string[]>([]);
   const [error, fail] = useState<unknown>();
   const agents = s.agents.filter(
@@ -36,7 +37,12 @@ export function Connections({ s, workspace, save }: Props) {
           "Only Manual agents can use supervised drafting. No automatic sends.",
         )}
       </p>
-      {isolated ? (
+      {native ? (
+        <p>
+          Pin the SHA-256 of a reviewed stdio v1 executable provisioned in the
+          private data directory. Windows only. See docs/native.md.
+        </p>
+      ) : isolated ? (
         <p>
           {t(
             "Pin the reviewed module’s lowercase SHA-256. Select its .wasm file for each authorization. No filesystem, network or tool access.",
@@ -61,6 +67,7 @@ export function Connections({ s, workspace, save }: Props) {
           <option value="wasm-v1">
             {t("Restricted local module · WebAssembly v1")}
           </option>
+          <option value="native-v1">Windows AppContainer · stdio v1</option>
           <option value="ollama">Ollama · 127.0.0.1:11434</option>
           <option value="lm-studio">LM Studio · 127.0.0.1:1234</option>
         </select>
@@ -76,7 +83,11 @@ export function Connections({ s, workspace, save }: Props) {
           save={save}
           extra={{
             provider,
-            confirm: isolated ? "pin-local" : "unknown-destination",
+            confirm: native
+              ? "pin-native"
+              : isolated
+                ? "pin-local"
+                : "unknown-destination",
           }}
         >
           <Field
@@ -86,7 +97,13 @@ export function Connections({ s, workspace, save }: Props) {
             required
           />
           <Field
-            label={isolated ? "Module SHA-256" : "Model"}
+            label={
+              native
+                ? "Executable SHA-256"
+                : isolated
+                  ? "Module SHA-256"
+                  : "Model"
+            }
             name="model"
             required
           />
@@ -435,7 +452,27 @@ export function Supervise({ s, workspace, save, r }: { r: Run } & Props) {
       {preview && (
         <>
           <Json value={preview} />
-          {preview.provider === "wasm-v1" ? (
+          {preview.provider === "native-v1" ? (
+            <>
+              <p>
+                Run the pinned Windows executable once with this input. Only use
+                a trusted provider. No network capabilities are granted.
+              </p>
+              <Submit
+                key={preview.fingerprint}
+                save={save}
+                label="Run once locally"
+                action="supervise"
+                confirm
+                extra={{
+                  id: r.id,
+                  fingerprint: preview.fingerprint,
+                  expires: preview.expires,
+                  confirm: "send-once",
+                }}
+              />
+            </>
+          ) : preview.provider === "wasm-v1" ? (
             <ModulePicker key={preview.fingerprint} pin={preview.model}>
               {(module) => (
                 <Submit

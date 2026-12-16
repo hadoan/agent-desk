@@ -21,6 +21,7 @@ See [local worker control](docs/broker.md), [portable skills](docs/skills.md) an
 ## Local operation and review
 
 - [Restricted provider host](docs/restricted.md) explains the import-free WebAssembly interface and approval for one supervised draft or one upcoming schedule slot. The example uses a deterministic text transformation.
+- [Windows native provider host](docs/native.md) runs a separately provisioned standalone stdio v1 program in a restricted AppContainer. Test it offline with `pwsh -NoProfile -File scripts/restricted.ps1 -Native` after building the CLI.
 - [Windows controls](docs/desktop.md) covers the optional show shortcut and sign-in startup.
 - [Role methods](docs/presets.md), [workspace memory](docs/memory.md) and [activity history](docs/activity.md) describe what travels with a template, what remains in the workspace and what the operator can export.
 - [Delivery comparison](docs/pilot.md) shows two 14-day periods with explicit measurement coverage.

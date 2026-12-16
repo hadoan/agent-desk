@@ -1,7 +1,7 @@
 //! Narrow, opt-in tools. All public methods are for a trusted composition root.
 //! Never obtain executable paths, grants or server addresses from model output.
 use crate::process::exchange;
-#[cfg(any(test,not(windows)))]
+#[cfg(any(test, not(windows)))]
 use crate::process::read_limited;
 use serde::Deserialize;
 use serde_json::{Value, json};

@@ -3,6 +3,7 @@
 use super::*;
 use adapters::restricted::Restricted;
 use adapters::runtime::Draft;
+const NATIVE: &str = "native-v1";
 const ISOLATED: &str = "wasm-v1";
 static SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
 use adapters::{
@@ -24,6 +25,9 @@ fn provider(name: &str) -> Answer<Provider> {
     }
 }
 fn destination(name: &str) -> Answer<&'static str> {
+    if name == NATIVE && cfg!(windows) {
+        return Ok("local / Windows LPAC / pinned stdio v1");
+    }
     if name == ISOLATED {
         return Ok("local / WebAssembly draft v1 / no host imports");
     }
@@ -71,9 +75,14 @@ impl Company {
         }
         let name = required(a, "provider")?;
         let model = required(a, "model")?;
-        let isolated = name == ISOLATED;
+        let isolated = name == ISOLATED || name == NATIVE && cfg!(windows);
         if isolated {
-            if get(a, "confirm") != "pin-local"
+            if get(a, "confirm")
+                != if name == NATIVE {
+                    "pin-native"
+                } else {
+                    "pin-local"
+                }
                 || model.len() != 64
                 || !model
                     .bytes()
@@ -149,6 +158,7 @@ impl Company {
             .ok_or("register a connection first")?;
         let endpoint = destination(&connection.provider)?;
         let local = connection.provider == ISOLATED;
+        let native = connection.provider == NATIVE;
         let fingerprint = digest(
             json!([
                 self.workspace,
@@ -161,7 +171,7 @@ impl Company {
             .to_string(),
         );
         Ok(
-            json!({"fingerprint":fingerprint,"input":r.input,"destination":endpoint,"provider":connection.provider,"model":connection.model,"processing":if local{"local only"}else{"unknown"},"cost":if local{"no provider fee"}else{"unknown"},"tools":[],"isolation":if local{"no filesystem, network, processes or environment"}else{"external endpoint"}}),
+            json!({"fingerprint":fingerprint,"input":r.input,"destination":endpoint,"provider":connection.provider,"model":connection.model,"processing":if local||native{"local only"}else{"unknown"},"cost":if local{"no provider fee"}else{"unknown"},"tools":[],"isolation":if local{"no filesystem, network, processes or environment"}else if native{"Windows LPAC. No network capabilities or child processes. OS resources and private package storage may be available."}else{"external endpoint"}}),
         )
     }
     pub fn preview_supervised(&self, id: &str, time: i64) -> Answer {
@@ -216,7 +226,21 @@ impl Desk {
         // Acquire capacity before accepting the decision. Verify the actual bytes
         // without executing any guest code before committing the attempt.
         let local = connection.provider == ISOLATED;
-        let guest = if local {
+        let guest = if cfg!(windows) && connection.provider == NATIVE {
+            let permit = SLOTS.try_acquire().map_err(|_| "restricted host busy")?;
+            let pin = connection.model.clone();
+            if pin.len() != 64 || !pin.bytes().all(|b| b.is_ascii_hexdigit()) {
+                return Err("invalid pin".into());
+            }
+            let path = self.root.join(format!("native-{w}-{pin}.exe"));
+            let provider = tokio::task::spawn_blocking(move || {
+                adapters::tools::Registration::trusted(&path, &pin)
+            })
+            .await
+            .map_err(err)??;
+            state.authorize_supervised(a, (self.clock)())?;
+            Some((permit, Runner::Native(provider)))
+        } else if local {
             let guest =
                 load_guest(required(a, "module")?.to_owned(), connection.model.clone()).await?;
             state.authorize_supervised(a, (self.clock)())?;
@@ -299,13 +323,19 @@ impl Desk {
         let job = tokio::spawn(async move {
             let w = &workspace;
             let (cancel, rx) = tokio::sync::watch::channel(false);
+            let signal = StopOnDrop(Default::default());
+            let stop = signal.0.clone();
             let mut received = 0;
             let result = {
                 let work = async {
                     if let Some((permit, host)) = guest {
                         let text = tokio::task::spawn_blocking(move || {
                             let _permit = permit;
-                            host.draft(&input, || *rx.borrow() || rx.has_changed().is_err())
+                            match host {
+                                Runner::Portable(module) => module
+                                    .draft(&input, || *rx.borrow() || rx.has_changed().is_err()),
+                                Runner::Native(program) => program.draft(&input, &stop),
+                            }
                         })
                         .await
                         .map_err(|_| "restricted host stopped".to_string())??;
@@ -405,7 +435,17 @@ pub struct Slot {
     module: String,
     expires: i64,
 }
-type Guest = (tokio::sync::SemaphorePermit<'static>, Restricted);
+struct StopOnDrop(std::sync::Arc<std::sync::atomic::AtomicBool>);
+impl Drop for StopOnDrop {
+    fn drop(&mut self) {
+        self.0.store(true, std::sync::atomic::Ordering::Release);
+    }
+}
+enum Runner {
+    Portable(Box<Restricted>),
+    Native(adapters::tools::Registration),
+}
+type Guest = (tokio::sync::SemaphorePermit<'static>, Runner);
 pub(crate) struct Dispatch {
     pub id: String,
     preview: Value,
@@ -417,7 +457,7 @@ async fn load_guest(bytes: String, pin: String) -> Answer<Guest> {
     let host = tokio::task::spawn_blocking(move || Restricted::verify(&bytes, &pin))
         .await
         .map_err(err)??;
-    Ok((permit, host))
+    Ok((permit, Runner::Portable(Box::new(host))))
 }
 impl Company {
     pub fn clear_slots(&mut self, agent: &str) {

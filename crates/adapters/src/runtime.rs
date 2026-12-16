@@ -24,7 +24,7 @@ pub fn catalog() -> Value {
         ("openai","OpenAI API","disabled","Separate billing. Requires approved API account and cost bound."),
         ("anthropic","Anthropic API","disabled","Separate billing. Requires approved API account and cost bound."),
         ("wasm-v1","Restricted local module","supervised","Manual agent only. Digest pinned. No filesystem, network, tools or processes."),
-        ("custom","Custom v1","disabled","Requires a trusted administrator and a restricted runner."),
+        ("native-v1","Windows stdio v1",if cfg!(windows){"supervised"}else{"disabled"},"Administrator-provisioned binary. Windows LPAC required. Confirm each run."),
     ].map(|(id,label,mode,detail)|json!({ "id":id,"label":label,"mode":mode,"detail":detail })).to_vec())
 }
 

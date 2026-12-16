@@ -209,3 +209,37 @@ it("requires a matching module and separate confirmation after preview", async (
     fingerprint: "once",
   });
 });
+
+it("requires a separate decision for an administrator-provisioned native draft", async () => {
+  const user = userEvent.setup(),
+    save = vi.fn();
+  const state = {
+    ...s,
+    connections: { editor: { provider: "native-v1", model: "ab" } },
+  };
+  vi.mocked(invoke).mockResolvedValue({
+    provider: "native-v1",
+    model: "ab",
+    fingerprint: "native-proof",
+    expires: "42",
+  });
+  render(
+    <Supervise
+      save={save}
+      workspace="one"
+      s={state}
+      r={{ agent: "editor", status: "manual", id: "r" } as Run}
+    />,
+  );
+  await user.click(screen.getByText("Supervised drafting"));
+  await user.click(screen.getByText("Preview"));
+  await user.click(await screen.findByText("Run once locally"));
+  expect(save).not.toHaveBeenCalled();
+  await user.click(screen.getByText("Confirm"));
+  expect(save).toHaveBeenCalledWith("supervise", {
+    id: "r",
+    confirm: "send-once",
+    expires: "42",
+    fingerprint: "native-proof",
+  });
+});
