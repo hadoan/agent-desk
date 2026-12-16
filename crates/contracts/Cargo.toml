@@ -9,4 +9,5 @@ serde_json.workspace=true
 tokio.workspace=true
 
 
-ts-rs="11"
+# Wire-only Serde checks such as deny_unknown_fields do not describe TS shapes.
+ts-rs={version="11",default-features=false}

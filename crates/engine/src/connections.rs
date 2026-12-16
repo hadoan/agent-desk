@@ -198,6 +198,9 @@ impl Company {
         }
         let id = required(a, "id")?;
         let plan = self.preview_until(id, time, expires)?;
+        if a.contains_key("module") != (plan["provider"] == ISOLATED) {
+            return Err("only WebAssembly requests require a module".into());
+        }
         if plan["fingerprint"] != required(a, "fingerprint")? {
             return Err("stale authorization".into());
         }

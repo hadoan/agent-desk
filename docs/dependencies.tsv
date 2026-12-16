@@ -303,7 +303,6 @@ cargo	tauri-utils	2.11.1	Apache-2.0 OR MIT
 cargo	tauri-winres	0.3.7	MIT
 cargo	tempfile	3.27.0	MIT OR Apache-2.0
 cargo	tendril	0.5.1	MIT OR Apache-2.0
-cargo	termcolor	1.4.1	Unlicense OR MIT
 cargo	thiserror	2.0.21	MIT OR Apache-2.0
 cargo	thiserror-impl	2.0.21	MIT OR Apache-2.0
 cargo	time	0.3.55	MIT OR Apache-2.0

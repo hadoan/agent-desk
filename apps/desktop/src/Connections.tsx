@@ -1,5 +1,5 @@
 import { useContext, useEffect, useRef, useState } from "react";
-import { call, type Save, type Snapshot } from "./api";
+import { callProvider, type Save, type Snapshot } from "./api";
 import { Card, Field, Json, Alert } from "./ui";
 import { Submit } from "./Editor";
 import { Mcp } from "./Mcp";
@@ -79,7 +79,7 @@ function Configure({
     fail(undefined);
     set(undefined);
     try {
-      const result = await call<{ models: string[] }>(
+      const result = await callProvider<{ models: string[] }>(
         workspace,
         "provider-models",
         { provider, confirm: provider },
@@ -411,9 +411,13 @@ function SlotAuthorization({
     fail(undefined);
     set(undefined);
     try {
-      const plan = await call<SlotPreview>(workspace, "local-slot-preview", {
-        id,
-      });
+      const plan = await callProvider<SlotPreview>(
+        workspace,
+        "local-slot-preview",
+        {
+          id,
+        },
+      );
       if (
         plan.agent !== agent ||
         plan.task !== task ||
@@ -617,9 +621,13 @@ function Approval({
     fail(undefined);
     set(undefined);
     try {
-      const plan = await call<DraftPreview>(workspace, "supervised-preview", {
-        id: r.id,
-      });
+      const plan = await callProvider<DraftPreview>(
+        workspace,
+        "supervised-preview",
+        {
+          id: r.id,
+        },
+      );
       if (
         plan.provider !== provider ||
         plan.model !== model ||

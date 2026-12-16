@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useQuery } from "@tanstack/react-query";
-import type { Skill, State } from "./generated";
+import type { ProviderCommand, Skill, State } from "./generated";
 export type Args = Record<string, string>;
 export interface Step {
   failures?: string[];
@@ -144,6 +144,15 @@ export type Adapter = {
 };
 export function call<T>(workspace: string, action: string, args: Args = {}) {
   return invoke<T>("desk", { workspace, action, args });
+}
+type CommandTuple<T> = T extends ProviderCommand
+  ? [T["action"], T["args"]]
+  : never;
+export function callProvider<T>(
+  workspace: string,
+  ...[action, args]: CommandTuple<ProviderCommand>
+) {
+  return call<T>(workspace, action, args);
 }
 export function useRead<T>(
   workspace: string,

@@ -242,3 +242,7 @@ Proposal examples bind to a finished run, stable skill ID, active base and propo
 ## Windows source notices · P10 / AD-14
 
 Generated the local review bundle under target/release/notices from the refreshed inventory. The initial local scan left packages without root license files. Added nested LICENSES handling and digest-pinned upstream sources for omitted files. node scripts/notices.mjs --fetch and a subsequent offline node scripts/notices.mjs both reported 408 Rust packages, 758 notice references, 282 distinct texts and zero missing packages. See THIRD_PARTY.md. These materials do not constitute owner approval or a redistribution clearance.
+
+## Provider command contracts · P1 / P4 / AD-02, AD-03
+
+Added a shared ProviderCommand enum and TypeScript union for 13 provider, MCP, scheduling and permission operations. Rust enforces owner access and rejects extra or missing fields before use. WebAssembly bytes are required only on the matching supervised runtime. The closed-shape regression and pnpm typecheck passed. The first combined verification passed 102 Rust and 80 frontend tests. A ts-rs warning about a Rust-only denial attribute prompted explicit TypeScript tagging instead of automatic Serde interpretation. The generated output was identical under cargo run --locked -p contracts -- --check. Removing the unused build feature also removed termcolor. The current notice bundle covers 407 Windows Rust dependencies with 755 references, 282 distinct texts and no missing packages. The broader action string protocol still needs incremental migration.

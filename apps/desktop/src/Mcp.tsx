@@ -1,6 +1,6 @@
 import { useContext, useEffect, useRef, useState } from "react";
 import { ShieldAlert } from "lucide-react";
-import { call, type Snapshot } from "./api";
+import { callProvider, type Snapshot } from "./api";
 import { Locale, useText } from "./i18n";
 import { Json } from "./ui";
 
@@ -207,7 +207,7 @@ function Echo({ workspace, s, profile }: { profile: Profile } & Props) {
     reset();
     wait("preview");
     try {
-      const preview = await call<Preview>(workspace, "mcp-preview", {
+      const preview = await callProvider<Preview>(workspace, "mcp-preview", {
         task: id,
         text,
       });
@@ -238,7 +238,7 @@ function Echo({ workspace, s, profile }: { profile: Profile } & Props) {
     edit("");
     let result: Receipt | undefined = { outcome: "uncertain", id: "" };
     try {
-      const response = await call<Receipt>(workspace, "mcp-echo", {
+      const response = await callProvider<Receipt>(workspace, "mcp-echo", {
         task: plan.task,
         text: plan.text,
         fingerprint: plan.fingerprint,
@@ -406,7 +406,7 @@ function ProfileLoader({ workspace, s }: Props) {
     wait(true);
     fail("");
     try {
-      const local = await call<Profile>(workspace, "mcp-profile");
+      const local = await callProvider<Profile>(workspace, "mcp-profile", {});
       if (!validProfile(local)) throw Error();
       set({
         name: local.name,

@@ -100,6 +100,27 @@ impl Desk {
         if !slug(&w) {
             return Err("select a valid workspace".into());
         }
+        if matches!(
+            a.as_str(),
+            "connect"
+                | "disconnect"
+                | "provider-models"
+                | "identify-cli"
+                | "supervised-preview"
+                | "supervise"
+                | "local-slot-preview"
+                | "local-slot-grant"
+                | "local-slot-revoke"
+                | "mcp-profile"
+                | "mcp-preview"
+                | "mcp-echo"
+                | "permission"
+        ) {
+            if actor != "owner" {
+                return Err("permission denied".into());
+            }
+            ProviderCommand::parse(&a, &args)?;
+        }
         if a == "start" {
             let ctx = execution::Context {
                 workspace: &w,
