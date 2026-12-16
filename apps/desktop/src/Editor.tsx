@@ -279,7 +279,11 @@ function Work({
   const [error, fail] = useState<unknown>();
   const [key] = useState(() => crypto.randomUUID());
   const args = { agent, task: a.id };
+  const [checking, setChecking] = useState(false);
   async function inspect() {
+    setChecking(true);
+    show(undefined);
+    fail(undefined);
     try {
       show(
         await call(workspace, "preview", {
@@ -290,6 +294,8 @@ function Work({
       );
     } catch (e) {
       fail(e);
+    } finally {
+      setChecking(false);
     }
   }
   return (
@@ -351,7 +357,11 @@ function Work({
                   {t("Complete")}
                 </button>
                 {person?.kind === "agent" && (
-                  <button className="primary" onClick={inspect}>
+                  <button
+                    className="primary"
+                    onClick={inspect}
+                    disabled={checking}
+                  >
                     {t("Preview")} · {person.runtime}
                   </button>
                 )}
@@ -446,7 +456,9 @@ function Result({ record: r, save }: { record: Run; save: Save }) {
         <summary>{t("Preview")}</summary>
         <Json value={r.input} />
       </details>
-      {["queued", "running", "manual", "supervising","retry_wait"].includes(r.status) && (
+      {["queued", "running", "manual", "supervising", "retry_wait"].includes(
+        r.status,
+      ) && (
         <button className="danger" onClick={() => save("cancel", { id })}>
           {t("Cancel")}
         </button>
@@ -804,7 +816,9 @@ export function Editor({ panel: p, s, workspace, open, save }: Props) {
           <Result
             record={
               current &&
-              ["queued", "running", "supervising","retry_wait"].includes(p.record.status)
+              ["queued", "running", "supervising", "retry_wait"].includes(
+                p.record.status,
+              )
                 ? current
                 : p.record
             }
@@ -887,7 +901,11 @@ export function Editor({ panel: p, s, workspace, open, save }: Props) {
               ))}
             </div>
           )}
-          <Submit action="note" save={save} extra={a?{version:String(s.note_versions?.[a.id]??0)}:{}}>
+          <Submit
+            action="note"
+            save={save}
+            extra={a ? { version: String(s.note_versions?.[a.id] ?? 0) } : {}}
+          >
             <Id record={a} />
             <Field
               name="scope"
@@ -901,7 +919,12 @@ export function Editor({ panel: p, s, workspace, open, save }: Props) {
               required
             />
             <Field name="source" label="Source" value={a?.source} required />
-            <Field name="review_date" label="Archive for review (UTC)" kind="date" value={a?s.review_dates?.[a.id]:""} />
+            <Field
+              name="review_date"
+              label="Archive for review (UTC)"
+              kind="date"
+              value={a ? s.review_dates?.[a.id] : ""}
+            />
             <Field
               name="confidence"
               label="Confidence"

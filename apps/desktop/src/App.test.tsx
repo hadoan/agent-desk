@@ -136,6 +136,24 @@ function fixture(spaces: string[] = []) {
   return { requests, user: userEvent.setup(), s, run };
 }
 describe("desktop actions", () => {
+  it("clears obsolete preview decisions when permissions change", async () => {
+    const { user } = fixture(["demo"]);
+    await user.click(
+      await screen.findByRole("button", { name: /Review calendar/ }),
+    );
+    const preview = await screen.findByRole("button", {
+      name: /Preview · demo/,
+    });
+    await user.click(preview);
+    expect(await screen.findByText("Demo input")).toBeTruthy();
+    vi.mocked(invoke).mockRejectedValueOnce("run permission denied");
+    await user.click(preview);
+    expect(await screen.findByText("run permission denied")).toBeTruthy();
+    expect(screen.queryByText("Run now")).toBeNull();
+    await user.click(preview);
+    expect(await screen.findByText("Demo input")).toBeTruthy();
+    expect(screen.queryByText("run permission denied")).toBeNull();
+  });
   it("builds a parallel workflow and focuses the selected graph card", async () => {
     const { user, requests } = fixture(["demo"]);
     await user.click(await screen.findByRole("button", { name: "Workflows" }));

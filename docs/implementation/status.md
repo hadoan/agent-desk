@@ -11,15 +11,15 @@ Commit e9121c5 integrated the shell, commands and independent modules. Git 2.38.
 | Area | Evidence state and result | Reproduction | Remaining acceptance work |
 |---|---|---|---|
 | P0 Windows host, contracts, migrations, CLI | implemented and verified · native debug and release launch, health ok, generated bindings | pnpm --dir apps/desktop exec tauri dev and scripts/smoke.ps1 | clean machine installation |
-| P1 request, dispatch, review | implemented and verified · restart, exclusive claim, manual import, duplicate key and stale fingerprint tests. Demo simulated | cargo test -p engine -p agentdesk-cli | migrate remaining string commands to typed action contracts, granular grants |
-| P2 desktop | implemented and verified · first run, Today, preview, approval and reopen. React interaction tests use simulated IPC | pnpm test and docs/screens | full localization, high contrast and scaling matrix, shortcuts, themes |
-| P3 knowledge | implemented and verified · folder hashing, same name across IDs, source drift, note isolation and review | cargo test -p engine | archive and Git imports, binary asset snapshots, registry, tested improvement proposals and retention |
-| P4 adapters | simulated · provider decoders and offline HTTP streams. Real harmless stdio echo, manual and process cancellation implemented and verified | cargo test -p adapters | live clients blocked by isolation, destination and account gates. No supervised CLI host, connection registration or OS credential store |
-| P5 worker and calendar | implemented and verified · SQLite version fencing, DST, overnight, recovery and run-count ceiling | cargo test -p planning -p engine -p agentdesk-cli | authenticated IPC broker, monetary reservations, richer retries, startup opt-in and log retention |
-| P6 work and review | implemented and verified · branch and join validation, bounded retries, owner gates and restart | cargo test -p planning | step automation, notifications, richer brief and evidence comparison |
-| P7 engineering | implemented and verified · local metadata and temporary Git delivery test. PR registry simulated. GitHub library implemented but unverified | cargo test -p adapters --test tickets | authorized UI and CLI write flow, Projects, real PR reconciliation and remote push remain gated |
-| P8 templates | implemented and verified · preset roundtrip, disabled starts, release confirmation, edits, synthetic receipt | cargo test -p planning and docs/planning.md | owner attests facts locally. Distinct signed CTO and CMO decisions, detailed skill packs and automated pilot measurement pending |
-| P9 shared authority | implemented and verified · two authenticated loopback clients, revocation and expiry | cargo test -p agentdesk-team-server | remote access blocked. Desktop enrollment, secure remote transport and separate device runners pending |
+| P1 request, dispatch, review | implemented and verified · restart, exclusive claim, manual import, duplicate key and stale fingerprint tests. Demo simulated | cargo test -p engine -p agentdesk-cli | migrate remaining string commands to typed action contracts, extend capability scopes to future live tools |
+| P2 desktop | implemented and verified · first run, Today, preview, approval and reopen. React interaction tests use simulated IPC | pnpm test and docs/screens | native high contrast and scaling matrix, full translation coverage and system shortcut |
+| P3 knowledge | implemented and verified · folder hashing, same name across IDs, source drift, note isolation and review | cargo test -p engine | publisher authentication, semantic improvement tests, advanced retention and historical redaction |
+| P4 adapters | simulated · provider decoders and offline HTTP streams. Real harmless stdio echo, manual and process cancellation implemented and verified | cargo test -p adapters | live loopback generation unverified. No supervised CLI execution or authorized paid provider dispatch |
+| P5 worker and calendar | implemented and verified · SQLite version fencing, DST, overnight, recovery and run-count ceiling | cargo test -p planning -p engine -p agentdesk-cli | startup opt-in, log retention, unattended execution grants and automatic billing reconciliation |
+| P6 work and review | implemented and verified · branch and join validation, bounded retries, owner gates and restart | cargo test -p planning | step automation, native notification verification and richer evidence comparison |
+| P7 engineering | implemented and verified · local metadata and temporary Git delivery test. PR registry simulated. GitHub library implemented but unverified | cargo test -p adapters --test tickets | local write workflow verified separately below. Projects, real PR reconciliation and remote push remain gated |
+| P8 templates | implemented and verified · preset roundtrip, disabled starts, release confirmation, edits, synthetic receipt | cargo test -p planning and docs/planning.md | owner attests facts locally. Distinct verified team reviewers tested. Detailed skill packs and automated pilot measurement pending |
+| P9 shared authority | implemented and verified · two authenticated loopback clients, revocation and expiry | cargo test -p agentdesk-team-server | remote access blocked. Native Credential Manager enrollment test, remote deployment and separate device tool runners pending |
 | P10 release | implemented and verified · local unsigned x64 NSIS produced, native close and single-instance restore. Install lifecycle pending | pwsh -File scripts/verify.ps1 -Package | disposable install, relaunch, upgrade and removal, full package review and performance matrix |
 
 ## Regression evidence
@@ -27,7 +27,7 @@ Commit e9121c5 integrated the shell, commands and independent modules. Git 2.38.
 | ID | Evidence and limits |
 |---|---|
 | AD-01 | implemented and verified · created workspace and draft with native Tauri. No provider configured. No packet capture |
-| AD-02 | implemented and verified · CLI read desktop-created pending draft and shared worker rules. Same SQLite store, separate engine instances |
+| AD-02 | implemented and verified · CLI read desktop-created pending draft and shared worker rules. Shared Windows broker verified by live PID and access checks |
 | AD-03 | implemented and verified · role-only principal denied and authenticated reviewer checked |
 | AD-04 | implemented and verified · two slugs, private notes and mocked workspace switch. Full device and credential isolation pending |
 | AD-05 | simulated · demo-cli and demo-local fixtures, no real model |
@@ -35,7 +35,7 @@ Commit e9121c5 integrated the shell, commands and independent modules. Git 2.38.
 | AD-07 | implemented and verified · normal and Berlin DST dates each give 22 starts and one brief. Competing ticks, backlog skip and restart exercised with injected clock. Physical power loss pending |
 | AD-08 | simulated · two roles, real local Git bare remote, dirty checkout preserved, failed check refused and ambiguous draft reconciled once per branch |
 | AD-09 | simulated · release gate, copy changes and manual publication receipt tested. No external send |
-| AD-10 | implemented and verified · concurrent monthly run count, cancelled command tree, late answer fencing. Monetary caps pending |
+| AD-10 | implemented and verified · concurrent monthly run count, cancelled command tree, late answer fencing. Concurrent monetary holds verified. Paid dispatch gated |
 | AD-11 | implemented and verified · isolated restore, migration v1 and activity redelivery. Restore clears membership grants for reauthorization. Full multi-version workflow replay pending |
 | AD-12 | implemented and verified · server integration uses actual loopback HTTP, two claimants and authenticated reviewer. Expiry unit test and offline refusal |
 | AD-13 | implemented and verified · native startup and close, second launch restored original process, NSIS built. Tray menu Quit and installer lifecycle pending |
@@ -45,7 +45,7 @@ Commit e9121c5 integrated the shell, commands and independent modules. Git 2.38.
 
 Intel Core i7-12700K, Windows build 26300, release profile opt-level 1, one offline workspace and one draft. One launch took 553 ms to a nonzero main window handle. This does not measure a usable Today screen. Over four seconds hidden, the main executable used 7,421,952 private bytes and the sampled CPU delta rounded to zero. WebView subprocesses excluded. One observed SQLite snapshot comprised 8,192 database bytes and 201,912 WAL bytes, plus 32,768 shared memory bytes. Screens at 1182×812 and 1440×852 showed scrollable content. Found retained scroll after navigation and added a page-change reset. Representative streaming load, repeat cold measurements and real sleep tests pending.
 
-## Final verification · 2026-12-16
+## Earlier build verification · superseded by continuation below
 
 The later evidence here supersedes the initial release observations above. The Windows verification script exited 0, including frozen install, formatting, strict Clippy, workspace tests, child-process CLI smoke, bindings drift, TypeScript, ESLint, three React tests, frontend build and Tauri info. A final separate `cargo test --workspace --locked` passed 30 Rust tests. The final engine suite includes parallel replay, refusal of self-authorization, preview invalidation, reviewer revocation, expired review, schedule supersession, cycle rejection and simulated runtime replacement. Worker termination was exercised during an actual manual handoff and recovered without another attempt. The overnight calendar test used an injected clock.
 
@@ -60,9 +60,9 @@ AD-14 implemented and verified for staged path and private identifier review, sy
 
 `pwsh -NoProfile -File scripts/workload.ps1` exercised the debug CLI on the same host. Eight queued runs produced seven drafts, one cancellation and 40 events. Two samples including CLI process startup measured 34 ms and 715 ms for queued cancellation and 566 ms and 9011 ms for seven sequential dispatches with log reads. The slower measurement coincided with compilation. The final sample's data directory grew from 168,640 to 221,792 bytes including transient WAL files. No provider or network wait. These are observations only, not service targets.
 
-## Resume
+## Resume instructions
 
-Inspect git status and latest commits. Run `pwsh -NoProfile -File scripts/verify.ps1`. Reproduce the native flow in docs/guide.md on a disposable root. Continue with the typed engine boundary, worker broker and per-capability approval enforcement before exposing any live adapter. Keep license decision, public ownership, contact route and signing pending.
+Inspect git status and latest commits. Run `pwsh -NoProfile -File scripts/verify.ps1`. Reproduce the native flow in docs/guide.md on a disposable root. Follow the latest continuation entry for the next acceptance gap. Keep license decision, public ownership, contact route and signing pending.
 ## Continuation · broker
 
 P5 and AD-02 implemented and verified on Windows with cargo test --locked -p engine broker:: and cargo test --locked -p agentdesk-cli. Windows desktop and CLI now use a user-restricted local named pipe with peer SID checks, framed requests and exclusive host election. The live test verified the serving worker PID, competing worker denial, pause, stop and recovery. Synthetic bad frames, wrong SID expectations and endpoint collision were rejected. A distinct Windows login remains untested. See docs/broker.md. Earlier notes about independent Windows engine instances are superseded.
@@ -94,3 +94,7 @@ AD-04/07 implemented and verified with cargo test --locked -p engine --test offi
 ## Continuation · shared desktop
 
 P9/AD-12 implemented and verified for server TLS, an enrolled HTTPS test client, and client request and response validation. The loopback test used a fresh self-signed certificate. The client refused an untrusted certificate and read a synthetic task list through its explicit trust anchor. cargo test --locked -p agentdesk-team-server tls:: and cargo test --locked -p engine team_client::tests passed. The UI tests use mocked IPC. Windows Credential Manager read access is implemented but unverified against an enrolled account. No real credentials were created. See docs/team.md for certificate distribution, enrollment and revocation. The ring backend in this pilot has no post-quantum negotiation. Remote access stays disabled.
+
+## Continuation · native access control
+
+AD-02/03 implemented and verified. Launched the packaged release executable on a temporary Windows data root. The CLI reported protocol 1 and the desktop PID in 873 ms including launch and polling. A Draft offline restriction for cpo denied start through the CLI and preview in the actual desktop. After restoring access, the native window queued a run, showed one successful attempt and recorded exact owner approval. Quit exited the process. A stale warning remained after a successful second preview. Fixed the preview lifecycle and added the React regression that alternates success, denial and success. pnpm run test passed 23 tests and ESLint passed.
