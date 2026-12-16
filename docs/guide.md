@@ -1,10 +1,10 @@
 # Operating the local desk
 
-## Upgrade an existing desk to 0.1.7
+## Upgrade an existing desk to 0.1.8
 
 Pause dispatch and let active work settle. Use the existing CLI to run `backup` for each workspace and keep the backup files private. Stop the headless worker, use Quit in the desktop and stop any team process using the same data. Keep an offline copy of the closed data directory before changing versions.
 
-Use the new version for every process accessing that directory. Run `doctor` and check for schema 6 and healthy storage. On first open, the engine builds a local summary for existing task rows and indexes run and field lookups. Allow time and free disk space for this one-time step. Inline workspaces still switch to row storage on a successful large write. Verify pending reviews and schedules before resuming. Never point an older binary at the upgraded directory. To roll back, use the matching old binaries and a separate copy of the pre-upgrade data. Later changes will be absent from that copy.
+Use the new version for every process accessing that directory. Run `doctor` and check for schema 7 and healthy storage. The new indexes track pending or manual runs, failures and unread messages. First open scans existing run and message records. Upgrades from versions before 0.1.7 also build task summaries and indexes for run and field lookups. Allow time and free disk space for this one-time step. Inline workspaces still switch to row storage on a successful large write. Verify pending reviews and schedules before resuming. Never point an older binary at the upgraded directory. To roll back, use the matching old binaries and a separate copy of the pre-upgrade data. Later changes will be absent from that copy.
 
 ## Try a task
 

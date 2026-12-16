@@ -1,3 +1,9 @@
+# Local candidate 0.1.8
+
+- Load only actionable run and message bodies for Today in normalized workspaces. Keep older decisions visible when later runs supersede failures.
+- Build three partial indexes on first open with schema 7. Back up before upgrading all processes together.
+- Update dates as soon as the display language changes and localize worker and handoff activity in German and Vietnamese.
+
 # Local candidate 0.1.7
 
 - Reduce cold reads for Today, task details and unfiltered Work pages in normalized workspaces.

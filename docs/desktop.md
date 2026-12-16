@@ -102,7 +102,7 @@ if ($LASTEXITCODE) { throw 'Desktop workload failed' }
 
 ### Large-workspace check
 
-With a verified 0.1.6 CLI at `target/baseline-0.1.6/agentdesk.exe` and a candidate in `target/release`, run `python scripts/cold.py` from the repository root. This optional comparison warms file caches, alternates fresh CLI processes and compares all fields of overview, last-task and late Work page replies. The two workspaces start as copies of one normalized schema 5 synthetic database. The script checks the candidate migration to schema 6 and reports first and repeat health checks separately. Add `--control` to run 0.1.6 against itself. The test does not flush the Windows file cache or measure time spent rendering the WebView.
+With a verified 0.1.6 CLI at `target/baseline-0.1.6/agentdesk.exe` and a candidate in `target/release`, run `python scripts/cold.py` from the repository root. This optional comparison warms file caches, alternates fresh CLI processes and compares all fields of overview, last-task and late Work page replies. The two workspaces start as copies of one normalized schema 5 synthetic database. The script checks the candidate migration to schema 7 and reports first and repeat health checks separately. Add `--control` to run 0.1.6 against itself. The test does not flush the Windows file cache or measure time spent rendering the WebView.
 
 For a visual check, in a fresh PowerShell session with an isolated desktop build, use the following commands. Quit the test instance before reusing its executable. The fixture starts paused and has no enabled schedules.
 
@@ -121,3 +121,23 @@ if ($LASTEXITCODE) { throw 'Edit failed' }
 ~~~
 
 Confirm Today refreshes automatically. Leave the first task open, enter a handoff without sending and run another CLI edit with a different title and criteria. Check that the open panel updates, the draft stays intact and a new claim changes the owner. Any earlier preview must disappear on a new workspace revision. Navigate to Work page 201 and edit the last record from the CLI. Append a new one and claim an existing task. Check the page, search results and board without a manual refresh. In Settings, change the run limit from a second client. Confirm untouched fields track the new value and unsaved drafts survive. Quit the test instance when finished.
+
+### Dashboard history check
+
+Keep a trusted 0.1.7 CLI in `target/baseline-0.1.7/agentdesk.exe`. Run `python -B -u scripts/history.py` from the checkout with a release CLI in `target/release`. The control option compares 0.1.7 to itself. The test verifies every Today field, two search hits hidden from the dashboard, the schema upgrade and unchanged workspace revisions in temporary copies. Each median includes six fresh processes per build with warm OS file caches.
+
+For a separate native check, quit any running desktop and use a fresh PowerShell session. These commands create an isolated, paused synthetic workspace. Wait until Today appears before running the broker check.
+
+~~~powershell
+$env:AGENTDESK_DATA_DIR = Join-Path ([IO.Path]::GetTempPath()) ("desk-history-" + [guid]::NewGuid())
+python -B -c "from scripts.history import seed; from pathlib import Path; import os; seed(Path(os.environ['AGENTDESK_DATA_DIR']))"
+if ($LASTEXITCODE) { throw 'Fixture failed' }
+$app = Start-Process -FilePath .\target\release\agentdesk-desktop.exe -PassThru
+$cli = '.\target\release\agentdesk.exe'
+$status = & $cli --workspace large --json worker status | ConvertFrom-Json
+if ($LASTEXITCODE -or $status.broker_pid -ne $app.Id) { throw 'Wrong broker' }
+& $cli --workspace large action ack id=M-00001
+& $cli --workspace large action complete task=T-0001 agent=cpo
+~~~
+
+Today should start with four open tasks, three decisions, three unread messages and one failure. Check that the Inbox badge drops from six to five, the open count drops to three and the failure disappears. Confirm that the review order is unchanged. Search for `archiveprobe` to locate both archived records. Use Quit to end the trial and close the temporary shell.
