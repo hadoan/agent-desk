@@ -1,8 +1,10 @@
 import { emptySnapshot, faultFixture } from "./fixtures";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import {
+  act,
   cleanup,
   configure,
+  fireEvent,
   render,
   screen,
   waitFor,
@@ -152,6 +154,91 @@ function fixture(spaces: string[] = []) {
   return { requests, user: userEvent.setup(), s, run };
 }
 describe("desktop actions", () => {
+  it("starts at the first editable field, wraps keyboard focus and returns to the launcher on cancel", async () => {
+    const { user, requests } = fixture(["demo"]);
+    const launch = await screen.findByRole("button", { name: "New task" });
+    launch.focus();
+    await user.keyboard("{Enter}");
+    const dialog = await screen.findByRole("dialog", { name: "Task · demo" });
+    const editor = within(dialog);
+    expect(dialog.getAttribute("aria-modal")).toBe("true");
+    expect(document.activeElement).toBe(editor.getByLabelText(/^ID/));
+    const close = editor.getByRole("button", { name: "Close" });
+    const save = editor.getByRole("button", { name: "Save" });
+    await user.tab({ shift: true });
+    expect(document.activeElement).toBe(close);
+    await user.tab({ shift: true });
+    expect(document.activeElement).toBe(save);
+    await user.tab();
+    expect(document.activeElement).toBe(close);
+    await user.keyboard("{Control>}k{/Control}{Alt>}3{/Alt}");
+    expect(document.activeElement).toBe(close);
+    // WebView2 dispatches the native cancel event for Escape. jsdom does not.
+    fireEvent(dialog, new Event("cancel", { cancelable: true }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(launch);
+    expect(requests.some((r) => r.action === "task")).toBe(false);
+  });
+  it("keeps the original launcher through a replacement panel and skips read-only identifiers", async () => {
+    const { user } = fixture(["demo"]);
+    const launch = await screen.findByRole("button", {
+      name: /Review calendar/,
+    });
+    launch.focus();
+    await user.keyboard("{Enter}");
+    const first = within(screen.getByRole("dialog"));
+    expect(document.activeElement).toBe(
+      first.getByRole("button", { name: "Close" }),
+    );
+    await user.tab();
+    expect(document.activeElement).toBe(
+      first.getByRole("button", { name: "Edit" }),
+    );
+    await user.keyboard("{Enter}");
+    const edit = within(screen.getByRole("dialog"));
+    expect(document.activeElement).toBe(edit.getByLabelText(/^Title/));
+    edit.getByRole("button", { name: "Close" }).focus();
+    await user.keyboard("{Enter}");
+    expect(document.activeElement).toBe(launch);
+  });
+  it("announces a pending save, holds the dialog open and focuses a failed request without losing input", async () => {
+    const { user } = fixture(["demo"]);
+    await user.click(await screen.findByRole("button", { name: "New task" }));
+    const dialog = screen.getByRole("dialog");
+    const editor = within(dialog);
+    await user.keyboard("design{Tab}Review");
+    let reject: (error: unknown) => void;
+    const pending = new Promise<never>((_, fail) => {
+      reject = fail;
+    });
+    vi.mocked(invoke).mockReturnValueOnce(pending);
+    editor.getByRole("button", { name: "Save" }).focus();
+    await user.keyboard("{Enter}");
+    expect(editor.getByRole("status").textContent).toBe("Saving…");
+    const close = editor.getByRole("button", { name: "Close" });
+    expect(document.activeElement).toBe(close);
+    expect(close.getAttribute("aria-disabled")).toBe("true");
+    await user.tab();
+    expect(document.activeElement).toBe(close);
+    fireEvent(dialog, new Event("cancel", { cancelable: true }));
+    expect(screen.getByRole("dialog")).toBe(dialog);
+    await act(async () => reject(faultFixture("conflict")));
+    expect(document.activeElement).toBe(editor.getByRole("alert"));
+    expect(editor.getByDisplayValue("Review")).toBeTruthy();
+    await user.tab();
+    expect(document.activeElement).toBe(editor.getByDisplayValue("design"));
+  });
+  it("falls back to the page when an approved item disappears from the inbox", async () => {
+    const { user, s, run } = fixture(["demo"]);
+    s.runs.push(run);
+    await user.click(await screen.findByRole("button", { name: /^Inbox 1/ }));
+    await user.click(await screen.findByRole("button", { name: /DEMO-1/ }));
+    const decision = within(screen.getByRole("dialog"));
+    decision.getByRole("button", { name: "Approve" }).focus();
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(document.activeElement).toBe(screen.getByRole("main"));
+  });
   it("moves focus to settings sections without contacting providers", async () => {
     const { user, requests } = fixture(["demo"]);
     await user.click(await screen.findByRole("button", { name: "Settings" }));

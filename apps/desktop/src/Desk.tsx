@@ -1,4 +1,11 @@
-import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   Activity,
@@ -109,6 +116,24 @@ export function Desk({
   const menuButton = useRef<HTMLButtonElement>(null);
   const rail = useRef<HTMLElement>(null);
   const main = useRef<HTMLElement>(null);
+  const returnTo = useRef<{ page: Page; target: Element | null } | null>(null);
+  useLayoutEffect(() => {
+    // Preserve the original launcher through a sequence of replacement panels.
+    // A completed action may remove its row or navigate to another page.
+    if (panel || !returnTo.current) return;
+    const origin = returnTo.current;
+    returnTo.current = null;
+    if (
+      origin.page === page &&
+      origin.target instanceof HTMLElement &&
+      origin.target !== document.body &&
+      origin.target.isConnected
+    ) {
+      origin.target.focus();
+      if (document.activeElement === origin.target) return;
+    }
+    main.current?.focus({ preventScroll: true });
+  }, [page, panel]);
   function closeMenu() {
     toggle(false);
     requestAnimationFrame(() => menuButton.current?.focus());
@@ -164,6 +189,8 @@ export function Desk({
   }, [notice]);
   function open(p?: Panel) {
     if (!busy) {
+      if (p && !panel)
+        returnTo.current = { page, target: document.activeElement };
       fail(undefined);
       set(p);
     }
@@ -178,6 +205,7 @@ export function Desk({
   async function save(...command: Command) {
     const [action] = command;
     if (busy) return;
+    const origin = { page, target: document.activeElement };
     wait(true);
     fail(undefined);
     try {
@@ -202,9 +230,10 @@ export function Desk({
           "note-history",
           "skill-test",
         ].includes(action)
-      )
+      ) {
+        if (!panel) returnTo.current = origin;
         set({ kind: "response", value: result });
-      else {
+      } else {
         set(undefined);
         if (action === "start") {
           go("Activity");
@@ -401,6 +430,17 @@ export function Desk({
               />
               {panel && (
                 <Modal
+                  busy={busy}
+                  focusField={
+                    panel.kind === "task" ||
+                    panel.kind === "agent" ||
+                    panel.kind === "schedule" ||
+                    panel.kind === "note" ||
+                    ((panel.kind === "flow" ||
+                      panel.kind === "post" ||
+                      panel.kind === "skill") &&
+                      !panel.record)
+                  }
                   key={panel.kind + ("record" in panel ? panel.record?.id : "")}
                   title={
                     t(
@@ -427,10 +467,10 @@ export function Desk({
                   }
                   close={() => open()}
                 >
-                  <fieldset disabled={busy}>
+                  <Alert error={error} focus />
+                  <fieldset disabled={busy} aria-busy={busy}>
                     <Editor {...{ workspace, s, panel, save, open }} />
                   </fieldset>
-                  <Alert error={error} />
                 </Modal>
               )}
             </>

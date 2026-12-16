@@ -471,6 +471,7 @@ Cancel|Abbrechen|Hủy
 Close|Schließen|Đóng
 Save|Speichern|Lưu
 Loading…|Wird geladen…|Đang tải…
+Saving…|Wird gespeichert…|Đang lưu…
 Retry|Erneut versuchen|Thử lại
 Unable to refresh. Information may be stale.|Aktualisierung fehlgeschlagen. Daten eventuell veraltet.|Không thể tải lại. Dữ liệu có thể đã cũ.
 No entries yet|Noch keine Einträge|Chưa có mục nào

@@ -313,6 +313,7 @@ function Work({
   const args = { agent, task: a.id };
   const [checking, setChecking] = useState(false);
   async function inspect() {
+    if (checking) return;
     setChecking(true);
     show(undefined);
     fail(undefined);
@@ -392,7 +393,8 @@ function Work({
                   <button
                     className="primary"
                     onClick={inspect}
-                    disabled={checking}
+                    aria-disabled={checking}
+                    aria-busy={checking}
                   >
                     {t("Preview")} · {t(person.runtime)}
                   </button>
@@ -400,7 +402,7 @@ function Work({
               </>
             )}
           </div>
-          <Alert error={error} />
+          <Alert error={error} focus />
           {preview && (
             <div className="block">
               <Badge>{preview.runtime}</Badge>

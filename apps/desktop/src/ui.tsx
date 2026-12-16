@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { faultInfo, problem } from "./api";
 import { ArrowRight, Inbox, X } from "lucide-react";
 import { useText } from "./i18n";
@@ -74,37 +80,103 @@ export function Card({
     </section>
   );
 }
+// Native showModal makes the background inert. Re-evaluate the boundaries on
+// each Tab so expanding details or disabling a fieldset changes the cycle.
+function dialogControls(dialog: HTMLDialogElement) {
+  return Array.from(
+    dialog.querySelectorAll<HTMLElement>(
+      'button,input:not([type="hidden"]),select,textarea,summary,a[href],[tabindex]',
+    ),
+  ).filter((control) => {
+    if (
+      control.tabIndex < 0 ||
+      control.matches(":disabled") ||
+      control.closest("[hidden],[inert]")
+    )
+      return false;
+    const closed = control.closest("details:not([open])");
+    if (
+      closed &&
+      (!control.matches("summary") ||
+        control.parentElement !== closed ||
+        closed.parentElement?.closest("details:not([open])"))
+    )
+      return false;
+    return control.checkVisibility?.({ visibilityProperty: true }) ?? true;
+  });
+}
 export function Modal({
   title,
   close,
   children,
+  busy,
+  focusField,
 }: {
   title: string;
   close: () => void;
   children: ReactNode;
+  busy: boolean;
+  focusField: boolean;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const dismiss = useRef<HTMLButtonElement>(null);
+  const heading = useId();
   const t = useText();
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = dialog.current!;
     el.showModal();
+    const input =
+      focusField &&
+      dialogControls(el).find((control) =>
+        control.matches(
+          "input:not([readonly]),textarea:not([readonly]),select",
+        ),
+      );
+    (input || dismiss.current)?.focus();
     return () => el.close();
-  }, []);
+  }, [focusField]);
+  useLayoutEffect(() => {
+    // Disabling a focused control during a save otherwise leaves focus on
+    // the document body in WebView2.
+    if (busy) dismiss.current?.focus();
+  }, [busy]);
   return (
     <dialog
-      aria-label={title}
+      aria-modal="true"
+      aria-labelledby={heading}
       ref={dialog}
+      onKeyDown={(event) => {
+        if (
+          event.key !== "Tab" ||
+          event.defaultPrevented ||
+          event.metaKey ||
+          event.altKey ||
+          event.ctrlKey
+        )
+          return;
+        const controls = dialogControls(event.currentTarget);
+        const first = controls[0],
+          last = controls.at(-1);
+        if (!first || !last) return;
+        if (event.target === (event.shiftKey ? first : last)) {
+          event.preventDefault();
+          (event.shiftKey ? last : first).focus();
+        }
+      }}
       onCancel={(e) => {
         e.preventDefault();
-        close();
+        if (!busy) close();
       }}
     >
       <header>
-        <h2>{title}</h2>
+        <h2 id={heading}>{title}</h2>
+        {busy && <span role="status">{t("Saving…")}</span>}
         <button
+          ref={dismiss}
           type="button"
           className="flat"
-          onClick={close}
+          aria-disabled={busy}
+          onClick={busy ? undefined : close}
           aria-label={t("Close")}
         >
           <X />
@@ -176,10 +248,20 @@ export function Json({ value }: { value: unknown }) {
     </pre>
   );
 }
-export function Alert({ error }: { error: unknown }) {
+export function Alert({
+  error,
+  focus = false,
+}: {
+  error: unknown;
+  focus?: boolean;
+}) {
   const t = useText();
+  const alert = useRef<HTMLParagraphElement>(null);
+  useLayoutEffect(() => {
+    if (error && focus) alert.current?.focus();
+  }, [error, focus]);
   return error ? (
-    <p role="alert">
+    <p role="alert" ref={alert} tabIndex={focus ? -1 : undefined}>
       {t(problem(error))}
       <Reference id={faultInfo(error)?.correlation} />
     </p>

@@ -76,6 +76,7 @@ button:active {
   outline-offset: 2px;
 }
 button:disabled,
+button[aria-disabled="true"],
 fieldset:disabled {
   opacity: 0.62;
   cursor: default;
