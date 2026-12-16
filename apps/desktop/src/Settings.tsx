@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useRead, values, type Save, type Snapshot } from "./api";
 import { Alert, Badge, Card, Field } from "./ui";
 import { useText } from "./i18n";
@@ -9,6 +10,28 @@ import { Connections } from "./Connections";
 import { Spending } from "./Spending";
 import { Engineering } from "./Engineering";
 import { Team } from "./Team";
+
+function RunLimit({ current }: { current: number }) {
+  const t = useText();
+  const [draft, setDraft] = useState<string>();
+  // Follow other clients until edited. Rejoin the live value when a read
+  // acknowledges this draft, even if a save completed during a refresh.
+  if (draft !== undefined && Number(draft) === current) setDraft(undefined);
+  return (
+    <label>
+      {t("Run limit")} *
+      <input
+        name="limit"
+        type="number"
+        min={1}
+        max={4294967295}
+        value={draft ?? String(current)}
+        onChange={(e) => setDraft(e.currentTarget.value)}
+        required
+      />
+    </label>
+  );
+}
 
 export default function Settings({
   workspace,
@@ -88,13 +111,7 @@ export default function Settings({
                   void save("budget", values(e.currentTarget)("limit"));
                 }}
               >
-                <Field
-                  name="limit"
-                  kind="number"
-                  label="Run limit"
-                  value={s.limit}
-                  required
-                />
+                <RunLimit key={workspace} current={s.limit} />
                 <button>{t("Save")}</button>
               </form>
             </Card>

@@ -46,7 +46,7 @@ function snapshot(scope: string, token: string): Snapshot {
     { at: 1, version: "1", actor: "owner", action: "revision", id: token },
   ];
   if (scope === "settings") {
-    s.limit = 107;
+    s.limit = token === first ? 107 : 847;
     s.agents = [agentFixture("editor")];
     s.tasks = [
       {
@@ -197,6 +197,18 @@ it("loads only the Settings collection, retaining scope IDs, Git criteria, devic
     "desk",
     expect.objectContaining({ action: "mcp-profile" }),
   );
+});
+
+it("refreshes a pristine run limit in place when another client edits it", async () => {
+  const { refresh } = setup();
+  await openSettings();
+  const limit = screen.getByLabelText(/Run limit/);
+  expect(screen.getByDisplayValue("107")).toBe(limit);
+  limit.focus();
+  await refresh();
+  await screen.findByText(second);
+  expect(screen.getByDisplayValue("847")).toBe(limit);
+  expect(document.activeElement).toBe(limit);
 });
 
 it("preserves form input across a same-workspace refresh until matching settings arrive", async () => {
