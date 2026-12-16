@@ -3,17 +3,22 @@ use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode};
 impl Desk {
     pub(crate) async fn drain(&self) -> Answer<()> {
         let mut tx = self.pool.begin().await.map_err(err)?;
-        sqlx::query("INSERT OR IGNORE INTO activity SELECT correlation,slug,version,action,actor,at FROM audit WHERE delivered=0 ORDER BY rowid LIMIT 100")
-            .execute(&mut *tx).await.map_err(err)?;
-        sqlx::query("UPDATE audit SET delivered=1 WHERE delivered=0 AND EXISTS (SELECT 1 FROM activity WHERE activity.correlation=audit.correlation)")
+        sqlx::query("INSERT OR IGNORE INTO activity SELECT a.correlation,a.slug,a.version,a.action,a.actor,a.at
+             FROM (SELECT * FROM audit WHERE delivered=0 ORDER BY rowid LIMIT 100) a
+             JOIN activity_window w ON w.slug=a.slug
+             WHERE a.at>?-86400*w.days AND a.version>w.floor_version")
+            .bind((self.clock)()).execute(&mut *tx).await.map_err(err)?;
+        // The retention trigger can discard a retired row immediately after
+        // projection. Acknowledge the exact ordered batch even in that case.
+        sqlx::query("UPDATE audit SET delivered=1 WHERE rowid IN (SELECT rowid FROM audit WHERE delivered=0 ORDER BY rowid LIMIT 100)")
             .execute(&mut *tx).await.map_err(err)?;
         tx.commit().await.map_err(err)
     }
     pub(crate) async fn history(&self, w: &str, before: i64) -> Answer {
         self.drain().await?;
-        let rows: Vec<(String,i64,String,String,i64)>=sqlx::query_as("SELECT correlation,version,action,actor,at FROM activity WHERE slug=? AND version<? ORDER BY version DESC LIMIT 100")
-            .bind(w).bind(before).fetch_all(&self.pool).await.map_err(err)?;
-        Ok(json!(rows.into_iter().map(|(id,v,action,actor,at)|json!({"id":id,"version":v.to_string(),"action":action,"actor":actor,"at":at})).collect::<Vec<_>>()))
+        sqlx::query("DELETE FROM activity WHERE slug=? AND at<=?-(SELECT 86400*days FROM activity_limits WHERE slug=?)")
+            .bind(w).bind((self.clock)()).bind(w).execute(&self.pool).await.map_err(err)?;
+        self.activity_rows(w, before, 100).await
     }
     pub async fn at(root: PathBuf, clock: fn() -> i64) -> Answer<Self> {
         if !root.is_absolute() {
@@ -74,17 +79,9 @@ impl Desk {
             }
         }
         let id = uid();
-        let rows = &mut state.data.events;
-        rows.insert(
-            0,
-            EventRow {
-                id: id.clone(),
-                action: action.into(),
-                actor: actor.into(),
-                at: time,
-            },
-        );
-        rows.truncate(250);
+        // Display events come from the retained audit window on read. Do not
+        // duplicate stale event copies in new workspace snapshots or backups.
+        state.data.events.clear();
         let body = serde_json::to_string(state).map_err(err)?;
         let mut packages = Vec::new();
         for package in &state.pending_packages {

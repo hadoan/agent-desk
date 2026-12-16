@@ -199,6 +199,7 @@ export function Desk({
           "export-template",
           "export-memory",
           "memory-file",
+          "activity-export",
           "note-remove",
           "export-skill",
           "archive-skill",

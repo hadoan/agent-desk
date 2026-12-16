@@ -1,4 +1,5 @@
 mod access;
+mod activity;
 #[cfg(windows)]
 mod broker;
 mod connections;
@@ -82,7 +83,7 @@ impl Desk {
             match a.as_str() {
                 "doctor" => {
                     return Ok(
-                        json!({"version":env!("CARGO_PKG_VERSION"),"root":self.root,"schema":3,"health":self.integrity().await?,"warning":"Optional providers disabled. Select Manual or Demo."}),
+                        json!({"version":env!("CARGO_PKG_VERSION"),"root":self.root,"schema":4,"health":self.integrity().await?,"warning":"Optional providers disabled. Select Manual or Demo."}),
                     );
                 }
                 "workspaces" => return Ok(json!(self.spaces().await?)),
@@ -205,6 +206,12 @@ impl Desk {
                 state = restored;
                 state.freeze();
             }
+            "activity-settings" | "activity-config" | "activity-clear" | "activity-export"
+            | "activity-recover"
+                if actor == "owner" =>
+            {
+                return self.activity(&w, v, &a, &args, time).await;
+            }
             "history" => {
                 return self
                     .history(&w, get(&args, "before").parse().unwrap_or(i64::MAX))
@@ -236,6 +243,7 @@ impl Desk {
             "supervise" => return self.supervise(&w, state, v, &args, time).await,
             "state" => {
                 let mut data = state.view()?;
+                data["events"] = self.activity_rows(&w, v.saturating_add(1), 250).await?;
                 data["spend"] = state.ledger.view(time);
                 return Ok(data);
             }

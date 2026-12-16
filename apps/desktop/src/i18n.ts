@@ -12,6 +12,19 @@ export function useText() {
 const dictionary: Record<string, string[]> = Object.fromEntries(
   `
 Today|Heute|Hôm nay
+History settings|Verlaufseinstellungen|Cài đặt lịch sử
+These limits apply to visible history. The audit trail, runs, decisions and receipts remain.|Diese Grenzen gelten für den sichtbaren Verlauf. Prüfprotokoll, Läufe, Entscheidungen und Belege bleiben erhalten.|Giới hạn áp dụng cho lịch sử hiển thị. Nhật ký kiểm tra, lượt chạy, quyết định và biên nhận vẫn còn.
+Days to show|Anzahl Tage|Số ngày hiển thị
+Maximum entries|Maximale Einträge|Số mục tối đa
+The export contains actor IDs, actions and timestamps. Keep it private.|Der Export enthält Akteur-IDs, Aktionen und Zeitstempel. Vertraulich aufbewahren.|Bản xuất chứa mã người thực hiện, thao tác và thời gian. Hãy lưu giữ riêng tư.
+Export history|Verlauf exportieren|Xuất lịch sử
+Clear visible history|Sichtbaren Verlauf leeren|Xóa lịch sử hiển thị
+The clear event remains visible. Recover earlier events within the current limits at any time.|Der Löschvorgang bleibt sichtbar. Frühere Ereignisse lassen sich innerhalb der aktuellen Grenzen jederzeit wiederherstellen.|Thao tác xóa vẫn hiển thị. Có thể khôi phục các sự kiện trước đó trong giới hạn hiện tại bất cứ lúc nào.
+Recover history|Verlauf wiederherstellen|Khôi phục lịch sử
+Latest|Neueste|Mới nhất
+Newer|Neuere|Mới hơn
+Older|Ältere|Cũ hơn
+Filters apply to this page.|Filter gelten für diese Seite.|Bộ lọc áp dụng cho trang này.
 Archive for review (UTC)|Zur Prüfung archivieren (UTC)|Lưu trữ để xem xét (UTC)
 Archive after days|Nach Tagen archivieren|Lưu trữ sau số ngày
 From this save, 1–3650 days. Leave blank for no timer.|Ab dem Speichern, 1–3650 Tage. Leer lassen für unbegrenzt.|Từ lần lưu này, 1–3650 ngày. Để trống nếu không giới hạn.

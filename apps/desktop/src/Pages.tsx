@@ -36,6 +36,7 @@ import { Connections, Spending } from "./Connections";
 import { Engineering } from "./Engineering";
 import { Team } from "./Team";
 import { Brief, DecisionRow, decisions } from "./Brief";
+import { ActivityHistory } from "./ActivityHistory";
 
 function Next({
   workspace,
@@ -605,7 +606,7 @@ export function Pages({
           {!s.agents.some((a) => !a.manager) && tree("owner")}
         </div>
       ) : page === "Activity" && alternate ? (
-        list(events.filter(matches).map(event))
+        <ActivityHistory key={workspace} {...{ workspace, save, matches, event }} />
       ) : (
         list(entries(page))
       )}

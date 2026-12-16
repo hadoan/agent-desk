@@ -142,3 +142,7 @@ Verified task completion, reviewed-run and evidence collection rules with explic
 ## One-time local grants · P4 / P5 / AD-07
 
 Separate owner approval binds one future Manual schedule slot, task, module digest, exact plan, policy and connection revision. No HTTP or native process can use this route. cargo test --locked -p engine --test restricted passed for restart, changed context, missed start, revoked approval replay, permission change, denied HTTP scheduling and one pending decision. 44 UI tests passed with simulated IPC. See docs/restricted.md.
+
+## Activity history · P5 / P10 / AD-11
+
+Migration 4 adds bounded display windows, pagination, private JSON export, confirmed clearing and recovery. The source audit and business records remain. cargo test --locked -p engine --test activity --test upgrade passed three tests. ActivityHistory and App passed 11 tests. Clippy, TypeScript, lint and an isolated CLI walkthrough passed. See docs/activity.md.
