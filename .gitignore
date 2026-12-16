@@ -1,0 +1,13 @@
+target/
+dist/
+node_modules/
+gen/
+*.log
+.env*
+*.sqlite*
+*.db*
+*.local
+.private/
+coverage/
+*.pdb
+*.tsbuildinfo

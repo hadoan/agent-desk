@@ -1,0 +1,78 @@
+import { invoke } from "@tauri-apps/api/core";
+import { useQuery } from "@tanstack/react-query";
+import type { State } from "./generated";
+export type Args = Record<string, string>;
+export interface Step {
+  when: string;
+  id: string;
+  title: string;
+  actor: string;
+  after: string[];
+  gate: boolean;
+  status: string;
+  evidence: string;
+}
+export interface Flow {
+  id: string;
+  name: string;
+  steps: Step[];
+  status: string;
+  revision: number;
+}
+export interface Post {
+  history: unknown[];
+  id: string;
+  title: string;
+  copy: string;
+  destination: string;
+  evidence: string;
+  live: string;
+  receipt: string;
+  status: string;
+  fingerprint: string;
+  revision: number;
+  expires: number;
+  qualified: number | null;
+}
+export type Snapshot = State & {
+  grants?: Args;
+  board: { flows: Flow[]; posts: Post[] };
+};
+export type Start = { utc: number; local: string; brief: boolean };
+export type Adapter = {
+  id: string;
+  label: string;
+  mode: string;
+  detail: string;
+};
+export function call<T>(workspace: string, action: string, args: Args = {}) {
+  return invoke<T>("desk", { workspace, action, args });
+}
+export function useRead<T>(
+  workspace: string,
+  action: string,
+  args: Args = {},
+  interval: number | false = false,
+) {
+  return useQuery({
+    queryKey: [workspace, action, args],
+    queryFn: () => call<T>(workspace, action, args),
+    refetchInterval: interval,
+    retry: false,
+  });
+}
+export type Save = (action: string, args?: Args) => Promise<void>;
+export const stamp = (n: number) =>
+  new Date(n * 1000).toLocaleString(document.documentElement.lang, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
+export const values = (form: HTMLFormElement) =>
+  Object.fromEntries(new FormData(form)) as Args;
+export function problem(error: unknown) {
+  return typeof error === "string"
+    ? error
+    : error instanceof Error
+      ? error.message
+      : JSON.stringify(error);
+}

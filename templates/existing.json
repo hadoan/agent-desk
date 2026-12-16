@@ -1,0 +1,68 @@
+{
+  "version": 1,
+  "roles": [
+    {
+      "id": "ceo",
+      "role": "CEO",
+      "manager": "owner",
+      "department": "Executive",
+      "goal": "Set company priorities.",
+      "times": [],
+      "kind": "human"
+    },
+    {
+      "id": "cto",
+      "role": "CTO",
+      "manager": "ceo",
+      "department": "Engineering",
+      "goal": "Confirm release environment and evidence.",
+      "times": [],
+      "kind": "human"
+    },
+    {
+      "id": "cmo",
+      "role": "CMO",
+      "manager": "ceo",
+      "department": "Marketing",
+      "goal": "Review copy and measure qualified requests.",
+      "times": [],
+      "kind": "human"
+    },
+    {
+      "id": "dev-1",
+      "role": "Developer 1",
+      "manager": "cto",
+      "department": "Engineering",
+      "goal": "Supply verified behavior and test evidence.",
+      "times": [],
+      "kind": "human"
+    },
+    {
+      "id": "dev-2",
+      "role": "Developer 2",
+      "manager": "cto",
+      "department": "Engineering",
+      "goal": "Supply verified behavior and test evidence.",
+      "times": [],
+      "kind": "human"
+    },
+    {
+      "id": "dev-3",
+      "role": "Developer 3",
+      "manager": "cto",
+      "department": "Engineering",
+      "goal": "Supply verified behavior and test evidence.",
+      "times": [],
+      "kind": "human"
+    },
+    {
+      "id": "marketing",
+      "role": "Marketing assistant",
+      "manager": "cmo",
+      "department": "Marketing",
+      "goal": "Draft an announcement and a support article based on verified releases.",
+      "times": [],
+      "kind": "agent"
+    }
+  ]
+}

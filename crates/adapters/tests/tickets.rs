@@ -1,0 +1,106 @@
+use adapters::git::{self, DraftRegistry, Ticket};
+use std::{collections::HashMap, fs, path::Path, process::Command};
+
+#[derive(Default)]
+struct LostResponse {
+    drafts: HashMap<String, String>,
+    requests: usize,
+}
+impl DraftRegistry for LostResponse {
+    fn find(&self, branch: &str, head: &str) -> Result<Option<String>, String> {
+        match self.drafts.get(branch) {
+            Some(h) if h == head => Ok(Some(format!("fixture/{branch}"))),
+            Some(_) => Err("conflict".into()),
+            None => Ok(None),
+        }
+    }
+    fn create(&mut self, _issue: u64, branch: &str, head: &str) -> Result<(), String> {
+        self.requests += 1;
+        self.drafts.insert(branch.into(), head.into());
+        Err("lost_response".into())
+    }
+}
+fn run(root: &Path, args: &[&str]) {
+    let mut command = Command::new("git");
+    for (name, _) in std::env::vars_os() {
+        if name
+            .to_string_lossy()
+            .to_ascii_uppercase()
+            .starts_with("GIT_")
+        {
+            command.env_remove(name);
+        }
+    }
+    let result = command
+        .current_dir(root)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env(
+            "GIT_CONFIG_GLOBAL",
+            if cfg!(windows) { "NUL" } else { "/dev/null" },
+        )
+        .env("GIT_ALLOW_PROTOCOL", "file")
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{} {:?}",
+        String::from_utf8_lossy(&result.stderr),
+        args
+    )
+}
+
+#[test]
+fn ad08_local_tickets_preserve_dirty_primary_and_reconcile() {
+    let temp = tempfile::Builder::new()
+        .prefix("büro git ")
+        .tempdir()
+        .unwrap();
+    let base = temp.path();
+    let repo = base.join("primary");
+    let bare = base.join("origin.git");
+    run(base, &["init", "-b", "main", "primary"]);
+    run(&repo, &["config", "--local", "user.name", "Test fixture"]);
+    run(
+        &repo,
+        &["config", "--local", "user.email", "fixture@example.invalid"],
+    );
+    fs::write(repo.join("record.md"), "initial\n").unwrap();
+    run(&repo, &["add", "record.md"]);
+    run(&repo, &["commit", "-m", "fixture"]);
+    run(base, &["clone", "--bare", "primary", "origin.git"]);
+    fs::write(repo.join("record.md"), "preserve me").unwrap();
+    let metadata = git::inspect(&repo).unwrap();
+    let start = metadata["head"].as_str().unwrap();
+    assert_eq!(metadata["dirty"], true);
+    let mut registry = LostResponse::default();
+    for (number, role) in [(1, "product"), (2, "engineering")] {
+        let ticket = Ticket::checkout(&repo, base, number, start).unwrap();
+        let other = base.join("other");
+        fs::create_dir_all(&other).unwrap();
+        assert!(Ticket::checkout(&repo, &other, number, start).is_err());
+        fs::write(
+            ticket.worktree().join("record.md"),
+            format!("{role} change\n"),
+        )
+        .unwrap();
+        assert!(ticket.stage("../record.md").is_err());
+        assert!(ticket.stage("record.md").unwrap().contains(role));
+        let tree = ticket.tree().unwrap();
+        assert!(ticket.commit(&tree, false).is_err());
+        assert!(ticket.commit("stale", true).is_err());
+        let approved = ticket.commit(&tree, true).unwrap();
+        assert!(ticket.deliver_local(&bare, start).is_err());
+        ticket.deliver_local(&bare, &approved).unwrap();
+        ticket.deliver_local(&bare, &approved).unwrap();
+        let receipt = ticket.draft(&mut registry, &approved).unwrap();
+        assert_eq!(ticket.draft(&mut registry, &approved).unwrap(), receipt);
+    }
+    assert_eq!(registry.requests, 2);
+    assert_eq!(registry.drafts.len(), 2);
+    assert_eq!(
+        fs::read_to_string(repo.join("record.md")).unwrap(),
+        "preserve me"
+    );
+    assert_eq!(git::inspect(&repo).unwrap()["head"], start);
+}

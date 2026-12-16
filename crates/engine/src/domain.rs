@@ -1,0 +1,630 @@
+use super::*;
+use planning::ScheduleRules;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+pub fn digest(value: impl AsRef<[u8]>) -> String {
+    format!("{:x}", Sha256::digest(value))
+}
+pub fn get<'a>(a: &'a Args, k: &str) -> &'a str {
+    a.get(k).map(String::as_str).unwrap_or_default()
+}
+pub fn required<'a>(a: &'a Args, k: &str) -> Answer<&'a str> {
+    let s = get(a, k);
+    if s.trim().is_empty() {
+        return Err(format!("missing {k}"));
+    }
+    Ok(s)
+}
+fn check(ok: bool, msg: &str) -> Answer<()> {
+    if ok { Ok(()) } else { Err(msg.into()) }
+}
+#[derive(Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Company {
+    pub workspace: String,
+    pub data: State,
+    pub board: planning::Board,
+    pub keys: BTreeMap<String, (String, String)>,
+    pub leases: BTreeMap<String, i64>,
+    pub due: BTreeMap<String, i64>,
+    pub pins: BTreeMap<String, String>,
+    pub worker: Option<String>,
+    month: String,
+    grants: Args,
+    deciders: Args,
+    history: Vec<Note>,
+    generation: u32,
+}
+impl Company {
+    pub fn create(w: &str, a: &Args) -> Answer<Self> {
+        let name = get(a, "template");
+        let t = if let Some(spec) = a.get("definition") {
+            planning::import_template(spec)?
+        } else {
+            planning::template(name)?
+        };
+        let mut c = Self {
+            workspace: w.into(),
+            ..Default::default()
+        };
+        c.board.workspace = w.into();
+        c.data.agents = t.agents;
+        c.data.schedules = t.schedules;
+        if let Some(raw)=a.get("seats"){
+            let seats:Args=serde_json::from_str(raw).map_err(|_|"invalid seat choices")?;
+            for (id,kind) in seats{
+                let member=c.data.agents.iter_mut().find(|x|x.id==id).ok_or("unknown seat")?;
+                check(matches!(kind.as_str(),"human"|"agent"),"invalid seat")?;
+                if member.kind!=kind{
+                    member.kind=kind;
+                    member.runtime="manual".into();
+                    member.skill=if member.kind=="agent"{"brief".into()}else{String::new()};
+                    c.data.schedules.retain(|s|s.agent!=id);
+                }
+            }
+        }
+        c.data.limit = 1000;
+        c.data.agents.insert(
+            0,
+            Agent {
+                id: "owner".into(),
+                kind: "human".into(),
+                status: "active".into(),
+                name: "Local owner".into(),
+                role: "Owner".into(),
+                runtime: "manual".into(),
+                ..Default::default()
+            },
+        );
+        if name != "blank" {
+            let text = include_str!("../../../examples/brief/SKILL.md");
+            c.data.skills.push(Skill {
+                id: "brief".into(),
+                name: "brief".into(),
+                description: "Summarize verified evidence".into(),
+                reviewed: true,
+                digest: digest(text),
+                text: text.into(),
+                ..Default::default()
+            });
+        }
+        if matches!(name, "demo" | "solo")
+            && get(a, "seed") != "false"
+            && !a.contains_key("definition")
+        {
+            c.data.tasks.push(Task {
+                id: "DEMO-1".into(),
+                owner: "cpo".into(),
+                title: "Draft a product brief for a shared calendar".into(),
+                criteria: "Identify one risk and a next step".into(),
+                priority: "high".into(),
+                status: "claimed".into(),
+                ..Default::default()
+            })
+        }
+        Ok(c)
+    }
+    pub fn view(&self) -> Answer {
+        let mut v = json!(self.data);
+        v["grants"]=json!(self.grants);
+        v["board"] = json!(self.board);
+        Ok(v)
+    }
+    pub fn brief(&self) -> Value {
+        let d = &self.data;
+        let pending = d
+            .runs
+            .iter()
+            .filter(|r| r.decision == "pending")
+            .collect::<Vec<_>>();
+        json!({"summary":format!("{} open tasks · {} decisions · {} scheduled starts enabled",d.tasks.iter().filter(|t|t.status!="done").count(),pending.len(),self.due.len()),"decision":pending.first().map_or(String::new(),|r|format!("Review {} from {}",r.task,r.agent)),"risks":d.runs.iter().filter(|r|r.status=="failed").map(|r|format!("{} failed for {}",r.task,r.agent)).collect::<Vec<_>>()})
+    }
+    pub fn authorize(&self, actor: &str, a: &str, args: &Args) -> Answer<()> {
+        let role = self.grants.get(actor).ok_or("membership revoked")?;
+        check(
+            self.agent(actor)?.kind == "human"
+                && match a {
+                    "tasks" => true,
+                    "claim" | "complete" => role == "worker" && get(args, "agent") == actor,
+                    "decide" | "reviews" => role == "reviewer",
+                    _ => false,
+                },
+            "permission denied",
+        )
+    }
+    pub fn agent(&self, id: &str) -> Answer<&Agent> {
+        self.data
+            .agents
+            .iter()
+            .find(|x| x.id == id && x.status == "active")
+            .ok_or("inactive or unknown member".into())
+    }
+    pub fn schedule(&self, id: &str) -> Answer<&Schedule> {
+        self.data
+            .schedules
+            .iter()
+            .find(|s| s.id == id)
+            .ok_or("unknown schedule".into())
+    }
+    pub fn add_skill(&mut self, s: Skill) -> Answer<()> {
+        check(
+            !self
+                .data
+                .skills
+                .iter()
+                .any(|x| x.id == s.id && x.digest == s.digest),
+            "revision exists",
+        )?;
+        self.data.skills.push(s);
+        Ok(())
+    }
+    pub fn revision(&self, id: &str) -> Answer<&Skill> {
+        self.data
+            .skills
+            .iter()
+            .find(|x| x.id == id && x.reviewed)
+            .ok_or("review skill first".into())
+    }
+    pub fn replay(&self, a: &Args) -> Answer<Option<Value>> {
+        if let Some((hash, id)) = self.keys.get(required(a, "key")?) {
+            check(
+                hash == &digest(json!(a).to_string()),
+                "request key conflict",
+            )?;
+            return Ok(Some(json!({"id":id})));
+        }
+        Ok(None)
+    }
+    pub fn freeze(&mut self) {
+        self.data.paused = true;
+        self.worker = None;
+        self.board.freeze();
+        self.grants.clear();
+        for r in &mut self.data.runs {
+            if live(r) {
+                r.status = "cancelled".into()
+            }
+            if matches!(r.decision.as_str(), "approved" | "pending") {
+                r.decision = "changes".into()
+            }
+        }
+    }
+    fn request(&mut self, a: &Args, time: i64, preview: bool) -> Answer {
+        let agent = self.agent(required(a, "agent")?)?;
+        let task = self
+            .data
+            .tasks
+            .iter()
+            .find(|x| x.id == get(a, "task"))
+            .ok_or("unknown task")?;
+        check(
+            task.status == "claimed" && task.owner == agent.id,
+            "claim task first",
+        )?;
+        for id in task
+            .dependencies
+            .split(',')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            check(
+                self.data
+                    .tasks
+                    .iter()
+                    .any(|t| t.id == id && t.status == "done"),
+                "unfinished dependency",
+            )?
+        }
+        let runtime = &agent.runtime;
+        check(
+            agent.kind == "agent" && (get(a, "runtime").is_empty() || get(a, "runtime") == runtime),
+            "runtime mismatch",
+        )?;
+        let skill = self.revision(&agent.skill)?;
+        let notes = self
+            .data
+            .notes
+            .iter()
+            .rev()
+            .filter(|n| n.status == "active" && (n.scope == "shared" || n.scope == agent.id))
+            .take(8)
+            .map(|n| format!("{}: {}", n.source, n.text))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let mut input = format!(
+            "{} · {}\n{}\n{}\n{}\nRevision {}\n{}",
+            agent.role,
+            agent.goal,
+            task.title,
+            task.criteria,
+            skill.text,
+            skill.digest,
+            notes.chars().take(4000).collect::<String>()
+        );
+        input.push_str(&planning::manager_evidence(&self.data, &agent.id, time));
+        check(input.len() <= 60000, "context exceeds limit")?;
+        if preview {
+            return Ok(json!({"input":input,"runtime":runtime}));
+        }
+        check(!self.data.paused, "workspace paused")?;
+        let month = chrono::DateTime::from_timestamp(time, 0)
+            .ok_or("invalid time")?
+            .format("%Y-%m")
+            .to_string();
+        check(
+            self.month != month || self.data.used < self.data.limit,
+            "monthly limit reached",
+        )?;
+        check(
+            self.data.runs.iter().filter(|x| live(x)).count() < 8
+                && !self
+                    .data
+                    .runs
+                    .iter()
+                    .any(|x| live(x) && x.agent == agent.id),
+            "capacity reached",
+        )?;
+        let id = uid();
+        let run = Run {
+            id: id.clone(),
+            agent: agent.id.clone(),
+            task: task.id.clone(),
+            input,
+            runtime: runtime.clone(),
+            status: "queued".into(),
+            destination: "Manual handoff".into(),
+            created: time,
+            ..Default::default()
+        };
+        self.pins.insert(id.clone(), skill.digest.clone());
+        if self.month != month {
+            self.month = month;
+            self.data.used = 0
+        }
+        self.data.used += 1;
+        self.keys.insert(
+            required(a, "key")?.into(),
+            (digest(json!(a).to_string()), id.clone()),
+        );
+        self.data.runs.push(run);
+        Ok(json!({"id":id}))
+    }
+    pub fn apply(&mut self, action: &str, a: &Args, time: i64, actor: &str) -> Answer {
+        let id = get(a, "id");
+        let who = get(a, "agent");
+        let task = get(a, "task");
+        let f = |k: &str| get(a, k).to_string();
+        match action {
+            "init" | "restore" | "skill" => {}
+            "grant" => {
+                check(
+                    self.agent(id)?.kind == "human"
+                        && id != "owner"
+                        && matches!(get(a, "role"), "worker" | "reviewer"),
+                    "invalid grant",
+                )?;
+                self.grants.insert(id.into(), f("role"));
+            }
+            "revoke" => {
+                self.grants.remove(id);
+                for r in &mut self.data.runs {
+                    if self.deciders.get(&r.id).is_some_and(|x| x == id) && r.decision == "approved"
+                    {
+                        r.decision = "changes".into()
+                    }
+                }
+            }
+            "agent" => {
+                check(
+                    !id.is_empty()
+                        && id != "owner"
+                        && id.len() <= 64
+                        && matches!(get(a, "kind"), "agent" | "human")
+                        && matches!(get(a, "status"), "active" | "paused" | "archived"),
+                    "invalid member",
+                )?;
+                let mut m = get(a, "manager");
+                while !m.is_empty() {
+                    check(m != id, "manager cycle")?;
+                    m = &self.agent(m)?.manager
+                }
+                check(
+                    get(a, "kind") == "human"
+                        || matches!(
+                            get(a, "runtime"),
+                            "manual"
+                                | "demo"
+                                | "demo-local"
+                                | "demo-cli"
+                                | "demo-failure"
+                                | "demo-partial"
+                                | "demo-malformed"
+                                | "demo-tool"
+                                | "demo-timeout"
+                        ),
+                    "unsupported runtime",
+                )?;
+                if !get(a, "skill").is_empty() {
+                    self.revision(get(a, "skill"))?;
+                }
+                let x = Agent {
+                    id: id.into(),
+                    name: required(a, "name")?.into(),
+                    manager: f("manager"),
+                    kind: f("kind"),
+                    runtime: if get(a, "kind") == "human" {
+                        "manual".into()
+                    } else {
+                        f("runtime")
+                    },
+                    role: f("role"),
+                    goal: f("goal"),
+                    department: f("department"),
+                    skill: f("skill"),
+                    status: f("status"),
+                };
+                if let Some(old) = self.data.agents.iter_mut().find(|y| y.id == id) {
+                    check(old.kind == x.kind, "identity kind immutable")?;
+                    *old = x;
+                } else {
+                    self.data.agents.push(x)
+                }
+            }
+            "task" => {
+                required(a, "id")?;
+                let owner = f("owner");
+                if !owner.is_empty() {
+                    self.agent(&owner)?;
+                }
+                let mut t = Task {
+                    id: id.into(),
+                    title: required(a, "title")?.into(),
+                    owner,
+                    criteria: f("criteria"),
+                    priority: f("priority"),
+                    due: f("due"),
+                    dependencies: f("dependencies"),
+                    branch: f("branch"),
+                    link: f("link"),
+                    collaborators: f("collaborators"),
+                    status: "open".into(),
+                };
+                if let Some(old) = self.data.tasks.iter_mut().find(|x| x.id == id) {
+                    check(
+                        old.status == "open" || old.owner == t.owner,
+                        "release claim first",
+                    )?;
+                    t.status = old.status.clone();
+                    *old = t
+                } else {
+                    self.data.tasks.push(t)
+                }
+            }
+            "claim" | "complete" | "release" | "handoff" => {
+                self.agent(who)?;
+                let t = self
+                    .data
+                    .tasks
+                    .iter_mut()
+                    .find(|x| x.id == task)
+                    .ok_or("unknown task")?;
+                match action {
+                    "claim" => {
+                        check(
+                            t.status == "open" && (t.owner.is_empty() || t.owner == who),
+                            "already assigned",
+                        )?;
+                        t.owner = who.into();
+                        t.status = "claimed".into()
+                    }
+                    "handoff" => {
+                        check(
+                            t.status != "done"
+                                && self.data.messages.iter().filter(|x| x.task == task).count()
+                                    < 12,
+                            "handoff blocked",
+                        )?;
+                        t.owner = who.into();
+                        t.status = "claimed".into();
+                        self.data.messages.push(Message {
+                            id: uid(),
+                            task: task.into(),
+                            agent: who.into(),
+                            text: required(a, "text")?.into(),
+                            due: f("due"),
+                            ack: false,
+                        })
+                    }
+                    _ => {
+                        check(t.status == "claimed" && t.owner == who, "not claimant")?;
+                        if action == "complete" {
+                            t.status = "done".into()
+                        } else {
+                            t.status = "open".into();
+                            t.owner.clear()
+                        }
+                    }
+                }
+            }
+            "ack" => {
+                self.data
+                    .messages
+                    .iter_mut()
+                    .find(|x| x.id == id)
+                    .ok_or("unknown message")?
+                    .ack = true
+            }
+            "review-skill" => {
+                let d = required(a, "digest")?;
+                check(
+                    self.data.skills.iter().any(|s| s.id == id && s.digest == d),
+                    "unknown digest",
+                )?;
+                for s in &mut self.data.skills {
+                    if s.id == id {
+                        s.reviewed = s.digest == d
+                    }
+                }
+            }
+            "note" => {
+                required(a, "id")?;
+                let scope = f("scope");
+                if scope != "private" && scope != "shared" {
+                    self.agent(&scope)?;
+                }
+                if let Some(i) = self.data.notes.iter().position(|n| n.id == id) {
+                    self.history.push(self.data.notes.remove(i))
+                }
+                if get(a, "status") != "deleted" {
+                    self.data.notes.push(Note {
+                        id: id.into(),
+                        scope,
+                        status: f("status"),
+                        text: required(a, "text")?.into(),
+                        pinned: get(a, "pinned") == "true",
+                        source: f("source"),
+                        confidence: f("confidence"),
+                    })
+                } else {
+                    self.history.retain(|n| n.id != id)
+                }
+            }
+            "pause-all" => self.data.paused = true,
+            "resume" => self.data.paused = false,
+            "emergency" => {
+                self.data.paused = true;
+                for r in &mut self.data.runs {
+                    if live(r) {
+                        r.status = "cancelled".into()
+                    }
+                }
+            }
+            "budget" => {
+                self.data.limit = required(a, "limit")?
+                    .parse::<u32>()
+                    .ok()
+                    .filter(|x| *x > 0)
+                    .ok_or("invalid limit")?
+            }
+            "preview" | "start" => return self.request(a, time, action == "preview"),
+            "schedule" | "unschedule" => {
+                required(a, "id")?;
+                self.generation += 1;
+                self.data.schedules.retain(|x| x.id != id);
+                self.due.remove(id);
+                for (k, (_, rid)) in &self.keys {
+                    if k.starts_with(&format!("schedule:{id}:"))
+                        && let Some(r) = self.data.runs.iter_mut().find(|x| &x.id == rid && live(x))
+                    {
+                        r.status = "cancelled".into()
+                    }
+                }
+                if action == "schedule" {
+                    self.agent(who)?;
+                    let s = Schedule {
+                        id: id.into(),
+                        agent: who.into(),
+                        task: f("task"),
+                        time: f("time"),
+                        zone: f("zone"),
+                        rule: f("rule"),
+                        enabled: get(a, "enabled") == "true",
+                        revision: self.generation + 1,
+                    };
+                    s.validate()?;
+                    if s.enabled {
+                        let next = planning::next(&s, time)?;
+                        self.due
+                            .insert(id.into(), next.first().ok_or("no next start")?.utc);
+                    }
+                    self.data.schedules.push(s)
+                }
+            }
+            "cancel" | "edit" | "result" | "decide" | "receipt" => {
+                let r = self
+                    .data
+                    .runs
+                    .iter_mut()
+                    .find(|r| r.id == id)
+                    .ok_or("unknown run")?;
+                match action {
+                    "cancel" => {
+                        check(live(r), "already finished")?;
+                        r.status = "cancelled".into()
+                    }
+                    "edit" | "result" => {
+                        check(
+                            if action == "result" {
+                                r.status == "manual"
+                            } else {
+                                r.status == "succeeded" && r.receipt.is_empty()
+                            },
+                            "not editable",
+                        )?;
+                        if action == "edit" {
+                            r.destination = required(a, "destination")?.into()
+                        }
+                        draft(
+                            &self.workspace,
+                            r,
+                            adapters::runtime::import(required(a, "text")?)?,
+                            time,
+                        )
+                    }
+                    "decide" => {
+                        check(
+                            r.decision == "pending"
+                                && time < r.expires
+                                && required(a, "fingerprint")? == r.fingerprint
+                                && matches!(
+                                    get(a, "decision"),
+                                    "approved" | "rejected" | "changes"
+                                ),
+                            "stale or invalid review",
+                        )?;
+                        r.decision = f("decision");
+                        self.deciders.insert(id.into(), actor.into());
+                    }
+                    _ => {
+                        check(
+                            r.decision == "approved" && time < r.expires,
+                            "approval required",
+                        )?;
+                        r.receipt = required(a, "text")?.into();
+                        r.decision = "delivered".into()
+                    }
+                }
+            }
+            "worker-start" => self.worker = Some(required(a, "id")?.into()),
+            "worker-stop" => self.worker = None,
+            "worker-status" => return Ok(json!({"worker":self.worker})),
+            a1 if a1.starts_with("flow_") || a1.starts_with("post_") => {
+                return self.board.apply(a1, a, &self.data.agents, time);
+            }
+            _ => return Err("unknown action".into()),
+        }
+        Ok(json!({"ok":true}))
+    }
+}
+pub fn live(r: &Run) -> bool {
+    matches!(r.status.as_str(), "queued" | "manual" | "running")
+}
+pub fn draft(w: &str, r: &mut Run, text: String, time: i64) {
+    r.status = "succeeded".into();
+    r.text = text;
+    r.expires = time + 86400;
+    r.decision = "pending".into();
+    r.fingerprint = digest(
+        json!([
+            "review-draft",
+            w,
+            r.id,
+            r.input,
+            r.destination,
+            r.text,
+            r.expires,
+            uid()
+        ])
+        .to_string(),
+    );
+}

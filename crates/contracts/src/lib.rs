@@ -1,0 +1,140 @@
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use ts_rs::TS;
+#[derive(Clone, Debug, Default, Deserialize, Serialize, TS)]
+pub struct Agent {
+    pub id: String,
+    pub name: String,
+    pub manager: String,
+    pub role: String,
+    pub goal: String,
+    pub runtime: String,
+    pub skill: String,
+    pub status: String,
+    pub kind: String,
+    pub department: String,
+}
+#[derive(Clone, Debug, Default, Deserialize, Serialize, TS)]
+pub struct Task {
+    pub id: String,
+    pub title: String,
+    pub owner: String,
+    pub priority: String,
+    pub due: String,
+    pub criteria: String,
+    pub dependencies: String,
+    pub branch: String,
+    pub link: String,
+    pub collaborators: String,
+    pub status: String,
+}
+#[derive(Clone, Debug, Default, Deserialize, Serialize, TS)]
+pub struct Skill {
+    pub id: String,
+    pub text: String,
+    pub path: String,
+    pub digest: String,
+    pub name: String,
+    pub description: String,
+    pub reviewed: bool,
+}
+#[derive(Clone, Debug, Default, Deserialize, Serialize, TS)]
+pub struct Note {
+    pub id: String,
+    pub text: String,
+    pub scope: String,
+    pub source: String,
+    pub confidence: String,
+    pub status: String,
+    pub pinned: bool,
+}
+#[derive(Clone, Debug, Default, Deserialize, Serialize, TS)]
+pub struct Schedule {
+    pub id: String,
+    pub agent: String,
+    pub time: String,
+    pub zone: String,
+    pub rule: String,
+    pub task: String,
+    pub enabled: bool,
+    pub revision: u32,
+}
+#[derive(Clone, Debug, Default, Deserialize, Serialize, TS)]
+pub struct Run {
+    pub id: String,
+    pub agent: String,
+    pub task: String,
+    pub runtime: String,
+    pub status: String,
+    pub input: String,
+    pub text: String,
+    pub destination: String,
+    pub fingerprint: String,
+    pub decision: String,
+    pub receipt: String,
+    #[ts(type = "number")]
+    pub created: i64,
+    #[ts(type = "number")]
+    pub expires: i64,
+    pub attempt: u32,
+}
+#[derive(Clone, Debug, Default, Deserialize, Serialize, TS)]
+pub struct Message {
+    pub id: String,
+    pub task: String,
+    pub agent: String,
+    pub text: String,
+    pub due: String,
+    pub ack: bool,
+}
+#[derive(Clone, Debug, Default, Deserialize, Serialize, TS)]
+pub struct EventRow {
+    #[ts(type = "number")]
+    pub at: i64,
+    pub action: String,
+    pub actor: String,
+    pub id: String,
+}
+#[derive(Clone, Debug, Default, Deserialize, Serialize, TS)]
+pub struct State {
+    pub agents: Vec<Agent>,
+    pub tasks: Vec<Task>,
+    pub skills: Vec<Skill>,
+    pub notes: Vec<Note>,
+    pub schedules: Vec<Schedule>,
+    pub runs: Vec<Run>,
+    pub messages: Vec<Message>,
+    pub events: Vec<EventRow>,
+    pub paused: bool,
+    pub limit: u32,
+    pub used: u32,
+}
+#[derive(Clone, Debug, Default, Deserialize, Serialize, TS)]
+pub struct Request {
+    pub workspace: String,
+    pub action: String,
+    pub args: BTreeMap<String, String>,
+}
+#[derive(Clone, Debug, Default, Deserialize, Serialize, TS)]
+pub struct Fault {
+    pub code: String,
+    pub message: String,
+    pub correlation: String,
+    pub version: u32,
+}
+pub fn bindings() -> String {
+    [
+        format!("export {}\n", Agent::decl()),
+        format!("export {}\n", Task::decl()),
+        format!("export {}\n", Skill::decl()),
+        format!("export {}\n", Note::decl()),
+        format!("export {}\n", Schedule::decl()),
+        format!("export {}\n", Run::decl()),
+        format!("export {}\n", Message::decl()),
+        format!("export {}\n", EventRow::decl()),
+        format!("export {}\n", State::decl()),
+        format!("export {}\n", Request::decl()),
+        format!("export {}\n", Fault::decl()),
+    ]
+    .concat()
+}

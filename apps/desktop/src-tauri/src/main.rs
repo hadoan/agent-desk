@@ -1,0 +1,79 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+use contracts::Request;
+use tauri::{
+    Manager,
+    menu::{Menu, MenuItem},
+    tray::TrayIconBuilder,
+};
+
+#[tauri::command]
+async fn desk(
+    window: tauri::WebviewWindow,
+    workspace: String,
+    action: String,
+    args: std::collections::BTreeMap<String, String>,
+) -> Result<serde_json::Value, String> {
+    let url = window.url().map_err(|_| "origin")?;
+    if window.label() != "main"
+        || !(matches!(
+            (url.scheme(), url.host_str()),
+            ("http", Some("tauri.localhost")) | ("tauri", Some("localhost"))
+        ) || (cfg!(debug_assertions)
+            && url.origin().ascii_serialization() == "http://127.0.0.1:1420"))
+    {
+        return Err("unauthorized".into());
+    }
+    let service = window.state::<engine::Desk>();
+    service
+        .call(Request {
+            workspace,
+            action,
+            args,
+        })
+        .await
+}
+fn show(app: &tauri::AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.show();
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+    }
+}
+fn main() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| show(app)))
+        .invoke_handler(tauri::generate_handler![desk])
+        .setup(|app| {
+            let service = tauri::async_runtime::block_on(engine::Desk::open())
+                .map_err(std::io::Error::other)?;
+            app.manage(service.clone());
+            tauri::async_runtime::spawn(async move {
+                loop {
+                    service.tick_all().await;
+                    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+                }
+            });
+            let open = MenuItem::with_id(app, "open", "Open Agent Desk", true, None::<&str>)?;
+            let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
+            let menu = Menu::with_items(app, &[&open, &quit])?;
+            TrayIconBuilder::new()
+                .icon(app.default_window_icon().unwrap().clone())
+                .tooltip("Agent Desk")
+                .menu(&menu)
+                .on_menu_event(|app, event| match event.id().as_ref() {
+                    "quit" => app.exit(0),
+                    "open" => show(app),
+                    _ => {}
+                })
+                .build(app)?;
+            Ok(())
+        })
+        .on_window_event(|w, e| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = e {
+                api.prevent_close();
+                let _ = w.hide();
+            }
+        })
+        .run(tauri::generate_context!())
+        .expect("desktop initialization failed")
+}

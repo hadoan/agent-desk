@@ -1,0 +1,107 @@
+{
+  "version": 1,
+  "roles": [
+    {
+      "id": "co-ceo",
+      "role": "Coordinator",
+      "manager": "owner",
+      "department": "Executive",
+      "goal": "Consolidate completed reports into one prioritized decision. Flag stale or missing sources.",
+      "times": [
+        "01:45",
+        "05:45",
+        "09:45",
+        "13:45",
+        "17:45",
+        "21:45"
+      ],
+      "kind": "agent"
+    },
+    {
+      "id": "cto",
+      "role": "CTO",
+      "manager": "co-ceo",
+      "department": "Engineering",
+      "goal": "Check release evidence and feasibility. Deliver assigned tickets with regression tests and review product changes.",
+      "times": [
+        "00:15",
+        "08:15",
+        "16:15"
+      ],
+      "kind": "agent"
+    },
+    {
+      "id": "cpo",
+      "role": "CPO",
+      "manager": "co-ceo",
+      "department": "Product",
+      "goal": "Turn product feedback into acceptance criteria. Deliver assigned tickets with tests and review engineering changes.",
+      "times": [
+        "01:10",
+        "05:10",
+        "09:10",
+        "13:10",
+        "17:10",
+        "21:10"
+      ],
+      "kind": "agent"
+    },
+    {
+      "id": "cmo",
+      "role": "CMO",
+      "manager": "co-ceo",
+      "department": "Marketing",
+      "goal": "Review specialist briefs. Select one experiment and measure qualified demand with attribution.",
+      "times": [
+        "00:45",
+        "08:45",
+        "16:45"
+      ],
+      "kind": "agent"
+    },
+    {
+      "id": "seo",
+      "role": "Search specialist",
+      "manager": "cmo",
+      "department": "Marketing",
+      "goal": "Review page evidence and propose one edit with a measurement plan.",
+      "times": [
+        "06:10"
+      ],
+      "kind": "agent"
+    },
+    {
+      "id": "reddit",
+      "role": "Community researcher",
+      "manager": "cmo",
+      "department": "Marketing",
+      "goal": "Review permitted public questions and propose a disclosure-aware response.",
+      "times": [
+        "06:40"
+      ],
+      "kind": "agent"
+    },
+    {
+      "id": "x",
+      "role": "Social editor",
+      "manager": "cmo",
+      "department": "Marketing",
+      "goal": "Prepare a verified product update or eligible inbound reply for review.",
+      "times": [
+        "07:10"
+      ],
+      "kind": "agent"
+    },
+    {
+      "id": "email",
+      "role": "Email editor",
+      "manager": "cmo",
+      "department": "Marketing",
+      "goal": "Check permission evidence and draft one requested follow-up.",
+      "times": [
+        "07:40"
+      ],
+      "kind": "agent"
+    }
+  ]
+}

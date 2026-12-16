@@ -1,0 +1,269 @@
+import { useEffect, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import {
+  ArrowRight,
+  CodeXml,
+  Database,
+  FolderPlus,
+  Globe2,
+  Layers3,
+  Megaphone,
+  Play,
+  SquareUser,
+  UsersRound,
+} from "lucide-react";
+import { call, useRead, type Args } from "./api";
+import type { Agent } from "./generated";
+import { languages, Locale, useText, type Language } from "./i18n";
+import { Alert, Brand } from "./ui";
+import { Desk } from "./Desk";
+const templates = [
+  ["demo", "Open demo", "Try a sample task with the offline simulator.", Play],
+  ["blank", "Blank", "Start with just an owner.", FolderPlus],
+  ["solo", "Solo founder", "Eight roles and daily schedules.", Layers3],
+  [
+    "existing",
+    "Existing team",
+    "Six people and a marketing assistant.",
+    UsersRound,
+  ],
+  ["software", "Software team", "Product and engineering.", CodeXml],
+  ["marketing", "Marketing team", "Plan research and content.", Megaphone],
+  ["personal", "Personal office", "Organize individual work.", SquareUser],
+] as const;
+function Setup({
+  open,
+  cancel,
+  spaces,
+}: {
+  open: (id: string) => void;
+  cancel?: () => void;
+  spaces: string[];
+}) {
+  const t = useText();
+  const [template, pick] = useState("demo");
+  const [overrides, assign] = useState<Args>({});
+  const [definition, edit] = useState("");
+  const [name, setName] = useState("");
+  const [busy, wait] = useState(false);
+  const [error, setError] = useState<unknown>();
+  const client = useQueryClient();
+  const slug = name || template;
+  async function create() {
+    wait(true);
+    setError(undefined);
+    const args: Args = definition.trim()
+      ? { template: "personal", definition }
+      : { template, seed: template === "demo" ? "true" : "false" };
+    if (!definition.trim() && Object.keys(overrides).length)
+      args.seats = JSON.stringify(overrides);
+    try {
+      await call(slug, "init", args);
+      client.setQueryData(["", "workspaces", {}], [...spaces, slug]);
+      open(slug);
+    } catch (e) {
+      setError(e);
+    } finally {
+      wait(false);
+    }
+  }
+  return (
+    <div className="setup">
+      <header>
+        <Brand />
+        <span className="local">
+          <Database />
+          {t("Local only")}
+        </span>
+      </header>
+      <main>
+        <h1>{t("Choose a starting point")}</h1>
+        <p>{t("Everything stays on this device. Schedules start disabled.")}</p>
+        <div className="templates">
+          {templates.map(([id, title, body, Icon]) => (
+            <button
+              key={id}
+              onClick={() => {
+                pick(id);
+                assign({});
+                edit("");
+              }}
+              aria-pressed={template === id && !definition.trim()}
+              disabled={busy}
+            >
+              <Icon />
+              <strong>{t(title)}</strong>
+              <span>{t(body)}</span>
+            </button>
+          ))}
+        </div>
+        {!definition.trim() && template !== "demo" && template !== "blank" && (
+          <Seats {...{ template, overrides, assign }} />
+        )}
+        <details>
+          <summary>{t("Import template")}</summary>
+          <label>
+            JSON
+            <textarea
+              rows={4}
+              value={definition}
+              onChange={(e) => edit(e.target.value)}
+            />
+          </label>
+        </details>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void create();
+          }}
+        >
+          <label>
+            {t("Workspace ID")}
+            <input
+              aria-describedby="hint"
+              maxLength={48}
+              pattern="[a-z0-9\-]+"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder={template}
+            />
+            <small id="hint">
+              {t("Lowercase letters, digits and hyphens")}
+            </small>
+          </label>
+          {cancel && (
+            <button type="button" disabled={busy} onClick={cancel}>
+              {t("Cancel")}
+            </button>
+          )}
+          {spaces.includes(slug) ? (
+            <button
+              type="button"
+              className="primary"
+              onClick={() => open(slug)}
+            >
+              {t("Workspace")} · {slug} <ArrowRight />
+            </button>
+          ) : (
+            <button className="primary" disabled={busy}>
+              {busy ? t("Loading…") : t("Create workspace")} <ArrowRight />
+            </button>
+          )}
+        </form>
+        <Alert error={error} />
+      </main>
+    </div>
+  );
+}
+function Seats({
+  template,
+  overrides,
+  assign,
+}: {
+  template: string;
+  overrides: Args;
+  assign: (next: Args) => void;
+}) {
+  const t = useText();
+  const roles = useRead<{ agents: Agent[] }>("", "template-preview", {
+    template,
+  });
+  return (
+    <section className="card seats">
+      <h2>{t("Who holds each role?")}</h2>
+      <p>{t("Changing a seat removes its preset schedules.")}</p>
+      <Alert error={roles.error} />
+      <div className="fields">
+        {roles.data?.agents.map((a) => (
+          <label key={a.id}>
+            {a.role}
+            <select
+              value={overrides[a.id] ?? a.kind}
+              onChange={(e) => {
+                const next = { ...overrides };
+                if (e.target.value === a.kind) delete next[a.id];
+                else next[a.id] = e.target.value;
+                assign(next);
+              }}
+            >
+              <option value="human">{t("human")}</option>
+              <option value="agent">{t("Agent")}</option>
+            </select>
+          </label>
+        ))}
+      </div>
+    </section>
+  );
+}
+function Session({
+  setLanguage,
+  language,
+}: {
+  language: Language;
+  setLanguage: (l: Language) => void;
+}) {
+  const spaces = useRead<string[]>("", "workspaces");
+  const [current, select] = useState<string>();
+  const t = useText();
+  const workspace = current ?? spaces.data?.[0];
+  const picker = (
+    <label className="locale">
+      <Globe2 />
+      <select
+        aria-label={t("Language")}
+        value={language}
+        onChange={(e) => setLanguage(e.target.value as Language)}
+      >
+        {Object.entries(languages).map(([id, name]) => (
+          <option key={id} value={id}>
+            {name}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+  if (!spaces.data)
+    return (
+      <main>
+        <Alert error={spaces.error} />
+        {spaces.isPending ? (
+          t("Loading…")
+        ) : (
+          <button onClick={() => spaces.refetch()}>{t("Retry")}</button>
+        )}
+      </main>
+    );
+  return workspace ? (
+    <Desk
+      key={workspace}
+      workspace={workspace}
+      spaces={spaces.data}
+      select={select}
+      picker={picker}
+    />
+  ) : (
+    <>
+      <div className="onboard">{picker}</div>
+      <Setup
+        spaces={spaces.data}
+        open={select}
+        cancel={spaces.data.length ? () => select(undefined) : undefined}
+      />
+    </>
+  );
+}
+export function App() {
+  const [language, setLanguage] = useState<Language>(() => {
+    const pref = localStorage.getItem("locale");
+    return pref === "de" || pref === "vi" ? pref : "en";
+  });
+  useEffect(() => {
+    document.documentElement.lang = language;
+    localStorage.setItem("locale", language);
+  }, [language]);
+  return (
+    <Locale.Provider value={language}>
+      <Session language={language} setLanguage={setLanguage} />
+    </Locale.Provider>
+  );
+}

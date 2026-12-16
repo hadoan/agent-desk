@@ -1,0 +1,11 @@
+export type Agent = { id: string, name: string, manager: string, role: string, goal: string, runtime: string, skill: string, status: string, kind: string, department: string, };
+export type Task = { id: string, title: string, owner: string, priority: string, due: string, criteria: string, dependencies: string, branch: string, link: string, collaborators: string, status: string, };
+export type Skill = { id: string, text: string, path: string, digest: string, name: string, description: string, reviewed: boolean, };
+export type Note = { id: string, text: string, scope: string, source: string, confidence: string, status: string, pinned: boolean, };
+export type Schedule = { id: string, agent: string, time: string, zone: string, rule: string, task: string, enabled: boolean, revision: number, };
+export type Run = { id: string, agent: string, task: string, runtime: string, status: string, input: string, text: string, destination: string, fingerprint: string, decision: string, receipt: string, created: number, expires: number, attempt: number, };
+export type Message = { id: string, task: string, agent: string, text: string, due: string, ack: boolean, };
+export type EventRow = { at: number, action: string, actor: string, id: string, };
+export type State = { agents: Array<Agent>, tasks: Array<Task>, skills: Array<Skill>, notes: Array<Note>, schedules: Array<Schedule>, runs: Array<Run>, messages: Array<Message>, events: Array<EventRow>, paused: boolean, limit: number, used: number, };
+export type Request = { workspace: string, action: string, args: { [key in string]?: string }, };
+export type Fault = { code: string, message: string, correlation: string, version: number, };
