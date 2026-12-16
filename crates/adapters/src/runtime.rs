@@ -4,6 +4,9 @@ use serde_json::{Value, json};
 use std::time::Duration;
 use tokio::sync::watch;
 
+#[cfg(test)]
+mod http_fixtures;
+
 const LIMIT: usize = 65536;
 pub fn catalog() -> Value {
     Value::Array([
@@ -133,7 +136,11 @@ impl Provider {
         if model.trim().is_empty() || model.len() > 256 || model.chars().any(char::is_control) {
             return Err(Error::Invalid);
         }
-        if self.endpoints().1.is_none() && token.is_none_or(|k| k.trim().is_empty()) {
+        if self.endpoints().1.is_none()
+            && token.is_none_or(|k| {
+                k.is_empty() || k.len() > 8192 || !k.bytes().all(|b| b.is_ascii_graphic())
+            })
+        {
             return Err(Error::Authorization);
         }
         if self.endpoints().1.is_some() && token.is_some() {
@@ -149,6 +156,8 @@ impl Provider {
     /// The caller must grant local discovery separately from generation.
     pub async fn discover(self) -> ResultOf<Vec<String>> {
         let url = self.endpoints().1.ok_or(Error::Destination)?;
+        #[cfg(test)]
+        let url = http_fixtures::endpoint(url);
         let mut response = checked(client()?.get(url).send().await.map_err(network)?)?;
         let mut data = Vec::new();
         while let Some(bytes) = response.chunk().await.map_err(network)? {
@@ -171,7 +180,9 @@ impl Provider {
             .map(|v| {
                 v[id]
                     .as_str()
-                    .filter(|s| s.len() <= 256 && !s.chars().any(char::is_control))
+                    .filter(|s| {
+                        !s.trim().is_empty() && s.len() <= 256 && !s.chars().any(char::is_control)
+                    })
                     .map(String::from)
                     .ok_or(Error::Invalid)
             })
@@ -181,6 +192,7 @@ impl Provider {
 fn client() -> ResultOf<reqwest::Client> {
     reqwest::Client::builder()
         .no_proxy()
+        .retry(reqwest::retry::never())
         .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(Duration::from_secs(5))
         .timeout(Duration::from_secs(90))
@@ -198,6 +210,8 @@ fn checked(r: reqwest::Response) -> ResultOf<reqwest::Response> {
     match r.status().as_u16() {
         200 => Ok(r),
         401 | 403 => Err(Error::Authorization),
+        408 | 504 => Err(Error::Timeout),
+        413 => Err(Error::TooLarge),
         429 => Err(Error::RateLimited),
         500..=599 => Err(Error::Unavailable),
         _ => Err(Error::Invalid),
@@ -216,7 +230,12 @@ impl Session<'_> {
             Provider::Ollama => {
                 json!({"model":self.model,"messages":message,"options":{"num_predict":1024},"stream":true})
             }
-            _ => json!({"model":self.model,"messages":message,"max_tokens":1024,"stream":true}),
+            Provider::LmStudio => {
+                json!({"model":self.model,"messages":message,"max_tokens":1024,"stream":true,"stream_options":{"include_usage":true}})
+            }
+            Provider::Anthropic => {
+                json!({"model":self.model,"messages":message,"max_tokens":1024,"stream":true})
+            }
         })
     }
 
@@ -227,10 +246,10 @@ impl Session<'_> {
         mut cancel: watch::Receiver<bool>,
         mut progress: impl FnMut(Progress),
     ) -> ResultOf<Draft> {
-        let mut request = self
-            .client
-            .post(self.provider.endpoints().0)
-            .json(&self.body(input)?);
+        let endpoint = self.provider.endpoints().0;
+        #[cfg(test)]
+        let endpoint = http_fixtures::endpoint(endpoint);
+        let mut request = self.client.post(endpoint).json(&self.body(input)?);
         if let Some(key) = self.token {
             let mut secret =
                 reqwest::header::HeaderValue::from_str(key).map_err(|_| Error::Authorization)?;
@@ -261,6 +280,49 @@ impl Session<'_> {
             }=>result
         }
     }
+}
+
+/// A tool signal may be the only indication that an otherwise valid text
+/// stream requested an action. Check both deltas and final response summaries.
+fn tool_signal(v: &Value) -> bool {
+    fn item(v: &Value) -> bool {
+        let kind = v["type"].as_str().unwrap_or_default();
+        let calls = &v["tool_calls"];
+        kind.ends_with("_call")
+            || kind.ends_with("tool_use")
+            || kind == "input_json_delta"
+            || v["role"] == "tool"
+            || !v["function_call"].is_null()
+            || (!calls.is_null() && calls.as_array().is_none_or(|calls| !calls.is_empty()))
+    }
+    fn stop(v: &Value) -> bool {
+        matches!(
+            v.as_str(),
+            Some("tool_use" | "tool_calls" | "function_call" | "tool_call")
+        )
+    }
+    let kind = v["type"].as_str().unwrap_or_default();
+    item(v)
+        || item(&v["message"])
+        || item(&v["delta"])
+        || item(&v["content_block"])
+        || item(&v["item"])
+        || stop(&v["done_reason"])
+        || stop(&v["delta"]["stop_reason"])
+        || kind.starts_with("response.function_call_arguments.")
+        || kind.starts_with("response.custom_tool_call_input.")
+        || kind.starts_with("response.mcp_call_arguments.")
+        || v["choices"].as_array().is_some_and(|choices| {
+            choices
+                .iter()
+                .any(|c| item(&c["delta"]) || item(&c["message"]) || stop(&c["finish_reason"]))
+        })
+        || [&v["response"]["output"], &v["message"]["content"]]
+            .iter()
+            .any(|list| {
+                list.as_array()
+                    .is_some_and(|values| values.iter().any(item))
+            })
 }
 
 struct Stream {
@@ -315,17 +377,16 @@ impl Stream {
             return Ok(());
         }
         let v: Value = serde_json::from_str(row).map_err(|_| Error::Invalid)?;
+        if !v.is_object() {
+            return Err(Error::Invalid);
+        }
         let kind = v["type"].as_str().unwrap_or_default();
         if !v["error"].is_null()
             || matches!(kind, "error" | "response.failed" | "response.incomplete")
         {
             return Err(Error::Incomplete);
         }
-        if !v["message"]["tool_calls"].is_null()
-            || !v["choices"][0]["delta"]["tool_calls"].is_null()
-            || v["content_block"]["type"] == "tool_use"
-            || v["item"]["type"] == "function_call"
-        {
+        if tool_signal(&v) {
             return Err(Error::ToolDenied);
         }
         let (text, usage) = match self.provider {
@@ -359,7 +420,7 @@ impl Stream {
         };
         if matches!(
             v["choices"][0]["finish_reason"].as_str(),
-            Some("length" | "tool_calls" | "content_filter")
+            Some("length" | "content_filter")
         ) || v["done_reason"] == "length"
             || v["delta"]["stop_reason"] == "max_tokens"
         {

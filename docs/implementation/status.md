@@ -230,3 +230,7 @@ Separated spending controls, localized provider settings and confirmation copy, 
 ## Windows device credential integration · P9 / AD-12
 
 cargo test --locked --offline -p agentdesk-team-server tls::windows_enrollment::credential_manager_device -- --ignored --exact --test-threads=1 passed. A synthetic, uniquely named session credential was created for a disposable enrolled worker. The production client used it over pinned loopback TLS, read one synthetic task, and was denied access to reviews. The test removed the exact credential, checked its absence and confirmed the next application request failed. No real account or unrelated credential participated. Team-server Clippy passed. See docs/team.md.
+
+## HTTP provider conformance · P4 / AD-05, AD-10
+
+Eight runtime tests including 70 synthetic HTTP/1.1 exchanges exercised fixed-path generation and discovery, fragmented Unicode, missing usage, interrupted streams, post-dispatch cancellation, status classification, nested tool refusal and credential separation. Disabled HTTP retries and tightened invalid credential and tool handling. All routes to ephemeral localhost listeners are test-only. Strict adapters Clippy and production cargo check passed. See docs/http-fixtures.md. No live model or paid request.
