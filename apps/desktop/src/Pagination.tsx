@@ -43,10 +43,12 @@ export function Pagination({
   total,
   label,
   children,
+  onOffsetChange,
 }: {
   total: number;
   label: string;
   children: (start: number, end: number) => ReactNode;
+  onOffsetChange?: (offset: number) => void;
 }) {
   const t = useText();
   const [selected, select] = useState(1);
@@ -60,17 +62,21 @@ export function Pagination({
   useLayoutEffect(() => {
     // Clamp immediately so a shrinking list never presents an empty page or
     // jumps back to a previously selected index on the next background poll.
-    if (selected !== page) select(page);
+    if (selected !== page) {
+      select(page);
+      onOffsetChange?.(start);
+    }
     if (requested.current) {
       requested.current = false;
       status.current?.focus();
     }
-  }, [selected, page]);
+  }, [selected, page, start, onOffsetChange]);
   function move(next: number) {
     if (!Number.isInteger(next) || next === page || next < 1 || next > pages)
       return;
     requested.current = true;
     select(next);
+    onOffsetChange?.((next - 1) * pageSize);
   }
   if (pages === 1) return <>{children(start, end)}</>;
   return (

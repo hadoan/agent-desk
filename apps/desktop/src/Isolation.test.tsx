@@ -252,7 +252,7 @@ it("discards a late initial snapshot after switching while the first workspace l
     expect(ipc).toHaveBeenCalledWith("desk", {
       workspace: "north",
       action: "state",
-      args: { page_size: "100" },
+      args: { view: "overview" },
     }),
   );
   await switchTo("south");

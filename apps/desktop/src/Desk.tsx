@@ -5,6 +5,7 @@ import {
   useRef,
   useState,
   type ReactNode,
+  type ComponentProps,
 } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -32,7 +33,7 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
-import { useWorkspace } from "./workspace";
+import { useWorkspace, useExpanded, useRecord } from "./workspace";
 import { call, type Command } from "./api";
 import { Alert, Avatar, Brand, Modal } from "./ui";
 import { Locale, useText } from "./i18n";
@@ -249,6 +250,16 @@ export function Desk({
     }
   }
   const s = state.data;
+  const needsAll =
+    !!s?.window &&
+    !query &&
+    !["Today", "Work", "Activity", "Memory"].includes(page);
+  const expanded = useExpanded(
+    workspace,
+    needsAll ? s?.window?.token : undefined,
+    needsAll,
+  );
+  const pageData = needsAll ? expanded.data : s;
   const pending = s
     ? s.messages.filter((m) => !m.ack).length +
       s.board.posts.filter((p) => p.status === "pending").length +
@@ -424,11 +435,23 @@ export function Desk({
                   {t("Paused")}
                 </p>
               )}
-              <Pages
-                key={query ? "search" : page}
-                {...{ workspace, s, page, query, open, save }}
-                go={navigate}
-              />
+              {pageData ? (
+                <Pages
+                  key={query ? "search" : page}
+                  {...{ workspace, page, query, open, save }}
+                  s={pageData}
+                  go={navigate}
+                />
+              ) : expanded.isError ? (
+                <>
+                  <Alert error={expanded.error} />
+                  <button onClick={() => void state.refetch()}>
+                    {t("Retry")}
+                  </button>
+                </>
+              ) : (
+                <p role="status">{t("Loading…")}</p>
+              )}
               {panel && (
                 <Modal
                   busy={busy}
@@ -470,7 +493,7 @@ export function Desk({
                 >
                   <Alert error={error} focus />
                   <fieldset disabled={busy} aria-busy={busy}>
-                    <Editor {...{ workspace, s, panel, save, open }} />
+                    <PanelEditor {...{ workspace, s, panel, save, open }} />
                   </fieldset>
                 </Modal>
               )}
@@ -492,4 +515,29 @@ export function Desk({
       )}
     </div>
   );
+}
+
+// Pin the opening generation while a form has unsaved edits. A newer
+// background poll must not silently update its note revision or grants.
+function PanelEditor(props: ComponentProps<typeof Editor>) {
+  const t = useText();
+  const { workspace, panel, s } = props;
+  const [token] = useState(s.window?.token);
+  const detail =
+    !!token &&
+    (panel.kind === "work" || (panel.kind === "note" && !!panel.record));
+  const full =
+    !!token &&
+    !detail &&
+    !["task", "event", "emergency", "response", "note"].includes(panel.kind);
+  const record = useRecord(workspace, token, panel);
+  const expanded = useExpanded(workspace, full ? token : undefined, full);
+  const source = detail ? record : full ? expanded : undefined;
+  if (source && !source.data)
+    return source.isError ? (
+      <Alert error={source.error} />
+    ) : (
+      <p role="status">{t("Loading…")}</p>
+    );
+  return <Editor {...props} s={source?.data ?? s} />;
 }

@@ -93,14 +93,22 @@ export function Brief({
   const done = new Set(
     s.tasks.filter((a) => a.status === "done").map((a) => a.id),
   );
+  const blockedIds = new Set(s.window?.blocked);
+  const failedIds = new Set(s.window?.failures);
   const blocked = s.tasks.filter(
     (a) =>
       a.status !== "done" &&
-      a.dependencies.split(",").some((id) => id.trim() && !done.has(id.trim())),
+      (s.window
+        ? blockedIds.has(a.id)
+        : a.dependencies
+            .split(",")
+            .some((id) => id.trim() && !done.has(id.trim()))),
   );
   const last = new Map(s.runs.map((r) => [r.task, r]));
-  const failures = Array.from(last.values()).filter(
-    (r) => r.status === "failed" && !done.has(r.task),
+  const failures = Array.from(last.values()).filter((r) =>
+    s.window
+      ? failedIds.has(r.id)
+      : r.status === "failed" && !done.has(r.task),
   );
   const missed = s.events.find(
     (e) => e.action === "missed" || e.action === "blocked",

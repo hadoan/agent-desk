@@ -1,3 +1,4 @@
+import type { Panel } from "./navigation";
 import { useQuery } from "@tanstack/react-query";
 import { call, faultInfo, type Snapshot } from "./api";
 
@@ -123,15 +124,156 @@ export async function readWorkspace(
   return first;
 }
 
+export async function readOverview(
+  workspace: string,
+  signal: AbortSignal,
+  previous?: Snapshot,
+) {
+  const known = previous?.window?.token;
+  const data = await call(workspace, "state", {
+    view: "overview",
+    ...(known ? { known } : {}),
+  });
+  signal.throwIfAborted();
+  const meta = data.window;
+  if (!meta) {
+    if (data.page || known) invalid();
+    return data;
+  }
+  if (
+    meta.scope !== "overview" ||
+    data.board.workspace !== workspace ||
+    !meta.token
+  )
+    invalid();
+  if (!meta.unchanged) return data;
+  if (!previous || known !== meta.token) invalid();
+  return { ...previous, events: data.events };
+}
 export function useWorkspace(workspace: string, background: boolean) {
   return useQuery({
     queryKey: [workspace, "state", {}],
     queryFn: ({ signal, client, queryKey }) =>
-      readWorkspace(workspace, signal, client.getQueryData<Snapshot>(queryKey)),
+      readOverview(workspace, signal, client.getQueryData<Snapshot>(queryKey)),
     retry: (count, error) =>
       count === 0 && faultInfo(error)?.code === "refresh_required",
     retryDelay: 100,
     refetchInterval: 3000,
     refetchIntervalInBackground: background,
+  });
+}
+
+function delay(signal: AbortSignal) {
+  return new Promise<void>((resolve, reject) => {
+    const cancel = () => {
+      clearTimeout(timer);
+      reject(signal.reason);
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", cancel);
+      resolve();
+    }, 150);
+    signal.addEventListener("abort", cancel, { once: true });
+  });
+}
+export function useWindowRows(
+  workspace: string,
+  token: string | undefined,
+  scope: "search" | "work" | "activity" | "memory" | undefined,
+  term: string,
+  offset: number,
+) {
+  return useQuery({
+    queryKey: [workspace, "window", token, scope, term, offset],
+    enabled: Boolean(token && scope),
+    gcTime: 0,
+    staleTime: Infinity,
+    retry: false,
+    queryFn: async ({ signal }) => {
+      if (!token || !scope) invalid();
+      signal.throwIfAborted();
+      if (term) await delay(signal);
+      signal.throwIfAborted();
+      const data = await call(workspace, "state", {
+        view: scope,
+        known: token,
+        query: term,
+        offset: String(offset),
+      });
+      signal.throwIfAborted();
+      const meta = data.window;
+      if (
+        !meta ||
+        meta.scope !== scope ||
+        meta.token !== token ||
+        meta.unchanged ||
+        data.board.workspace !== workspace ||
+        !Number.isSafeInteger(meta.total) ||
+        meta.total < 0 ||
+        meta.offset !==
+          (offset < meta.total
+            ? offset
+            : Math.max(0, Math.ceil(meta.total / 50) - 1) * 50)
+      )
+        invalid();
+      return data;
+    },
+  });
+}
+
+// Keep full reads opt-in for views that need cross-collection joins.
+export function useExpanded(
+  workspace: string,
+  token: string | undefined,
+  enabled: boolean,
+) {
+  return useQuery({
+    queryKey: [workspace, "expanded", token],
+    enabled: enabled && !!token,
+    staleTime: Infinity,
+    gcTime: 0,
+    retry: false,
+    queryFn: async ({ signal }) => {
+      const data = await readWorkspace(workspace, signal);
+      if (data.page?.token !== token) invalid();
+      return data;
+    },
+  });
+}
+
+export function useRecord(
+  workspace: string,
+  token: string | undefined,
+  panel: Panel | undefined,
+) {
+  const view =
+    panel?.kind === "work"
+      ? "task"
+      : panel?.kind === "note"
+        ? "note"
+        : undefined;
+  const record = panel && "record" in panel ? panel.record?.id : undefined;
+  return useQuery({
+    queryKey: [workspace, "detail", token, view, record],
+    enabled: !!(token && record && view),
+    staleTime: Infinity,
+    gcTime: 0,
+    retry: false,
+    queryFn: async ({ signal }) => {
+      if (!token || !record || !view) invalid();
+      const data = await call(workspace, "state", {
+        view,
+        known: token,
+        record,
+      });
+      signal.throwIfAborted();
+      if (
+        data.window?.token !== token ||
+        data.window.scope !== view ||
+        data.board.workspace !== workspace
+      )
+        invalid();
+      return data;
+    },
   });
 }

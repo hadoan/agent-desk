@@ -25,6 +25,7 @@ import { Pilot } from "./Pilot";
 import { Brief, DecisionRow, decisions } from "./Brief";
 import { ActivityHistory } from "./ActivityHistory";
 import { costFor, runtimeOf } from "./usage";
+import { useWindowRows } from "./workspace";
 import { Pagination, combine, rows, type RowSource } from "./Pagination";
 
 const Settings = lazy(() => import("./Settings"));
@@ -116,15 +117,7 @@ function hierarchy(agents: Agent[]) {
   return order;
 }
 
-export function Pages({
-  workspace,
-  s,
-  page,
-  query,
-  open,
-  save,
-  go,
-}: {
+type PageProps = {
   workspace: string;
   s: Snapshot;
   page: Page;
@@ -132,24 +125,148 @@ export function Pages({
   open: Open;
   save: Save;
   go: (p: Page) => void;
-}) {
+};
+type ContentProps = PageProps & {
+  filter: string;
+  alternate: boolean;
+  reset: string;
+};
+type Scope = "work" | "activity" | "memory" | "search";
+
+export function Pages(props: PageProps) {
+  const { workspace, page, query, s } = props;
   const t = useText();
-  const eventText = useEventText();
   const [alternate, view] = useState(false);
   const [filter, search] = useState("");
+  const reset = JSON.stringify([workspace, page, query, filter, alternate]);
+  const scope = query
+    ? "search"
+    : page === "Work"
+      ? "work"
+      : page === "Activity" && !alternate
+        ? "activity"
+        : page === "Memory"
+          ? "memory"
+          : undefined;
+  const content = { ...props, filter, alternate, reset };
+  const modes = (first: string, second: string) => (
+    <div className="modes">
+      <button aria-pressed={!alternate} onClick={() => view(false)}>
+        <List />
+        {t(first)}
+      </button>
+      <button aria-pressed={alternate} onClick={() => view(true)}>
+        {second === "Chart" ? <Network /> : <Columns3 />}
+        {t(second)}
+      </button>
+    </div>
+  );
+
+  return (
+    <>
+      {!query && page !== "Today" && page !== "Settings" && (
+        <div className="tools">
+          <input
+            type="search"
+            aria-label={t("Filter")}
+            placeholder={t("Filter")}
+            value={filter}
+            onChange={(e) => search(e.target.value)}
+          />
+          {page === "Work" && modes("List", "Board")}
+          {page === "Organization" && !filter && modes("List", "Chart")}
+          {page === "Activity" && modes("Activity", "History")}
+        </div>
+      )}
+      {s.window && scope ? (
+        <WindowPage key={reset} {...content} scope={scope} />
+      ) : (
+        <PageBody {...content} />
+      )}
+    </>
+  );
+}
+
+// Keep the controls mounted during page turns. Only the previous total is
+// retained while loading, never rows from a different page, token or query.
+function WindowPage(props: ContentProps & { scope: Scope }) {
+  const { workspace, s, scope, query, filter, alternate, page } = props;
+  const t = useText();
+  const [position, setPosition] = useState({ offset: 0, total: 0 });
+  const result = useWindowRows(
+    workspace,
+    s.window?.token,
+    scope,
+    query || filter,
+    position.offset,
+  );
+  const current =
+    result.isPlaceholderData || result.isError ? undefined : result.data;
+  const total = current?.window?.total ?? position.total;
+  const label = t(
+    query ? "Search workspace" : page === "Work" && alternate ? "Board" : page,
+  );
+  return (
+    <Pagination
+      total={total}
+      label={label}
+      onOffsetChange={(offset) => setPosition({ offset, total })}
+    >
+      {() =>
+        result.isError ? (
+          <>
+            <Alert error={result.error} />
+            <button onClick={() => void result.refetch()}>{t("Retry")}</button>
+          </>
+        ) : current ? (
+          <PageBody {...props} s={current} indexed />
+        ) : (
+          <p role="status">{t("Loading…")}</p>
+        )
+      }
+    </Pagination>
+  );
+}
+
+function PageBody({
+  workspace,
+  s,
+  page,
+  query,
+  open,
+  save,
+  go,
+  filter,
+  alternate,
+  reset,
+  indexed = false,
+}: ContentProps & { indexed?: boolean }) {
+  const t = useText();
+  const eventText = useEventText();
   const needle = (query || filter).toLowerCase();
   const matches = (item: unknown) =>
     !needle || JSON.stringify(item).toLowerCase().includes(needle);
-  const reset = JSON.stringify([workspace, page, query, filter, alternate]);
-  const agents = s.agents.filter((a) => a.kind === "agent");
+  const selected = <T,>(items: T[]) =>
+    indexed ? items : items.filter(matches);
+  const agents = indexed ? [] : s.agents.filter((a) => a.kind === "agent");
   const pending =
-    query || page === "Today" || page === "Inbox" ? decisions(s) : [];
+    !indexed && (query || page === "Today" || page === "Inbox")
+      ? decisions(s)
+      : [];
   const review = (item: (typeof pending)[number]) => (
     <DecisionRow key={item.id} {...{ item, open }} />
   );
-  const active = s.tasks.filter((a) => a.status !== "done");
+  const active =
+    page === "Today" && !query
+      ? s.tasks.filter((a) => a.status !== "done")
+      : [];
   const stats = [
-    ["Open tasks", active.length, ClipboardList, "Work"],
+    [
+      "Open tasks",
+      s.window?.open_tasks ?? active.length,
+      ClipboardList,
+      "Work",
+    ],
     ["Needs review", pending.length, Inbox, "Inbox"],
     [
       "Active agents",
@@ -260,30 +377,29 @@ export function Pages({
   const list = (items: ReactNode[]) => (
     <div className="surface">{items.length ? items : <Empty />}</div>
   );
-  const modes = (first: string, second: string) => (
-    <div className="modes">
-      <button aria-pressed={!alternate} onClick={() => view(false)}>
-        <List />
-        {t(first)}
-      </button>
-      <button aria-pressed={alternate} onClick={() => view(true)}>
-        {second === "Chart" ? <Network /> : <Columns3 />}
-        {t(second)}
-      </button>
-    </div>
-  );
+  // An indexed response is already a single ordered page. Only the local
+  // fallback needs to slice full collections and render its own controls.
+  function display(
+    label: string,
+    total: number,
+    render: (start: number, end: number) => ReactNode,
+  ) {
+    if (indexed) return render(0, total);
+    return (
+      <Pagination key={reset} total={total} label={label}>
+        {render}
+      </Pagination>
+    );
+  }
   const entries = (p: Page): RowSource => {
     switch (p) {
       case "Organization":
       case "Agents":
-        return rows(
-          (p === "Organization" ? s.agents : agents).filter(matches),
-          agent,
-        );
+        return rows(selected(p === "Organization" ? s.agents : agents), agent);
       case "Work":
-        return rows(s.tasks.filter(matches), task);
+        return rows(selected(s.tasks), task);
       case "Activity":
-        return rows(s.runs.filter(matches).reverse(), run);
+        return rows(indexed ? s.runs : s.runs.filter(matches).reverse(), run);
       case "Inbox":
         return combine([
           rows(
@@ -291,9 +407,11 @@ export function Pages({
             review,
           ),
           rows(
-            s.messages
-              .filter(matches)
-              .sort((a, b) => Number(a.ack) - Number(b.ack)),
+            indexed
+              ? s.messages
+              : s.messages
+                  .filter(matches)
+                  .sort((a, b) => Number(a.ack) - Number(b.ack)),
             (m) => (
               <div className="block" key={m.id}>
                 <strong>
@@ -315,28 +433,33 @@ export function Pages({
           ),
         ]);
       case "Skills":
-        return rows(s.skills.filter(matches).reverse(), (a) => (
-          <button
-            className="row"
-            key={a.id + a.digest}
-            onClick={() => open({ kind: "skill", record: a })}
-          >
-            <span className="grow">
-              {a.name}
-              <small>
-                {a.id} · {a.digest.slice(0, 10)} · {a.description}
-              </small>
-              <small>{a.path}</small>
-            </span>
-            <Badge>{skillStatus(s, a)}</Badge>
-            <Eye />
-          </button>
-        ));
+        return rows(
+          indexed ? s.skills : s.skills.filter(matches).reverse(),
+          (a) => (
+            <button
+              className="row"
+              key={a.id + a.digest}
+              onClick={() => open({ kind: "skill", record: a })}
+            >
+              <span className="grow">
+                {a.name}
+                <small>
+                  {a.id} · {a.digest.slice(0, 10)} · {a.description}
+                </small>
+                <small>{a.path}</small>
+              </span>
+              <Badge>{skillStatus(s, a)}</Badge>
+              <Eye />
+            </button>
+          ),
+        );
       case "Memory":
         return rows(
-          s.notes
-            .filter((n) => n.status !== "deleted" && matches(n))
-            .sort((a, b) => Number(b.pinned) - Number(a.pinned)),
+          indexed
+            ? s.notes
+            : s.notes
+                .filter((n) => n.status !== "deleted" && matches(n))
+                .sort((a, b) => Number(b.pinned) - Number(a.pinned)),
           (n) => (
             <button
               key={n.id}
@@ -359,7 +482,7 @@ export function Pages({
           ),
         );
       case "Schedules":
-        return rows(s.schedules.filter(matches), (a) => (
+        return rows(selected(s.schedules), (a) => (
           <button
             key={a.id}
             className="row"
@@ -377,7 +500,7 @@ export function Pages({
           </button>
         ));
       case "Workflows":
-        return rows(s.board.flows.filter(matches), (a) => (
+        return rows(selected(s.board.flows), (a) => (
           <button
             key={a.id}
             className="row"
@@ -392,7 +515,7 @@ export function Pages({
           </button>
         ));
       case "Outbox":
-        return rows(s.board.posts.filter(matches), (a) => (
+        return rows(selected(s.board.posts), (a) => (
           <button
             key={a.id}
             className="row"
@@ -438,13 +561,7 @@ export function Pages({
       }),
     );
     return results.total ? (
-      <Pagination
-        key={reset}
-        total={results.total}
-        label={t("Search workspace")}
-      >
-        {results.render}
-      </Pagination>
+      display(t("Search workspace"), results.total, results.render)
     ) : (
       <Empty label="No results" />
     );
@@ -454,7 +571,11 @@ export function Pages({
       <>
         <div className="stats">
           {stats.map(([label, count, Icon, target]) => (
-            <button key={label} onClick={() => go(target)}>
+            <button
+              key={label}
+              aria-label={t(label) + " " + count}
+              onClick={() => go(target)}
+            >
               <span>
                 <Icon />
               </span>
@@ -514,23 +635,19 @@ export function Pages({
         />
       );
     if (page === "Work" && alternate) {
-      const tasks = s.tasks.filter(matches);
-      return (
-        <Pagination key={reset} total={tasks.length} label={t("Board")}>
-          {(start, end) => {
-            const visible = tasks.slice(start, end);
-            return (
-              <div className="kanban">
-                {["open", "claimed", "done"].map((status) => (
-                  <Card key={status} title={status}>
-                    {visible.filter((a) => a.status === status).map(task)}
-                  </Card>
-                ))}
-              </div>
-            );
-          }}
-        </Pagination>
-      );
+      const tasks = selected(s.tasks);
+      return display(t("Board"), tasks.length, (start, end) => {
+        const visible = indexed ? tasks : tasks.slice(start, end);
+        return (
+          <div className="kanban">
+            {["open", "claimed", "done"].map((status) => (
+              <Card key={status} title={status}>
+                {visible.filter((a) => a.status === status).map(task)}
+              </Card>
+            ))}
+          </div>
+        );
+      });
     }
     if (page === "Organization" && alternate && !filter) {
       const order = hierarchy(s.agents);
@@ -555,26 +672,12 @@ export function Pages({
       );
     }
     const source = entries(page);
-    return (
-      <Pagination key={reset} total={source.total} label={t(page)}>
-        {(start, end) => list(source.render(start, end))}
-      </Pagination>
+    return display(t(page), source.total, (start, end) =>
+      list(source.render(start, end)),
     );
   }
   return (
     <>
-      <div className="tools">
-        <input
-          type="search"
-          aria-label={t("Filter")}
-          placeholder={t("Filter")}
-          value={filter}
-          onChange={(e) => search(e.target.value)}
-        />
-        {page === "Work" && modes("List", "Board")}
-        {page === "Organization" && !filter && modes("List", "Chart")}
-        {page === "Activity" && modes("Activity", "History")}
-      </div>
       {page === "Outbox" && (
         <>
           <p className="warn">
