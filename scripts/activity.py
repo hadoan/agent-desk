@@ -42,6 +42,7 @@ def evidence(state):
         key = run["id"]
         when = run["created"]
         state["bindings"][key] = "brief"
+        state["pins"][key] = digest
         # Exercise multiple attempts on the newest, oldest and searched pages.
         if i % 10 == 0 or i in (3, 6789):
             run["attempt"] = 2
@@ -100,6 +101,7 @@ def seed(root, *, retry_heavy=False):
             ).fetchone()[0]
         )
     assert counts["runs"] == counts["messages"] == counts["bindings"] == 10000
+    assert counts["pins"] == 10000
     assert counts["attempts"] == 11003 and counts["transmissions"] == 9999
     print(
         "10,000 runs, 11,003 attempts, 9,999 transmissions,",
@@ -173,6 +175,39 @@ def check_archive(pair):
         assert call(*pair[1], *command)[0] == hits
 
 
+def check_edit(cli, root, revision):
+    # Exercise the normal authorization and write path after timing read-only
+    # comparisons. A binding alone is insufficient without the pinned digest.
+    command = ("action", "state", "view=run", "record=R-00003")
+    before, _ = call(cli, root, *command)
+    fingerprint = before["runs"][0]["fingerprint"]
+    call(
+        cli,
+        root,
+        "action",
+        "edit",
+        "id=R-00003",
+        f"fingerprint={fingerprint}",
+        "text=Changed by a second reviewer",
+        "destination=Offline test only",
+    )
+    after, _ = call(cli, root, *command)
+    assert versions(root)[1] == revision + 1
+    assert after["runs"][0]["text"] == "Changed by a second reviewer"
+    assert after["runs"][0]["decision"] == "pending"
+    assert after["runs"][0]["fingerprint"] != fingerprint
+    for field in (
+        "attempts",
+        "skills",
+        "skillBindings",
+        "connections",
+        "transmissions",
+        "spend",
+    ):
+        assert after[field] == before[field], field
+    print("PASS one authorized edit changes review identity and preserves run evidence")
+
+
 if __name__ == "__main__":
     if not __debug__:
         raise RuntimeError("Run with Python assertions enabled")
@@ -219,3 +254,4 @@ if __name__ == "__main__":
         print(
             "PASS identical Activity, detail, search and filtered history with unchanged revisions"
         )
+        check_edit(cli, candidate, revision)
