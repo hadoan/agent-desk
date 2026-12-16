@@ -13,7 +13,7 @@ fn is_overview(scope: &str) -> bool {
     matches!(scope, "overview" | "dashboard" | "dashboard_alerts")
 }
 
-fn selection(args: &Args) -> Option<Selection> {
+fn selection(args: &Args, known_generation: bool) -> Option<Selection> {
     let offset = || {
         args.get("offset")
             .map(|s| s.parse::<u32>())
@@ -24,7 +24,11 @@ fn selection(args: &Args) -> Option<Selection> {
     match get(args, "view") {
         "overview" => Some(Selection::Overview),
         "dashboard" => Some(Selection::Dashboard { alerts: false }),
-        "dashboard_alerts" => Some(Selection::Dashboard { alerts: true }),
+        // An unchanged poll and continuation parts never send alert IDs.
+        // On a cache miss the compact dashboard already has all their data.
+        "dashboard_alerts" => Some(Selection::Dashboard {
+            alerts: !known_generation,
+        }),
         "task" => Some(Selection::Task(args.get("record")?.clone())),
         "run" => Some(Selection::Run(args.get("record")?.clone())),
         "work" if get(args, "query").is_empty() => Some(Selection::Work(offset()?)),
@@ -399,7 +403,7 @@ impl Desk {
         } else {
             0
         };
-        let requested = selection(args);
+        let requested = selection(args, unchanged);
         let mut cache = self.pages.lock().await;
         // A live reader owns its previous generation until it finishes. Only
         // move the cached allocation to a worker under exclusive ownership.
@@ -426,6 +430,9 @@ impl Desk {
             p.generation == generation
                 && (p.selection.is_none()
                     || p.selection == requested
+                    || (unchanged
+                        && get(args, "view") == "dashboard_alerts"
+                        && matches!(p.selection, Some(Selection::Dashboard { alerts: true })))
                     || matches!(
                         (&p.selection, &requested),
                         (Some(Selection::Search), Some(Selection::RunSearch))

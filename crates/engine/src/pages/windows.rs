@@ -721,6 +721,46 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn cold_known_alert_poll_skips_id_list_without_poisoning_next_baseline() -> Answer<()> {
+        let root = tempfile::tempdir().unwrap();
+        let desk = Desk::at(root.path().to_owned(), || 100).await?;
+        let mut state = Company::create("lab", &Args::from([("template".into(), "blank".into())]))?;
+        state.data.messages = (0..200)
+            .map(|i| Message {
+                id: format!("m{i}"),
+                ..Default::default()
+            })
+            .collect();
+        desk.save("lab", 0, &mut state, "init", "owner", 100)
+            .await?;
+        let fields = Args::from([("view".into(), "dashboard_alerts".into())]);
+        let mut poll = fields.clone();
+        let token = desk.snapshot_page("lab", &fields).await?["window"]["token"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        poll.insert("known".into(), token);
+        let cold = Desk::at(root.path().to_owned(), || 100).await?;
+        let reply = cold.snapshot_page("lab", &poll).await?;
+        assert_eq!(reply["window"]["unchanged"], true);
+        assert_eq!(reply["window"]["unread"], 200);
+        assert!(reply["window"].get("unread_ids").is_none());
+        let cache = cold.pages.lock().await.clone().unwrap();
+        assert!(cache.windows.get().unwrap().unread_ids.is_none());
+        let reply = cold.snapshot_page("lab", &fields).await?;
+        assert_eq!(reply["window"]["unread_ids"].as_array().unwrap().len(), 200);
+        let baseline = cold.pages.lock().await.clone().unwrap();
+        cold.snapshot_page("lab", &Args::from([("view".into(), "handoffs".into())]))
+            .await?;
+        cold.snapshot_page("lab", &poll).await?;
+        assert!(Arc::ptr_eq(
+            &baseline,
+            cold.pages.lock().await.as_ref().unwrap()
+        ));
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn activity_search_caches_primary_rows_and_fetches_only_page_evidence() -> Answer<()> {
         use crate::execution::Attempt;
         let root = tempfile::tempdir().unwrap();
