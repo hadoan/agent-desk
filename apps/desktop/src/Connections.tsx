@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { call, type Save, type Snapshot } from "./api";
 import { Card, Field, Json, Alert } from "./ui";
 import { Submit } from "./Editor";
@@ -8,6 +8,7 @@ type Props = { s: Snapshot; workspace: string; save: Save };
 export function Connections({ s, workspace, save }: Props) {
   const t = useText();
   const [provider, select] = useState("ollama");
+  const isolated = provider === "wasm-v1";
   const [models, set] = useState<string[]>([]);
   const [error, fail] = useState<unknown>();
   const agents = s.agents.filter(
@@ -34,11 +35,18 @@ export function Connections({ s, workspace, save }: Props) {
           "Only Manual agents can use supervised drafting. No automatic sends.",
         )}
       </p>
-      <p className="warn">
-        {t(
-          "A local service may relay requests remotely. Processing location and billing are unknown.",
-        )}
-      </p>
+      {isolated ? (
+        <p>
+          Pin the reviewed module’s lowercase SHA-256. Select its .wasm file on
+          each run. No filesystem, network or tool access.
+        </p>
+      ) : (
+        <p className="warn">
+          {t(
+            "A local service may relay requests remotely. Processing location and billing are unknown.",
+          )}
+        </p>
+      )}
       <div className="actions">
         <select
           aria-label={t("Runtime")}
@@ -48,10 +56,13 @@ export function Connections({ s, workspace, save }: Props) {
             set([]);
           }}
         >
+          <option value="wasm-v1">
+            Restricted local module · WebAssembly v1
+          </option>
           <option value="ollama">Ollama · 127.0.0.1:11434</option>
           <option value="lm-studio">LM Studio · 127.0.0.1:1234</option>
         </select>
-        <button onClick={discover}>{t("List models")}</button>
+        {!isolated && <button onClick={discover}>{t("List models")}</button>}
       </div>
       <Alert error={error} />
       {models.length > 0 && <Json value={models} />}
@@ -61,7 +72,10 @@ export function Connections({ s, workspace, save }: Props) {
           action="connect"
           confirm
           save={save}
-          extra={{ provider, confirm: "unknown-destination" }}
+          extra={{
+            provider,
+            confirm: isolated ? "pin-local" : "unknown-destination",
+          }}
         >
           <Field
             label="Agent"
@@ -69,7 +83,11 @@ export function Connections({ s, workspace, save }: Props) {
             options={agents.map((a) => a.id)}
             required
           />
-          <Field label="Model" name="model" required />
+          <Field
+            label={isolated ? "Module SHA-256" : "Model"}
+            name="model"
+            required
+          />
         </Submit>
       )}
       {Object.entries(s.connections ?? {}).map(([agent, c]) => (
@@ -97,9 +115,60 @@ export function Connections({ s, workspace, save }: Props) {
     </Card>
   );
 }
+function ModulePicker({
+  pin,
+  children,
+}: {
+  pin: string;
+  children: (bytes: string) => React.ReactNode;
+}) {
+  const seq = useRef(0);
+  const [bytes, set] = useState("");
+  const [error, fail] = useState<unknown>();
+  return (
+    <>
+      <label>
+        Reviewed .wasm module · 60 KiB maximum
+        <input
+          type="file"
+          accept=".wasm"
+          onChange={async (e) => {
+            const key = ++seq.current;
+            const file = e.target.files?.[0];
+            set("");
+            fail(undefined);
+            if (!file) return;
+            try {
+              if (!file.size || file.size > 61440)
+                throw Error("Choose a module of 1–61440 bytes");
+              const hex = (buf: ArrayBuffer) =>
+                Array.from(new Uint8Array(buf), (n) =>
+                  n.toString(16).padStart(2, "0"),
+                ).join("");
+              const data = await file.arrayBuffer();
+              const digest = hex(await crypto.subtle.digest("SHA-256", data));
+              if (digest !== pin)
+                throw Error("Module differs from the approved SHA-256");
+              if (seq.current === key) set(hex(data));
+            } catch (e) {
+              if (seq.current === key) fail(String(e));
+            }
+          }}
+        />
+      </label>
+      <Alert error={error} />
+      {bytes && children(bytes)}
+    </>
+  );
+}
 export function Supervise({ s, workspace, save, r }: { r: Run } & Props) {
   const t = useText();
-  const [preview, set] = useState<{ fingerprint: string; expires: string }>();
+  const [preview, set] = useState<{
+    fingerprint: string;
+    expires: string;
+    model: string;
+    provider: string;
+  }>();
   const [error, fail] = useState<unknown>();
   const transmission = s.transmissions?.[r.id];
   if (transmission)
@@ -117,6 +186,7 @@ export function Supervise({ s, workspace, save, r }: { r: Run } & Props) {
         onClick={async () => {
           try {
             fail(undefined);
+            set(undefined);
             set(await call(workspace, "supervised-preview", { id: r.id }));
           } catch (e) {
             fail(e);
@@ -129,24 +199,46 @@ export function Supervise({ s, workspace, save, r }: { r: Run } & Props) {
       {preview && (
         <>
           <Json value={preview} />
-          <p className="warn">
-            {t(
-              "A local service may relay requests remotely. Processing location and billing are unknown.",
-            )}
-          </p>
-          <Submit
-            key={preview.fingerprint}
-            save={save}
-            label="Send once"
-            action="supervise"
-            confirm
-            extra={{
-              id: r.id,
-              fingerprint: preview.fingerprint,
-              expires: preview.expires,
-              confirm: "send-once",
-            }}
-          />
+          {preview.provider === "wasm-v1" ? (
+            <ModulePicker key={preview.fingerprint} pin={preview.model}>
+              {(module) => (
+                <Submit
+                  save={save}
+                  label="Run once locally"
+                  action="supervise"
+                  confirm
+                  extra={{
+                    id: r.id,
+                    fingerprint: preview.fingerprint,
+                    expires: preview.expires,
+                    confirm: "send-once",
+                    module,
+                  }}
+                />
+              )}
+            </ModulePicker>
+          ) : (
+            <>
+              <p className="warn">
+                {t(
+                  "A local service may relay requests remotely. Processing location and billing are unknown.",
+                )}
+              </p>
+              <Submit
+                key={preview.fingerprint}
+                save={save}
+                label="Send once"
+                action="supervise"
+                confirm
+                extra={{
+                  id: r.id,
+                  fingerprint: preview.fingerprint,
+                  expires: preview.expires,
+                  confirm: "send-once",
+                }}
+              />
+            </>
+          )}
         </>
       )}
     </details>

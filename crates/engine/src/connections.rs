@@ -1,6 +1,10 @@
 //! A supervised draft is a separate operation on a manual handoff. The
 //! scheduler has no route to this use case. Unknown outcomes are never retried.
 use super::*;
+use adapters::restricted::Restricted;
+use adapters::runtime::Draft;
+const ISOLATED: &str = "wasm-v1";
+static SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
 use adapters::{
     cli::Cli,
     runtime::{Destination, Progress, Provider},
@@ -20,6 +24,9 @@ fn provider(name: &str) -> Answer<Provider> {
     }
 }
 fn destination(name: &str) -> Answer<&'static str> {
+    if name == ISOLATED {
+        return Ok("local / WebAssembly draft v1 / no host imports");
+    }
     match provider(name)? {
         Provider::Ollama => Ok("http://127.0.0.1:11434/api/chat"),
         Provider::LmStudio => Ok("http://127.0.0.1:1234/v1/chat/completions"),
@@ -64,12 +71,32 @@ impl Company {
         }
         let name = required(a, "provider")?;
         let model = required(a, "model")?;
-        provider(name)?;
-        if get(a, "confirm") != "unknown-destination"
+        let isolated = name == ISOLATED;
+        if isolated {
+            if get(a, "confirm") != "pin-local"
+                || model.len() != 64
+                || !model
+                    .bytes()
+                    .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+            {
+                return Err("pin the lowercase SHA-256 of a reviewed local module".into());
+            }
+        } else {
+            provider(name)?;
+        }
+        if (!isolated && get(a, "confirm") != "unknown-destination")
             || model.len() > 128
             || model.chars().any(char::is_control)
         {
             return Err("verify model and acknowledge possible remote processing".into());
+        }
+        if self
+            .data
+            .runs
+            .iter()
+            .any(|r| r.agent == id && r.status == "supervising")
+        {
+            return Err("disconnect to cancel the current draft first".into());
         }
         self.connections.insert(
             id.into(),
@@ -120,6 +147,7 @@ impl Company {
             .get(&r.agent)
             .ok_or("register a connection first")?;
         let endpoint = destination(&connection.provider)?;
+        let local = connection.provider == ISOLATED;
         let fingerprint = digest(
             json!([
                 self.workspace,
@@ -132,18 +160,20 @@ impl Company {
             .to_string(),
         );
         Ok(
-            json!({"fingerprint":fingerprint,"input":r.input,"destination":endpoint,"provider":connection.provider,"model":connection.model,"processing":"unknown","cost":"unknown","tools":[]}),
+            json!({"fingerprint":fingerprint,"input":r.input,"destination":endpoint,"provider":connection.provider,"model":connection.model,"processing":if local{"local only"}else{"unknown"},"cost":if local{"no provider fee"}else{"unknown"},"tools":[],"isolation":if local{"no filesystem, network, processes or environment"}else{"external endpoint"}}),
         )
     }
     pub fn preview_supervised(&self, id: &str, time: i64) -> Answer {
+        self.preview_until(id, time, time + 300)
+    }
+    fn preview_until(&self, id: &str, time: i64, expires: i64) -> Answer {
         if !self.context_valid(id, time) {
             return Err("context expired, request a new run".into());
         }
-        if self.ledger.view(time)["configured"] != false {
+        let mut plan = self.proposal(id)?;
+        if plan["provider"] != ISOLATED && self.ledger.view(time)["configured"] != false {
             return Err("unknown provider cost cannot satisfy a hard budget".into());
         }
-        let mut plan = self.proposal(id)?;
-        let expires = time + 300;
         plan["fingerprint"] = json!(digest(json!([plan["fingerprint"], expires]).to_string()));
         plan["expires"] = json!(expires.to_string());
         Ok(plan)
@@ -155,7 +185,8 @@ impl Company {
         if expires <= time || expires > time + 300 || get(a, "confirm") != "send-once" {
             return Err("expired or unconfirmed".into());
         }
-        let plan = self.preview_supervised(required(a, "id")?, expires - 300)?;
+        let id = required(a, "id")?;
+        let plan = self.preview_until(id, time, expires)?;
         if plan["fingerprint"] != required(a, "fingerprint")? {
             return Err("stale authorization".into());
         }
@@ -176,15 +207,35 @@ impl Desk {
         let r = state
             .data
             .runs
-            .iter_mut()
+            .iter()
             .find(|r| r.id == id)
             .ok_or("unknown run")?;
         let connection = state.connections[&r.agent].clone();
         let input = r.input.clone();
-        let selected = provider(&connection.provider)?;
-        selected
-            .authorize(&connection.model, None, Destination::RemoteAllowed)
-            .map_err(|_| "invalid session")?;
+        // Acquire capacity before accepting the decision. Verify the actual bytes
+        // without executing any guest code before committing the attempt.
+        let local = connection.provider == ISOLATED;
+        let guest = if local {
+            let permit = SLOTS.try_acquire().map_err(|_| "restricted host busy")?;
+            let bytes = required(a, "module")?.to_owned();
+            let pin = connection.model.clone();
+            let host = tokio::task::spawn_blocking(move || Restricted::verify(&bytes, &pin))
+                .await
+                .map_err(err)??;
+            state.authorize_supervised(a, (self.clock)())?;
+            Some((permit, host))
+        } else {
+            provider(&connection.provider)?
+                .authorize(&connection.model, None, Destination::RemoteAllowed)
+                .map_err(|_| "invalid session")?;
+            None
+        };
+        let r = state
+            .data
+            .runs
+            .iter_mut()
+            .find(|r| r.id == id)
+            .ok_or("unknown run")?;
         r.status = "supervising".into();
         r.attempt += 1;
         let number = r.attempt;
@@ -192,31 +243,48 @@ impl Desk {
         attempt.runtime = format!("{} / {}", connection.provider, connection.model);
         state.attempts.push(attempt);
         state.leases.insert(id.clone(), time + 105);
-        state.transmissions.insert(id.clone(),json!({"fingerprint":preview["fingerprint"],"provider":connection.provider,"model":connection.model,"destination":preview["destination"],"at":time,"outcome":"uncertain"}));
+        state.transmissions.insert(id.clone(),json!({"fingerprint":preview["fingerprint"],"provider":connection.provider,"model":connection.model,"destination":preview["destination"],"at":time,"outcome":if local{"no external effects"}else{"uncertain"}}));
         self.save(w, v, &mut state, "supervised-authorized", "owner", time)
             .await?;
         let service = self.clone();
         let workspace = w.to_owned();
         tokio::spawn(async move {
-            let Ok(session) =
-                selected.authorize(&connection.model, None, Destination::RemoteAllowed)
-            else {
-                return;
-            };
             let w = &workspace;
             let (cancel, rx) = tokio::sync::watch::channel(false);
             let mut received = 0;
             let result = {
-                let work = session.generate(&input, rx, |progress| {
-                    if let Progress::Received(n) = progress {
-                        received = n
+                let work = async {
+                    if let Some((permit, host)) = guest {
+                        let text = tokio::task::spawn_blocking(move || {
+                            let _permit = permit;
+                            host.draft(&input, || *rx.borrow() || rx.has_changed().is_err())
+                        })
+                        .await
+                        .map_err(|_| "restricted host stopped".to_string())??;
+                        received = text.len();
+                        return Ok::<Draft, String>(Draft {
+                            text,
+                            input_tokens: None,
+                            output_tokens: None,
+                        });
                     }
-                });
+                    let session = provider(&connection.provider)?
+                        .authorize(&connection.model, None, Destination::RemoteAllowed)
+                        .map_err(|_| "invalid session")?;
+                    session
+                        .generate(&input, rx, |progress| {
+                            if let Progress::Received(n) = progress {
+                                received = n
+                            }
+                        })
+                        .await
+                        .map_err(|_| "provider interrupted".to_string())
+                };
                 tokio::pin!(work);
                 loop {
                     tokio::select! {
                     output=&mut work=>break output,
-                    _=tokio::time::sleep(std::time::Duration::from_millis(300))=>{
+                    _=tokio::time::sleep(std::time::Duration::from_millis(if local {50}else{300}))=>{
                     let active=service.load(w).await.ok().flatten().is_some_and(|(c,_)|c.data.runs.iter().any(|r|r.id==id&&r.status=="supervising"&&r.attempt==number));
                     if !active{let _=cancel.send(true);return}
                     }
@@ -226,6 +294,8 @@ impl Desk {
             let Ok(Some((mut state, v))) = service.load(w).await else {
                 return;
             };
+            let now = (service.clock)();
+            let valid = state.context_valid(&id, now);
             let Some(r) = state
                 .data
                 .runs
@@ -234,7 +304,7 @@ impl Desk {
             else {
                 return;
             };
-            let now = (service.clock)();
+
             let Some(attempt) = state
                 .attempts
                 .iter_mut()
@@ -243,7 +313,7 @@ impl Desk {
                 return;
             };
             match result {
-                Ok(output) if now < time + 105 => {
+                Ok(output) if valid && now < time + 105 => {
                     draft(w, r, output.text, now);
                     attempt.tokens = output
                         .input_tokens
@@ -251,6 +321,12 @@ impl Desk {
                         .and_then(|(a, b)| a.checked_add(b));
                     let _ = attempt.finish(now, execution::Outcome::Succeeded);
                     state.transmissions.get_mut(&id).unwrap()["outcome"] = json!("draft");
+                }
+                failure if local => {
+                    r.status = "failed".into();
+                    let _ = attempt.finish(now, execution::Outcome::Failed);
+                    state.transmissions.get_mut(&id).unwrap()["outcome"] =
+                        json!(failure.err().unwrap_or_else(|| "expired context".into()));
                 }
                 _ => {
                     r.status = "needs_reconciliation".into();

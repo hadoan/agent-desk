@@ -17,7 +17,7 @@ pub struct Restricted {
     module: Module,
 }
 impl Restricted {
-    /// Validate only. No guest code runs at registration.
+    /// Validate only. No guest code runs during preflight.
     pub fn verify(hex: &str, expected: &str) -> Result<Self> {
         if hex.is_empty()
             || hex.len() > MAX_BYTES * 2
@@ -85,7 +85,7 @@ impl Restricted {
             .get_typed_func::<i32, i32>(&store, "draft_v1")
             .map_err(|_| "unsupported draft ABI")?;
         let mut call = entry.call_resumable(&mut store, input.len() as i32);
-        for _ in 0..100 {
+        for slice in 0..100 {
             check()?;
             match call.map_err(|_| "guest trapped")? {
                 TypedResumableCall::Finished(n) if (1..=65536).contains(&n) => {
@@ -95,6 +95,9 @@ impl Restricted {
                     return crate::runtime::import(
                         std::str::from_utf8(&buf).map_err(|_| "output encoding")?,
                     );
+                }
+                TypedResumableCall::OutOfFuel(_) if slice == 99 => {
+                    return Err("execution limit".into());
                 }
                 TypedResumableCall::OutOfFuel(next) if next.required_fuel() <= SLICE => {
                     store.set_fuel(SLICE).map_err(|_| "metering")?;

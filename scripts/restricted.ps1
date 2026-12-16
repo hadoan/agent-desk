@@ -1,0 +1,46 @@
+# Run in a child PowerShell. Synthetic input and import-free memory.copy guest only.
+param([string]$Cli='target/debug/agentdesk.exe')
+$ErrorActionPreference='Stop'
+$env:AGENTDESK_DATA_DIR=Join-Path ([IO.Path]::GetTempPath()) ("desk-isolated-"+[guid]::NewGuid().ToString('N'))
+function Invoke-DraftCommand {
+    $out=& $Cli --workspace sample --json @args
+    if($LASTEXITCODE){throw "CLI failed $args"}
+    ($out -join "`n")|ConvertFrom-Json
+}
+$null=Invoke-DraftCommand demo init --template demo
+$role=Invoke-DraftCommand agent list | Where-Object id -eq cpo
+$role.runtime='manual'
+$role | ConvertTo-Json -Compress | & $Cli --workspace sample action agent --stdin | Out-Null
+if($LASTEXITCODE){throw 'Manual mode required'}
+$bytes='0061736d0100000001060160017f017f030201000503010002071502066d656d6f727902000864726166745f763100000a120110004180800441002000fc0a000020000b'
+$pin='d85620344aaf46af09c7574f939de8a743c2c390de7a05d2e02e3d233901a99b'
+$null=Invoke-DraftCommand action connect provider=wasm-v1 agent=cpo model=$pin confirm=pin-local
+$id=(Invoke-DraftCommand run start --task DEMO-1 --agent cpo --runtime manual --key local).id
+$null=Invoke-DraftCommand worker once
+$worker=Start-Process -FilePath $Cli -ArgumentList '--workspace','sample','worker','start' -WindowStyle Hidden -PassThru
+try {
+    for($i=0;$i -lt 50;$i++){
+        Start-Sleep -Milliseconds 100
+        $status=Invoke-DraftCommand worker status
+        if($status.broker_pid -eq $worker.Id){break}
+    }
+    if($status.broker_pid -ne $worker.Id){throw "Unexpected broker $($status|ConvertTo-Json -Compress)"}
+    $preview=Invoke-DraftCommand action supervised-preview id=$id
+    if($preview.processing -ne 'local only'){throw 'unexpected endpoint'}
+    $decision=@{id=$id;fingerprint=$preview.fingerprint;expires=$preview.expires;confirm='send-once';module=$bytes}
+    $decision | ConvertTo-Json -Compress | & $Cli --workspace sample action supervise --stdin | Out-Null
+    if($LASTEXITCODE){throw 'Dispatch failed'}
+    for($i=0;$i -lt 50;$i++){
+        Start-Sleep -Milliseconds 100
+        $run=(Invoke-DraftCommand action state).runs[0]
+        if($run.status -ne 'supervising'){break}
+    }
+    if($run.status -ne 'succeeded' -or $run.decision -ne 'pending' -or $run.text -cne $preview.input){throw 'Draft mismatch'}
+    [pscustomobject]@{Broker=$worker.Id;Provider=$preview.provider;Draft=$run.status;Review=$run.decision}
+} finally {
+    if(!$worker.HasExited){
+        $null=Invoke-DraftCommand worker stop
+        if(!$worker.WaitForExit(7000)){throw 'Headless stop failed'}
+    }
+    if($worker.ExitCode){throw 'Worker failed'}
+}

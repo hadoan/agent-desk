@@ -130,3 +130,7 @@ Per-note archive timers, version-bound local summary proposals, pinning, removal
 ## Windows integrations · P2 / P5
 
 Shortcut registration, collision, release and persistence and explicit sign-in startup preferences implemented. Both default off. Five desktop tests, 33 frontend tests, lint, typecheck and production frontend build passed. cargo test --locked -p agentdesk-desktop transient_windows_collision_and_release -- --ignored --test-threads=1 passed on Windows. The transient key was released. No startup entry was created. Sign-in launch and physical focus remain unverified. See docs/desktop.md.
+
+## Supervised restricted modules · P4 / AD-02, AD-05, AD-10
+
+Settings and CLI support a digest-pinned local module on an unscheduled Manual handoff. No native executable or external service is contacted. cargo test --locked -p engine --test restricted passed for pin mismatch, stale context, approval replay, hard budget and draft review. Both Connections UI tests passed, including digest mismatch. pwsh -NoProfile -File scripts/restricted.ps1 passed through a real Windows broker with PID 33040 and returned the reviewed fixture as a pending draft. See docs/restricted.md. Native CLI hooks, credentials, sandboxing and live calls remain unverified.

@@ -31,7 +31,18 @@ impl Desk {
                 r.status == "supervising" && c.leases.get(&r.id).is_none_or(|t| *t <= time)
             })
         {
-            run.status = "needs_reconciliation".into();
+            let local = c
+                .transmissions
+                .get(&run.id)
+                .is_some_and(|x| x["provider"] == "wasm-v1");
+            if local {
+                run.status = "failed".into();
+                if let Some(record) = c.transmissions.get_mut(&run.id) {
+                    record["outcome"] = json!("interrupted locally");
+                }
+            } else {
+                run.status = "needs_reconciliation".into();
+            }
             if let Some(a) = c
                 .attempts
                 .iter_mut()
@@ -39,8 +50,21 @@ impl Desk {
             {
                 a.finish(time, Outcome::Interrupted)?;
             }
-            self.save(w, v, &mut c, "uncertain", "worker", time).await?;
-            return Ok(json!("needs_reconciliation"));
+            let outcome = run.status.clone();
+            self.save(
+                w,
+                v,
+                &mut c,
+                if local {
+                    "restricted-interrupted"
+                } else {
+                    "uncertain"
+                },
+                "worker",
+                time,
+            )
+            .await?;
+            return Ok(json!(outcome));
         }
         if c.data.paused {
             return Ok(json!("paused"));
