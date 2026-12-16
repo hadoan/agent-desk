@@ -164,7 +164,7 @@ impl Desk {
             match a {
                 Action::Doctor => {
                     return Ok(
-                        json!({"version":env!("CARGO_PKG_VERSION"),"root":self.root,"schema":10,"native_cleanup":{"startup":self.startup_cleanup,"current":Self::cleanup_native(&self.root).await},"health":self.integrity().await?,"warning":"Optional providers disabled. Select Manual or Demo."}),
+                        json!({"version":env!("CARGO_PKG_VERSION"),"root":self.root,"schema":11,"native_cleanup":{"startup":self.startup_cleanup,"current":Self::cleanup_native(&self.root).await},"health":self.integrity().await?,"warning":"Optional providers disabled. Select Manual or Demo."}),
                     );
                 }
                 Action::Workspaces => return Ok(json!(self.spaces().await?)),
@@ -209,7 +209,7 @@ impl Desk {
             }
             if matches!(
                 a,
-                Action::Task | Action::Claim | Action::Complete | Action::Release
+                Action::Task | Action::Claim | Action::Complete | Action::Release | Action::Handoff
             ) && let Some(result) = self.update_task(&w, a, &args).await?
             {
                 return Ok(result);

@@ -79,6 +79,27 @@ impl Windows {
         }
     }
 
+    // A group grew inside the projection. Refresh row references including
+    // links and dashboard membership, preserving the existing text index.
+    // Only the changed and newly appended rows need scalar extraction.
+    pub(super) fn rows_inserted(
+        &mut self,
+        rows: &[Row],
+        at: usize,
+        count: usize,
+        changed: &[usize],
+    ) {
+        let search = self.search.take();
+        *self = Self::build(rows);
+        if let Some((mut index, _)) = search {
+            index.make_room(at, count);
+            for &id in changed {
+                index.insert_row(id, &rows[id]);
+            }
+            self.search = OnceLock::from((index, Self::ranks(&self.order, rows.len())));
+        }
+    }
+
     pub(super) fn tasks_changed(
         &mut self,
         rows: &[Row],
@@ -87,22 +108,13 @@ impl Windows {
         refresh_summary: bool,
     ) {
         if refresh_summary {
-            // A completion can unblock many other tasks and suppress a
-            // failure. Refresh all relationships but keep the text index.
-            let search = std::mem::take(&mut self.search);
-            *self = Self::build(rows);
-            self.search = search;
-        }
-        let Some((index, ranks)) = self.search.get_mut() else {
-            return;
-        };
-        let count = self.order.get("/tasks").map_or(0, Vec::len);
-        if count > old_count {
-            index.make_room(old_count, count - old_count);
-            *ranks = Self::ranks(&self.order, rows.len());
-        }
-        for &position in changed {
-            index.insert_row(position, &rows[position]);
+            // A completion can unblock tasks even without an append.
+            let count = rows.partition_point(|r| r.path == "/tasks");
+            self.rows_inserted(rows, old_count, count - old_count, changed);
+        } else if let Some((index, _)) = self.search.get_mut() {
+            for &position in changed {
+                index.insert_row(position, &rows[position]);
+            }
         }
     }
 
@@ -764,6 +776,137 @@ mod tests {
         assert_eq!(window(&reader, "work", "replacement")?, second);
         assert!(!Arc::ptr_eq(
             &before,
+            &anchor(desk.pages.lock().await.as_deref().unwrap())
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn handoff_patch_rejects_gaps_reordering_and_identity_collisions() -> Answer<()> {
+        let message = |id: &str| Message {
+            id: id.into(),
+            ack: true,
+            ..Default::default()
+        };
+        for (total, delta) in [
+            (0, vec![]),
+            (2, vec![]),
+            (2, vec![(0, message("other"))]),
+            (3, vec![(2, message("new"))]),
+            (2, vec![(1, message("message"))]),
+            (3, vec![(1, message("new")), (2, message("new"))]),
+            (2, vec![(1, message("new")), (0, message("message"))]),
+        ] {
+            let mut view = fixture(&[], 1)?;
+            let before = window(&view, "search", "shared")?;
+            assert!(!view.patch_messages(delta, total, 2)?);
+            assert_eq!(window(&view, "search", "shared")?, before);
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn first_and_coalesced_handoffs_keep_existing_postings_and_atomic_generations()
+    -> Answer<()> {
+        let root = tempfile::tempdir().unwrap();
+        let desk = Desk::at(root.path().to_owned(), || 100).await?;
+        let writer = Desk::at(root.path().to_owned(), || 100).await?;
+        let mut state = Company::create("lab", &Args::from([("template".into(), "blank".into())]))?;
+        state.data.tasks = (0..128)
+            .map(|i| task(&format!("t{i}"), "shared note"))
+            .collect();
+        state.data.tasks[0].owner = "source".into();
+        for id in ["source", "recipient"] {
+            state.data.agents.push(Agent {
+                id: id.into(),
+                kind: "agent".into(),
+                status: "active".into(),
+                ..Default::default()
+            });
+        }
+        state.data.notes.push(Note {
+            id: "later".into(),
+            text: "after the insertion".into(),
+            status: "active".into(),
+            ..Default::default()
+        });
+        desk.save("lab", 0, &mut state, "init", "owner", 100)
+            .await?;
+        let query = |term: &str| {
+            Args::from([
+                ("view".into(), "search".into()),
+                ("query".into(), term.into()),
+            ])
+        };
+        let handoff = |who: &str, text: &str| Request {
+            workspace: "lab".into(),
+            action: "handoff".into(),
+            args: Args::from([
+                ("task".into(), "t0".into()),
+                ("agent".into(), who.into()),
+                ("text".into(), text.into()),
+            ]),
+        };
+        let before = desk.snapshot_page("lab", &query("source")).await?;
+        assert_eq!(before["tasks"][0]["id"], "t0");
+        let retained = anchor(desk.pages.lock().await.as_deref().unwrap());
+        writer.call(handoff("recipient", "first Straße")).await?;
+        let head = desk
+            .snapshot_page("lab", &Args::from([("view".into(), "dashboard".into())]))
+            .await?;
+        assert_eq!(head["window"]["unread"], 1);
+        let after = desk.snapshot_page("lab", &query("recipient")).await?;
+        assert_eq!(after["tasks"][0]["owner"], "recipient");
+        assert_eq!(after["messages"][0]["text"], "first Straße");
+        assert_eq!(after["tasks"][0]["status"], "claimed");
+        assert_eq!(after["window"]["token"], head["window"]["token"]);
+        assert!(
+            desk.snapshot_page("lab", &query("source")).await?["tasks"]
+                .as_array()
+                .unwrap()
+                .is_empty()
+        );
+        assert!(Arc::ptr_eq(
+            &retained,
+            &anchor(desk.pages.lock().await.as_deref().unwrap())
+        ));
+        // A message created and acknowledged between two reads must still
+        // be inserted, and sort behind the next unread handoff.
+        writer.call(handoff("recipient", "second Straße")).await?;
+        let all = writer
+            .snapshot_page("lab", &Args::from([("view".into(), "handoffs".into())]))
+            .await?;
+        let id = all["messages"][1]["id"].as_str().unwrap();
+        writer
+            .call(Request {
+                workspace: "lab".into(),
+                action: "ack".into(),
+                args: Args::from([("id".into(), id.into())]),
+            })
+            .await?;
+        writer.call(handoff("source", "third Straße")).await?;
+        let hits = desk.snapshot_page("lab", &query("strasse")).await?;
+        assert_eq!(hits["messages"][1]["text"], "third Straße");
+        assert_eq!(hits["messages"][2]["id"], id);
+        assert_eq!(hits["messages"][2]["ack"], true);
+        assert_eq!(
+            desk.snapshot_page("lab", &query("after the insertion"))
+                .await?["notes"][0]["id"],
+            "later"
+        );
+        let current = desk.snapshot_page("lab", &query("source")).await?;
+        assert_eq!(current["tasks"][0]["owner"], "source");
+        assert!(Arc::ptr_eq(
+            &retained,
+            &anchor(desk.pages.lock().await.as_deref().unwrap())
+        ));
+        let reader = desk.pages.lock().await.clone().unwrap();
+        writer.call(handoff("recipient", "fourth Straße")).await?;
+        let updated = desk.snapshot_page("lab", &query("source")).await?;
+        assert!(updated["tasks"].as_array().unwrap().is_empty());
+        assert_eq!(window(&reader, "search", "source")?, current);
+        assert!(!Arc::ptr_eq(
+            &retained,
             &anchor(desk.pages.lock().await.as_deref().unwrap())
         ));
         Ok(())

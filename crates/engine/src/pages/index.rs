@@ -174,8 +174,8 @@ impl Index {
         self.rows.insert(row, ids);
     }
 
-    // Tasks precede the other groups in storage order. Shift references
-    // on append without re-reading their text.
+    // Task and message appends move later collections. Shift their numeric
+    // references without re-reading their text.
     pub(super) fn make_room(&mut self, start: usize, count: usize) {
         if count == 0 {
             return;

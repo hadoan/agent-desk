@@ -2,6 +2,8 @@ use super::*;
 use planning::ScheduleRules;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+pub(crate) const MAX_HANDOFFS: usize = 12;
+
 pub fn digest(value: impl AsRef<[u8]>) -> String {
     format!("{:x}", Sha256::digest(value))
 }
@@ -652,7 +654,7 @@ impl Company {
                         check(
                             t.status != "done"
                                 && self.data.messages.iter().filter(|x| x.task == task).count()
-                                    < 12,
+                                    < MAX_HANDOFFS,
                             "handoff blocked",
                         )?;
                         t.owner = who.into();

@@ -1,12 +1,14 @@
-//! Narrow write path for owner tasks and acknowledgements. A workflow or pending
+//! Narrow writes for owner tasks, handoffs and acknowledgements. A workflow or pending
 //! attempt can change other records during settlement, so use the aggregate
 //! path whenever either could participate.
 use super::*;
 mod ack;
+mod handoff;
 
 pub(crate) struct Delta {
     pub tasks: Vec<(usize, Task)>,
     pub messages: Vec<(usize, Message)>,
+    pub message_count: usize,
     pub paused: bool,
     pub limit: u32,
 }
@@ -123,11 +125,18 @@ impl Desk {
         args: &Args,
     ) -> Answer<Option<Value>> {
         let mut read = self.pool.begin().await.map_err(err)?;
-        let head:Option<(i64,i64)>=sqlx::query_as(
-            "SELECT s.version,json_extract(l.counts,'$.tasks') FROM workspace_layout l JOIN spaces s USING(slug)
-             WHERE l.slug=? AND l.task_safe=1")
-            .bind(w).fetch_optional(&mut *read).await.map_err(err)?;
-        let Some((version, count)) = head else {
+        let head: Option<(i64, i64, i64)> = sqlx::query_as(
+            "SELECT version,json_extract(counts,'$.tasks'),json_extract(counts,'$.messages')
+             FROM workspace_layout JOIN spaces USING(slug)
+             WHERE slug=? AND task_safe=1
+             AND json_extract(snapshot,'$.workspace')=slug
+             AND json_extract(snapshot,'$.board.workspace')=slug",
+        )
+        .bind(w)
+        .fetch_optional(&mut *read)
+        .await
+        .map_err(err)?;
+        let Some((version, count, message_count)) = head else {
             return Ok(None);
         };
         let (key, who) = if action == Action::Task {
@@ -135,22 +144,32 @@ impl Desk {
         } else {
             ("task", "agent")
         };
-        let id = required(args, key)?;
+        let id = if action == Action::Handoff {
+            get(args, key)
+        } else {
+            required(args, key)?
+        };
         let mut state = Company::default();
-        if let Some(agent) = args.get(who).filter(|s| !s.is_empty()) {
-            let body:Option<String>=sqlx::query_scalar(
-                "SELECT payload FROM workspace_records WHERE slug=? AND kind='agents' AND record_id=? ORDER BY position LIMIT 1")
-                .bind(w).bind(agent).fetch_optional(&mut *read).await.map_err(err)?;
-            if let Some(body) = body {
-                state
-                    .data
-                    .agents
-                    .push(serde_json::from_str(&body).map_err(err)?);
+        // Keep matching members in storage order. The domain selects the
+        // first active member, even when a legacy ID occurs more than once.
+        if let Some(agent) = args.get(who) {
+            let bodies:Vec<String>=sqlx::query_scalar(
+                "SELECT payload FROM workspace_records WHERE slug=? AND kind='agents' AND record_id=? ORDER BY position")
+                .bind(w).bind(agent).fetch_all(&mut *read).await.map_err(err)?;
+            for body in bodies {
+                let member: Agent = serde_json::from_str(&body).map_err(err)?;
+                if &member.id != agent {
+                    return Err("storage or format error".into());
+                }
+                state.data.agents.push(member);
             }
         }
         let current:Option<(i64,String)>=sqlx::query_as(
             "SELECT position,payload FROM workspace_records WHERE slug=? AND kind='tasks' AND record_id=? ORDER BY position LIMIT 1")
             .bind(w).bind(id).fetch_optional(&mut *read).await.map_err(err)?;
+        if action == Action::Handoff {
+            state.data.messages = handoff::prior(&mut read, w, id, message_count).await?;
+        }
         read.commit().await.map_err(err)?;
         let position = if let Some((position, body)) = current {
             let task: Task = serde_json::from_str(&body).map_err(err)?;
@@ -163,6 +182,7 @@ impl Desk {
             count
         };
         // Use the same assignment, status and claim checks as a full write.
+        let prior = state.data.messages.len();
         let time = (self.clock)();
         let reply = state.apply(action, args, time, "owner")?;
         let task = state.data.tasks.first().ok_or("storage or format error")?;
@@ -203,17 +223,23 @@ impl Desk {
                 .bind(&payload).bind(version+1).bind(w).bind(position).bind(&payload)
                 .execute(&mut *tx).await.map_err(err)?;
         }
+        if action == Action::Handoff {
+            let [message] = &state.data.messages[prior..] else {
+                return Err("storage or format error".into());
+            };
+            handoff::append(&mut tx, w, message_count, version + 1, message).await?;
+        }
         Self::audit(&mut tx, w, version, "owner", action.name(), time).await?;
         tx.commit().await.map_err(err)?;
         Ok(Some(reply))
     }
 
-    // General commits advance task_base. Task edits and acknowledgements
+    // General commits advance task_base. Task edits, handoffs and acknowledgements
     // preserve storage order, so coalesce changes by position in one snapshot.
     pub(crate) async fn task_delta(&self, w: &str, from: i64, to: i64) -> Answer<Option<Delta>> {
         let mut tx = self.pool.begin().await.map_err(err)?;
-        let header: Option<(bool, u32)> = sqlx::query_as(
-            "SELECT paused,json_extract(snapshot,'$.data.limit') FROM workspace_layout
+        let header: Option<(bool, u32,i64)> = sqlx::query_as(
+            "SELECT paused,json_extract(snapshot,'$.data.limit'),json_extract(counts,'$.messages') FROM workspace_layout
              JOIN spaces USING(slug) WHERE slug=? AND version=? AND task_base<=?",
         )
         .bind(w)
@@ -222,7 +248,7 @@ impl Desk {
         .fetch_optional(&mut *tx)
         .await
         .map_err(err)?;
-        let Some((paused, limit)) = header else {
+        let Some((paused, limit, message_count)) = header else {
             return Ok(None);
         };
         let tasks = changes(&mut tx, w, "tasks", from, |t: &Task| &t.id).await?;
@@ -231,6 +257,7 @@ impl Desk {
         Ok(Some(Delta {
             tasks,
             messages,
+            message_count: usize::try_from(message_count).map_err(err)?,
             paused,
             limit,
         }))

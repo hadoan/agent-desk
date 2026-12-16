@@ -178,45 +178,86 @@ impl Projection {
     }
 
     // Apply message positions before task appends move the later groups.
-    // A failed patch discards this exclusively owned projection in full.
-    fn patch_messages(&mut self, messages: Vec<(usize, Message)>, size: usize) -> Answer<bool> {
+    // Positions below the old length are acknowledgements. Higher positions
+    // must form a complete contiguous suffix, possibly acknowledged already.
+    fn patch_messages(
+        &mut self,
+        messages: Vec<(usize, Message)>,
+        total: usize,
+        size: usize,
+    ) -> Answer<bool> {
+        // Both index and full projections follow COLLECTIONS order. A first
+        // handoff belongs before notes even when the message range is empty.
+        let start = self
+            .rows
+            .partition_point(|r| matches!(r.path, "/tasks" | "/runs" | "/attempts"));
+        let old_count = self.rows[start..].partition_point(|r| r.path == "/messages");
+        if total < old_count || total - old_count > messages.len() {
+            return Ok(false);
+        }
         if messages.is_empty() {
             return Ok(true);
         }
-        let Some(start) = self.rows.iter().position(|row| row.path == "/messages") else {
-            return Ok(false);
-        };
+        let end = start + old_count;
         let mut scratch = Vec::new();
         let mut changed = Vec::with_capacity(messages.len());
-        let mut resize = false;
+        let mut appended = Vec::with_capacity(total - old_count);
+        let mut edits = Vec::new();
+        let mut resize = total != old_count;
         for (position, message) in messages {
-            let Some(id) = start.checked_add(position) else {
-                return Ok(false);
-            };
-            let Some(row) = self.rows.get_mut(id) else {
-                return Ok(false);
-            };
-            if row.path != "/messages"
-                || row.id() != message.id
-                || !message.ack
-                || changed.last().is_some_and(|&last| last >= id)
+            if position >= total
+                || position > old_count + appended.len()
+                || message.id.trim().is_empty()
             {
                 return Ok(false);
             }
-            let replacement = if matches!(row.payload, Payload::Message(_)) {
+            let id = start + position;
+            if changed.last().is_some_and(|&last| last >= id) {
+                return Ok(false);
+            }
+            if position < old_count && (!message.ack || self.rows[id].id() != message.id) {
+                return Ok(false);
+            }
+            let row = if self.selection == Some(Selection::Search) {
                 Row::typed("/messages", message, &mut scratch, Payload::Message)?
             } else {
                 Row::new("/messages", None, json!(message))?
             };
-            resize |= row.cost != replacement.cost;
-            *row = replacement;
+            if position < old_count {
+                resize |= self.rows[id].cost != row.cost;
+                edits.push((id, row));
+            } else {
+                appended.push(row);
+            }
             changed.push(id);
+        }
+        if appended.len() != total - old_count {
+            return Ok(false);
+        }
+        if !appended.is_empty() {
+            let ids: std::collections::HashSet<_> = appended.iter().map(Row::id).collect();
+            if ids.len() != appended.len()
+                || self.rows[start..end].iter().any(|r| ids.contains(r.id()))
+            {
+                return Ok(false);
+            }
+        }
+        for (id, row) in edits {
+            self.rows[id] = row;
+        }
+        let added = appended.len();
+        if added != 0 {
+            self.rows.splice(end..end, appended);
         }
         if resize && self.selection.is_none() {
             self.offsets = Self::offsets(&self.rows, size);
         }
         if let Some(windows) = self.windows.get_mut() {
-            windows.messages_changed(&self.rows, &changed);
+            if added == 0 {
+                windows.messages_changed(&self.rows, &changed);
+            } else {
+                windows.rows_inserted(&self.rows, end, added, &changed);
+            }
         }
         Ok(true)
     }
@@ -502,7 +543,7 @@ impl Desk {
             let next = generation.clone();
             *cache = tokio::task::spawn_blocking(move || -> Answer<Option<Arc<Projection>>> {
                 let projection = Arc::get_mut(&mut snapshot).ok_or("invalid snapshot")?;
-                if !projection.patch_messages(delta.messages, size)? {
+                if !projection.patch_messages(delta.messages, delta.message_count, size)? {
                     return Ok(None);
                 }
                 projection.header["paused"] = json!(delta.paused);
