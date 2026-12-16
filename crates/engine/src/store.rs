@@ -1,3 +1,4 @@
+mod migrations;
 mod records;
 mod task;
 use super::*;
@@ -97,7 +98,7 @@ impl Desk {
         )
         .await
         .map_err(err)?;
-        sqlx::migrate!().run(&pool).await.map_err(err)?;
+        migrations::run(&pool).await.map_err(err)?;
         let startup_cleanup = Self::cleanup_native(&root).await;
         Ok(Self {
             pool,
