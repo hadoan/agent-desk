@@ -27,7 +27,7 @@ impl Fixture {
         let secret = Zeroizing::new(Uuid::new_v4().to_string());
         let row = enroll("lab", "dev-1", &secret)?;
         let device = row.device.clone();
-        let target = format!("AgentDesk/team/{device}\0")
+        let target = format!("AgentDesk/team/private/{device}\0")
             .encode_utf16()
             .collect();
         let blob = Zeroizing::new(secret.encode_utf16().flat_map(u16::to_le_bytes).collect());
@@ -174,7 +174,13 @@ async fn credential_manager_device() -> Answer<()> {
         .await?;
     let (mut fixture, row) = Fixture::generate()?;
     let device = fixture.device.clone();
-    let pinned = client.path().join(format!("team-{device}.pem"));
+    local
+        .call(request("other", "init", json!({"template":"blank"})))
+        .await?;
+    let pinned = client.path().join(format!("team-private-{device}.pem"));
+    let other_pin = client.path().join(format!("team-other-{device}.pem"));
+    let legacy_pin = client.path().join(format!("team-{device}.pem"));
+    std::fs::copy(server.path().join("team.pem"), legacy_pin).map_err(|_| "test certificate")?;
     std::fs::copy(server.path().join("team.pem"), pinned)
         .map_err(|_| "cannot pin test certificate")?;
     let router = crate::service::router(shared, vec![row])?;
@@ -188,6 +194,19 @@ async fn credential_manager_device() -> Answer<()> {
     };
     let result: Answer<()> = async {
         fixture.install()?;
+        let mut other = call("tasks");
+        other.workspace = "other".into();
+        let problem = local.submit(other.clone().try_into()?).await.unwrap_err();
+        if problem.code != contracts::FaultCode::InvalidCertificate {
+            return Err("global pin reused".into());
+        }
+        // Even a manually copied certificate is insufficient. The other
+        // workspace must have its own explicit credential enrollment.
+        std::fs::copy(server.path().join("team.pem"), other_pin).map_err(|_| "test certificate")?;
+        let problem = local.submit(other.try_into()?).await.unwrap_err();
+        if problem.code != contracts::FaultCode::InvalidCredential {
+            return Err("credential crossed workspaces".into());
+        }
         let tasks = local.call(call("tasks")).await?;
         if tasks.as_array().map(Vec::len) != Some(1) || tasks[0]["id"] != "fixture" {
             return Err("unexpected team response".into());

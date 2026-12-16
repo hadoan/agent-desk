@@ -18,9 +18,11 @@ Get-FileHash -Algorithm SHA256 (Join-Path $env:AGENTDESK_DATA_DIR 'team.pem')
 if ($LASTEXITCODE) { throw 'Team service stopped unexpectedly' }
 ```
 
-3. In a separate personal session, run `agentdesk doctor --json` to locate the client data root. Copy the verified certificate there as `team-<device UUID>.pem`, replacing the placeholder with the lowercase device UUID. Keep it as a regular file. Do not install a system-wide trust anchor.
-4. Open Windows Credential Manager, then Windows Credentials and Add a generic credential. Enter `AgentDesk/team/<device UUID>` for the address, the enrolled member ID for the user name and the original secret UUID for the password. The server derives the actual member and team workspace from enrollment. The client ignores the user name.
-5. In the desktop Team controls, enter only the device UUID. To try the CLI, select any existing personal workspace in place of `personal`. These commands send no local workspace contents. A successful health response confirms transport only. Reading tasks also tests authentication.
+**Existing pilot enrollments** — Device-only filenames and credential targets are no longer used. Recheck the public certificate and provision the scoped entries below for the intended local workspace. The application does not migrate or delete old credentials. Neither the workspace name nor the path authenticates a member. The server still enforces the enrollment. This separates requests within the app under a trusted Windows user account. It cannot isolate a workspace from other software controlled by that same OS user.
+
+3. In a separate personal session, run `agentdesk doctor --json` to locate the client data root. Copy the verified certificate there as `team-<local slug>-<device UUID>.pem`, replacing both placeholders with the personal workspace slug and lowercase device UUID. Keep it as a regular file. Do not install a system-wide trust anchor.
+4. Open Windows Credential Manager, then Windows Credentials and Add a generic credential. Enter `AgentDesk/team/<local slug>/<device UUID>` for the address, the enrolled member ID for the user name and the original secret UUID for the password. The server derives the actual member and team workspace from enrollment. The client ignores the user name.
+5. In the desktop Team controls, enter only the device UUID. To try the CLI, select the personal workspace named in the certificate and credential in place of `personal`. These commands send no local workspace contents. A successful health response confirms transport only. Reading tasks also tests authentication.
 
 ```powershell
 $device = Read-Host 'Device UUID'

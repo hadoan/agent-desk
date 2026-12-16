@@ -548,13 +548,17 @@ function Session({ workspace }: { workspace: string }) {
             "The team administrator enrolls this device. Save the secret separately as a Windows generic credential named",
           )}
         </p>
-        <code>AgentDesk/team/{valid ? device : "<device UUID>"}</code>
+        <code>
+          AgentDesk/team/{workspace}/{valid ? device : "<device UUID>"}
+        </code>
         <p>
           {t(
             "Pinned TLS is required. Verify the server’s public certificate with the administrator and place it in your personal data folder (Settings → Diagnostics) as",
           )}
         </p>
-        <code>team-{valid ? device : "<device UUID>"}.pem</code>
+        <code>
+          team-{workspace}-{valid ? device : "<device UUID>"}.pem
+        </code>
       </details>
       <fieldset disabled={busy} aria-busy={busy}>
         <label>

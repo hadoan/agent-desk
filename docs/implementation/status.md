@@ -353,3 +353,9 @@ Eight adapter skill tests, five UI signature scenarios, the cross-layer publishe
 ## Setup and task localization · P2 / AD-01, AD-04
 
 Extended German and Vietnamese coverage across first-run template role labels, Today, creating and claiming work and all 28 canonical faults. Technical identifiers and user data remain unchanged. The 14 focused desktop tests, TypeScript, lint and formatting checks passed. Repeat with pnpm --dir apps/desktop exec vitest run --environment jsdom src/Localization.test.tsx. The full frontend suite including publisher verification passed 103 tests.
+
+## Local credential scope · P9 / AD-04, AD-12
+
+The previous team lookup used device ID alone. Both the verified public certificate filename and Windows generic credential address now include the selected local workspace slug. The UI displays the required names. Device-only names have no fallback. Existing users must reprovision the scoped entries described in [team enrollment](../team.md). Existing credentials and files were not moved or deleted.
+
+The Windows session test rejected a foreign workspace using the same device ID, first with a legacy certificate and again with a copied scoped certificate but no matching credential. The enrolled workspace then read the synthetic task, was denied reviewer access and confirmed credential removal. Eight team UI tests passed. Repeat with cargo test --locked --offline -p agentdesk-team-server tls::windows_enrollment::credential_manager_device -- --ignored --exact --test-threads=1. The test only creates and removes a newly generated session credential. Different Windows login testing remains separate.

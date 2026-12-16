@@ -53,8 +53,12 @@ describe("team device", () => {
     const { user, enter, click, screenRoot } = fixture();
     await user.click(screen.getByText("Enrollment"));
     enter(device);
-    expect(screen.getByText("team-" + device + ".pem")).toBeTruthy();
-    expect(screen.getByText("AgentDesk/team/" + device)).toBeTruthy();
+    expect(
+      screen.getByText("team-" + workspace + "-" + device + ".pem"),
+    ).toBeTruthy();
+    expect(
+      screen.getByText("AgentDesk/team/" + workspace + "/" + device),
+    ).toBeTruthy();
     expect(ipc).not.toHaveBeenCalled();
     ipc.mockResolvedValueOnce([task]);
     await click("Load tasks");

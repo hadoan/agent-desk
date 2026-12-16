@@ -34,23 +34,37 @@ pub(crate) fn credential(_: &str, _: bool) -> Answer<zeroize::Zeroizing<String>>
     Err("Windows Credential Manager required".into())
 }
 impl Desk {
-    pub(crate) async fn team_call(&self, mut args: Args) -> Result<Value, contracts::Fault> {
+    pub(crate) async fn team_call(
+        &self,
+        workspace: &str,
+        mut args: Args,
+    ) -> Result<Value, contracts::Fault> {
+        if !slug(workspace) {
+            return Err(Fault::new(FaultCode::InvalidWorkspace));
+        }
         let device = args.remove("device").ok_or("device required")?;
         let id = uuid::Uuid::parse_str(&device).map_err(|_| "invalid device ID")?;
         if id.get_version_num() != 4 || id.to_string() != device {
             return Err("invalid device ID".into());
         }
-        let path = self.root.join(format!("team-{device}.pem"));
+        let path = self.root.join(format!("team-{workspace}-{device}.pem"));
         let m = tokio::fs::symlink_metadata(&path)
             .await
             .map_err(|_| "missing team certificate")?;
-        if !m.is_file() || m.len() > 16384 {
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::MetadataExt;
+            if m.file_attributes() & 0x400 != 0 {
+                return Err(Fault::new(FaultCode::InvalidCertificate));
+            }
+        }
+        if !m.is_file() || m.len() == 0 || m.len() > 16384 {
             return Err("invalid team certificate".into());
         }
         let cert = tokio::fs::read(path)
             .await
             .map_err(|_| "missing team certificate")?;
-        let secret = credential(&format!("AgentDesk/team/{device}"), true)?;
+        let secret = credential(&format!("AgentDesk/team/{workspace}/{device}"), true)?;
         team_client::call_checked(&device, &secret, &args, &cert).await
     }
 }

@@ -146,7 +146,7 @@ impl Desk {
             }
             let args = q.command.into_fields();
             CommandRequest::check_size(&args)?;
-            return expected.decode(self.team_call(args).await?);
+            return expected.decode(self.team_call(&q.workspace, args).await?);
         }
         let result = self.execute(q, actor).await?;
         expected.decode(result)
