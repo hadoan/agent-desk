@@ -1,6 +1,6 @@
 use clap::{Parser, Subcommand};
 use contracts::{Action as Key, CommandRequest, Fault};
-use engine::{Answer, Args, Local};
+use engine::{Args, Local};
 use serde_json::{Value, json};
 
 #[derive(Parser)]
@@ -97,7 +97,7 @@ enum Run {
         id: String,
     },
 }
-async fn execute(c: Cli) -> Answer {
+async fn execute(c: Cli) -> Result<Value, Fault> {
     use Command::*;
     let d = if matches!(c.command, Worker(self::Worker::Start)) {
         Local::open().await?
@@ -161,8 +161,8 @@ async fn execute(c: Cli) -> Answer {
             fields.insert("id".into(), id);
             Key::Cancel
         }
-        Worker(self::Worker::Once) => return d.tick(&w).await,
-        Worker(self::Worker::Start) => return d.worker(&w).await,
+        Worker(self::Worker::Once) => return Ok(d.tick(&w).await?),
+        Worker(self::Worker::Start) => return Ok(d.worker(&w).await?),
         Worker(self::Worker::Stop) => Key::WorkerStop,
         Worker(self::Worker::Status) => Key::WorkerStatus,
         Action {
@@ -215,7 +215,14 @@ async fn execute(c: Cli) -> Answer {
 }
 #[tokio::main]
 async fn main() {
-    let cli = Cli::parse();
+    let cli = match Cli::try_parse() {
+        Ok(cli) => cli,
+        Err(e) if !e.use_stderr() => e.exit(),
+        Err(_) => {
+            eprintln!("{}", json!(Fault::new(contracts::FaultCode::InvalidFields)));
+            std::process::exit(2)
+        }
+    };
     let compact = cli.json;
     match execute(cli).await {
         Ok(v) => {
@@ -225,16 +232,8 @@ async fn main() {
                 println!("{v:#}")
             }
         }
-        Err(message) => {
-            eprintln!(
-                "{}",
-                json!(Fault {
-                    version: 1,
-                    code: "action_failed".into(),
-                    message,
-                    correlation: engine::correlation()
-                })
-            );
+        Err(fault) => {
+            eprintln!("{}", json!(fault));
             std::process::exit(1)
         }
     }

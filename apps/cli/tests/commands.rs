@@ -26,7 +26,11 @@ fn command_shapes_are_enforced_before_mutation() {
         if !success {
             let fault: Value = serde_json::from_slice(&out.stderr).unwrap();
             assert_eq!(fault["version"], 1);
-            assert_eq!(fault["code"], "action_failed");
+            assert!(matches!(
+                fault["code"].as_str(),
+                Some("invalid_fields" | "unknown_action" | "invalid_body")
+            ));
+            serde_json::from_slice::<contracts::Fault>(&out.stderr).unwrap();
             assert!(!fault.to_string().contains("hidden-payload"));
             assert!(out.stdout.is_empty());
             return Value::Null;

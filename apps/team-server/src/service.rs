@@ -6,7 +6,7 @@ use axum::{
     routing::{get, post},
 };
 use contracts::{
-    CommandRequest, DeskCommand,
+    CommandRequest, DeskCommand, Fault, FaultCode,
     team::{HttpFields, MAX_BODY, TeamOperation},
 };
 use engine::Desk;
@@ -20,13 +20,10 @@ use tokio::sync::{Mutex, Semaphore};
 use uuid::Uuid;
 
 const TTL: Duration = Duration::from_secs(90);
-type Failure = (StatusCode, Json<Value>);
+type Failure = (StatusCode, Json<Fault>);
 
-fn fail(code: StatusCode, message: &str) -> Failure {
-    (
-        code,
-        Json(json!({"version":1,"code":message,"correlation":Uuid::new_v4().to_string()})),
-    )
+fn fail(status: StatusCode, code: FaultCode) -> Failure {
+    (status, Json(Fault::new(code)))
 }
 
 struct Lease {
@@ -54,7 +51,7 @@ struct Service {
 
 impl Service {
     async fn authenticate(&self, headers: &HeaderMap) -> Result<Enrollment, Failure> {
-        let denied = || fail(StatusCode::UNAUTHORIZED, "invalid_credential");
+        let denied = || fail(StatusCode::UNAUTHORIZED, FaultCode::InvalidCredential);
         let (id, secret) = headers
             .get(header::AUTHORIZATION)
             .and_then(|v| v.to_str().ok())
@@ -66,7 +63,7 @@ impl Service {
             .checks
             .clone()
             .try_acquire_owned()
-            .map_err(|_| fail(StatusCode::TOO_MANY_REQUESTS, "busy"))?;
+            .map_err(|_| fail(StatusCode::TOO_MANY_REQUESTS, FaultCode::Busy))?;
         let secret = secret.to_owned();
         tokio::task::spawn_blocking(move || {
             let _guard = permit;
@@ -85,9 +82,9 @@ impl Service {
             .await
             .map_err(|e| match e.as_str() {
                 "membership revoked" | "permission denied" | "inactive or unknown member" => {
-                    fail(StatusCode::FORBIDDEN, "denied")
+                    fail(StatusCode::FORBIDDEN, FaultCode::Denied)
                 }
-                _ => fail(StatusCode::CONFLICT, "refresh_required"),
+                _ => fail(StatusCode::CONFLICT, FaultCode::RefreshRequired),
             })
     }
 
@@ -100,7 +97,7 @@ impl Service {
                 },
             )
             .await?;
-        let conflict = || fail(StatusCode::CONFLICT, "claim_required");
+        let conflict = || fail(StatusCode::CONFLICT, FaultCode::ClaimRequired);
         if !current["tasks"].as_array().is_some_and(|rows| {
             rows.iter()
                 .any(|t| t["id"] == task && t["status"] == "claimed" && t["owner"] == d.actor)
@@ -118,7 +115,7 @@ impl Service {
                 .values()
                 .any(|l| l.workspace == d.workspace && l.task == task)
         {
-            return Err(fail(StatusCode::CONFLICT, "lease_busy"));
+            return Err(fail(StatusCode::CONFLICT, FaultCode::LeaseBusy));
         }
         let token = Uuid::new_v4().to_string();
         leases.insert(
@@ -143,7 +140,7 @@ impl Service {
         lease: String,
         finish: bool,
     ) -> Result<Value, Failure> {
-        let stale = || fail(StatusCode::CONFLICT, "stale_lease");
+        let stale = || fail(StatusCode::CONFLICT, FaultCode::StaleLease);
         let version = {
             let mut leases = self.leases.lock().await;
             let l = leases.get(&lease).ok_or_else(stale)?;
@@ -181,19 +178,21 @@ async fn dispatch(
     payload: Result<Json<HttpFields>, axum::extract::rejection::JsonRejection>,
 ) -> Result<([(header::HeaderName, &'static str); 1], Json<Value>), Failure> {
     if headers.contains_key(header::ORIGIN) {
-        return Err(fail(StatusCode::FORBIDDEN, "browser_disabled"));
+        return Err(fail(StatusCode::FORBIDDEN, FaultCode::BrowserDisabled));
     }
-    let Json(fields) = payload.map_err(|e| fail(e.status(), "invalid_body"))?;
+    let Json(fields) = payload.map_err(|e| fail(e.status(), FaultCode::InvalidBody))?;
     let input = fields.operation(&action).map_err(|why| {
         if why == "Unsupported team operation" {
-            fail(StatusCode::NOT_FOUND, "unknown_action")
+            fail(StatusCode::NOT_FOUND, FaultCode::UnknownAction)
         } else {
-            fail(StatusCode::UNPROCESSABLE_ENTITY, "invalid_fields")
+            fail(StatusCode::UNPROCESSABLE_ENTITY, FaultCode::InvalidFields)
         }
     })?;
     let d = service.authenticate(&headers).await?;
     let result = match input {
-        TeamOperation::Health {} => return Err(fail(StatusCode::METHOD_NOT_ALLOWED, "use_get")),
+        TeamOperation::Health {} => {
+            return Err(fail(StatusCode::METHOD_NOT_ALLOWED, FaultCode::UseGet));
+        }
         TeamOperation::Tasks {} => {
             service
                 .query(&d, DeskCommand::Tasks { version: None })

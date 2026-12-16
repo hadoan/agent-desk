@@ -118,13 +118,8 @@ pub struct Request {
     #[serde(deserialize_with = "fields::decode")]
     pub args: BTreeMap<String, String>,
 }
-#[derive(Clone, Debug, Default, Deserialize, Serialize, TS)]
-pub struct Fault {
-    pub code: String,
-    pub message: String,
-    pub correlation: String,
-    pub version: u32,
-}
+mod fault;
+pub use fault::{Fault, FaultCode};
 mod commands;
 mod fields;
 pub use fields::{CommandFields, DistinctFields};
@@ -144,7 +139,7 @@ pub fn bindings() -> String {
         format!("export {}\n", team::TeamOperation::decl()),
         format!("export {}\n", DeskCommand::decl()),
         "export type Request = { workspace: string } & DeskCommand;\n".into(),
-        format!("export {}\n", Fault::decl()),
+        Fault::bindings(),
     ]
     .concat()
 }

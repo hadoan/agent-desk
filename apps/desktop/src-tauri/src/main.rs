@@ -1,7 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 #[cfg(windows)]
 mod windows;
-use contracts::{Action, CommandRequest};
+use contracts::{Action, CommandRequest, Fault, FaultCode};
 use tauri::{
     Manager,
     menu::{Menu, MenuItem},
@@ -11,10 +11,8 @@ use tauri::{
 #[tauri::command]
 async fn desk(
     window: tauri::WebviewWindow,
-    workspace: String,
-    action: Action,
-    args: contracts::CommandFields,
-) -> Result<serde_json::Value, String> {
+    ipc: tauri::ipc::Request<'_>,
+) -> Result<serde_json::Value, Fault> {
     let url = window.url().map_err(|_| "origin")?;
     if window.label() != "main"
         || !(matches!(
@@ -25,7 +23,13 @@ async fn desk(
     {
         return Err("unauthorized".into());
     }
-    let request = CommandRequest::parse(workspace, action, args.0)?;
+    let tauri::ipc::InvokeBody::Json(body) = ipc.body() else {
+        return Err(Fault::new(FaultCode::InvalidBody));
+    };
+    let raw: contracts::Request =
+        serde_json::from_value(body.clone()).map_err(|_| Fault::new(FaultCode::InvalidBody))?;
+    let request = CommandRequest::try_from(raw)?;
+    let action = request.command.action();
     match action {
         Action::Quit => {
             window.app_handle().exit(0);
@@ -33,12 +37,16 @@ async fn desk(
         }
         Action::DesktopSettings | Action::DesktopStartup | Action::DesktopShortcut => {
             #[cfg(windows)]
-            return windows::handle(&window, &request.command);
+            return windows::handle(&window, &request.command).map_err(Fault::from);
             #[cfg(not(windows))]
             return Err("Windows only".into());
         }
         Action::WorkerStart | Action::WorkerStop => Err("use the worker CLI".into()),
-        _ => window.state::<engine::Local>().submit(request).await,
+        _ => window
+            .state::<engine::Local>()
+            .submit(request)
+            .await
+            .map_err(Fault::from),
     }
 }
 fn show(app: &tauri::AppHandle) {
