@@ -11,8 +11,12 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
 import { agentFixture, emptySnapshot, taskFixture } from "./fixtures";
-import { faultMessages } from "./generated";
+import { faultMessages, type PermissionCapability } from "./generated";
 import { Locale, useText } from "./i18n";
+import { Engineering } from "./Engineering";
+import { Pagination } from "./Pagination";
+import { Permissions } from "./Permissions";
+import { Spending } from "./Spending";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 beforeAll(() => {
@@ -92,6 +96,174 @@ function FaultLabels() {
     </ul>
   );
 }
+
+// Keep this list exhaustive when the engine adds a permission.
+const capabilities = {
+  "Draft offline": ["Offline entwerfen", "Soạn nháp ngoại tuyến"],
+  "Manual handoff": ["Manuelle Übergabe", "Bàn giao thủ công"],
+  "Scheduled runs": ["Geplante Läufe", "Lượt chạy theo lịch"],
+  "Shared memory": ["Gemeinsames Wissen", "Bộ nhớ chung"],
+  "Role memory": ["Rollenwissen", "Bộ nhớ vai trò"],
+  "Approve draft": ["Entwurf genehmigen", "Duyệt bản nháp"],
+  "Record delivery": ["Zustellung dokumentieren", "Ghi nhận việc gửi"],
+  "Local Git": ["Lokales Git", "Git cục bộ"],
+  "Supervised drafting": ["Beaufsichtigter Entwurf", "Soạn thảo có giám sát"],
+  "MCP echo": ["MCP-Echotest", "Kiểm tra phản hồi MCP"],
+} satisfies Record<PermissionCapability, [string, string]>;
+
+describe.each([
+  {
+    language: "de",
+    index: 0,
+    scope: "Bereich",
+    task: "Aufgabe",
+    engineering: "Lokale Git-Tickets",
+    repo: "Repository-Ordner",
+    preview: "Ticket prüfen",
+    budget: "Budgetbereich",
+    unknown: "Unbekannt",
+    paused: "Budgetreservierungen pausiert",
+    invalid: "Ungültige Systemzeit. Prüfen Sie Datum und Uhrzeit.",
+    pages: "Seitennavigation",
+    number: "Seitennummer",
+    go: "Zur Seite",
+    next: "Nächste Seite",
+    previous: "Vorherige Seite",
+    range: "Seite 2 von 2 · 51–51 von 51",
+    back: "Zurück zur Seitennavigation",
+  },
+  {
+    language: "vi",
+    index: 1,
+    scope: "Phạm vi",
+    task: "Nhiệm vụ",
+    engineering: "Phiếu Git cục bộ",
+    repo: "Thư mục kho mã",
+    preview: "Xem trước phiếu",
+    budget: "Phạm vi ngân sách",
+    unknown: "Không rõ",
+    paused: "Tạm dừng giữ tiền",
+    invalid: "Thời gian hệ thống không hợp lệ. Hãy kiểm tra ngày và giờ.",
+    pages: "Phân trang",
+    number: "Số trang",
+    go: "Đến trang",
+    next: "Trang sau",
+    previous: "Trang trước",
+    range: "Trang 2 trên 2 · 51–51 trên 51",
+    back: "Quay lại phần chuyển trang",
+  },
+] as const)("secondary controls in $language", (labels) => {
+  it("translates every permission and keeps the selected task and capability unchanged", async () => {
+    const user = userEvent.setup();
+    const save = vi.fn();
+    const s = emptySnapshot();
+    s.tasks = [taskFixture("T-1", "Local Git", "dev")];
+    s.agents = [agentFixture("dev")];
+    s.policy.capabilities = Object.keys(capabilities) as PermissionCapability[];
+    render(
+      <Locale.Provider value={labels.language}>
+        <Permissions s={s} save={save} />
+        <Engineering s={s} save={save} workspace="sample" />
+      </Locale.Provider>,
+    );
+    const scope = screen.getByRole("combobox", { name: labels.scope });
+    await user.selectOptions(
+      scope,
+      within(scope).getByRole("option", { name: labels.task }),
+    );
+    for (const names of Object.values(capabilities)) {
+      expect(
+        screen.getByRole("checkbox", { name: names[labels.index] }),
+      ).toBeTruthy();
+    }
+    await user.click(
+      screen.getByRole("checkbox", {
+        name: capabilities["MCP echo"][labels.index],
+      }),
+    );
+    expect(save).toHaveBeenCalledWith("permission", {
+      scope: "task",
+      id: "T-1",
+      capability: "MCP echo",
+      allow: "false",
+      version: "0",
+    });
+    const git = within(screen.getByRole("group", { name: labels.engineering }));
+    await user.selectOptions(
+      git.getByRole("combobox", { name: labels.task }),
+      "T-1",
+    );
+    expect(git.getByLabelText(labels.repo + " *")).toBeTruthy();
+    expect(git.getByRole("button", { name: labels.preview })).toBeTruthy();
+    expect(git.getByText("T-1 · Local Git · dev")).toBeTruthy();
+    expect(save).toHaveBeenCalledOnce();
+  });
+
+  it("distinguishes paused, unknown and invalid-time spending states", () => {
+    const s = emptySnapshot();
+    s.spend = {
+      configured: true,
+      paused: true,
+      currency: "EUR",
+      month: "2026-01",
+      roles: {},
+      workspace: {
+        monthly: "100",
+        per_run: "10",
+        known: "0",
+        held: "100",
+        remaining: "0",
+        unknown: "1",
+        spent: null,
+        paused: true,
+        alert: true,
+        alert_percent: 80,
+        exceeded_bound: false,
+      },
+    };
+    const panel = () => (
+      <Locale.Provider value={labels.language}>
+        <Spending s={s} save={vi.fn()} />
+      </Locale.Provider>
+    );
+    const view = render(panel());
+    expect(screen.getByRole("combobox", { name: labels.budget })).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toContain(labels.paused);
+    expect(screen.getByText(labels.unknown)).toBeTruthy();
+    s.spend = { paused: true, error: "invalid time" };
+    view.rerender(panel());
+    expect(screen.getByRole("alert").textContent).toBe(labels.invalid);
+  });
+
+  it("names page controls, announces the visible range and restores keyboard focus", async () => {
+    const user = userEvent.setup();
+    render(
+      <Locale.Provider value={labels.language}>
+        <Pagination total={51} label={labels.task}>
+          {(start, end) => (
+            <span>
+              {start}-{end}
+            </span>
+          )}
+        </Pagination>
+      </Locale.Provider>,
+    );
+    const controls = within(
+      screen.getByRole("navigation", {
+        name: labels.task + " · " + labels.pages,
+      }),
+    );
+    expect(controls.getByRole("button", { name: labels.go })).toBeTruthy();
+    await user.click(controls.getByRole("button", { name: labels.next }));
+    expect(controls.getByRole("status").textContent).toBe(labels.range);
+    await user.click(screen.getByRole("button", { name: labels.back }));
+    expect(document.activeElement).toBe(
+      controls.getByRole("spinbutton", { name: labels.number }),
+    );
+    await user.click(controls.getByRole("button", { name: labels.previous }));
+    expect(screen.getByText("0-50")).toBeTruthy();
+  });
+});
 
 describe.each([
   {

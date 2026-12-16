@@ -116,6 +116,7 @@ Removal clears this note and its history. A private backup is created. Existing 
 Type the note ID|Notiz-ID eingeben|Nhập mã ghi chú
 No active notes in this scope|Keine aktiven Notizen in diesem Bereich|Không có ghi chú đang hoạt động trong phạm vi này
 Local Git|Lokales Git|Git cục bộ
+MCP echo|MCP-Echotest|Kiểm tra phản hồi MCP
 Connections|Verbindungen|Kết nối
 Choose a provider|Anbieter auswählen|Chọn nhà cung cấp
 Provider fee|Anbietergebühr|Phí nhà cung cấp
@@ -160,15 +161,16 @@ Manual agent only. Confirm each send. Processing location unknown.|Nur manuelle 
 Restricted local module|Eingeschränktes lokales Modul|Mô-đun cục bộ giới hạn
 Manual agent only. Digest pinned. No filesystem, network, tools or processes.|Nur manuelle Agenten. Prüfsumme festgelegt. Kein Zugriff auf Dateisystem, Netzwerk, Werkzeuge oder Prozesse.|Chỉ dành cho tác nhân thủ công. Đã ghim mã kiểm tra. Không truy cập tệp, mạng, công cụ hay tiến trình.
 Administrator-provisioned binary. Windows LPAC required. Confirm each run.|Programmdatei vom Betreiber bereitgestellt. Windows LPAC erforderlich. Jeden Lauf bestätigen.|Tệp nhị phân do quản trị viên cung cấp. Cần Windows LPAC. Xác nhận từng lần chạy.
-Reservations paused|Reservierungen pausiert|Tạm dừng giữ chỗ
+invalid time|Ungültige Systemzeit. Prüfen Sie Datum und Uhrzeit.|Thời gian hệ thống không hợp lệ. Hãy kiểm tra ngày và giờ.
+Reservations paused|Budgetreservierungen pausiert|Tạm dừng giữ tiền
 Spending alert|Kostenwarnung|Cảnh báo chi tiêu
 Recorded charge exceeds the reservation|Erfasste Kosten übersteigen die Reservierung|Chi phí đã ghi vượt số tiền đã giữ
 Confirmed charges|Bestätigte Kosten|Chi phí đã xác nhận
-Reserved|Reserviert|Đã giữ
-Unresolved charges|Ungeklärte Kosten|Khoản phí chưa xác minh
+Reserved|Reserviert|Số tiền đã giữ
+Unresolved charges|Ungeklärte Kostenposten|Số khoản phí chưa xác minh
 Total spent|Gesamtausgaben|Tổng đã chi
 Available|Verfügbar|Còn lại
-The ledger records charges separately from the monthly run count.|Die Kosten werden getrennt von der monatlichen Anzahl der Läufe erfasst.|Chi phí được ghi riêng với số lượt chạy hằng tháng.
+The ledger records charges separately from the monthly run count.|Die Kosten werden getrennt von der monatlichen Anzahl der Läufe erfasst.|Sổ chi phí ghi các khoản phí riêng biệt với số lượt chạy hằng tháng.
 Not configured|Nicht eingerichtet|Chưa cấu hình
 Budget scope|Budgetbereich|Phạm vi ngân sách
 This agent uses the workspace limits.|Für diesen Agenten gelten die Arbeitsbereichslimits.|Tác nhân dùng hạn mức của không gian.
@@ -213,7 +215,7 @@ Disconnect|Trennen|Ngắt kết nối
 Identify CLI executable|CLI-Datei prüfen|Kiểm tra tệp CLI
 Send once|Einmal senden|Gửi một lần
 Spending limits|Ausgabenlimits|Hạn mức chi tiêu
-Integer minor units. A configured limit blocks unpriced model calls.|Ganze Beträge in kleinster Währungseinheit. Ein Limit sperrt Aufrufe mit unbekannten Kosten.|Nhập số nguyên theo đơn vị tiền tệ nhỏ nhất. Hạn mức sẽ chặn yêu cầu chưa rõ giá.
+Integer minor units. A configured limit blocks unpriced model calls.|Geben Sie ganze Zahlen in der kleinsten Währungseinheit ein. Ein festgelegtes Limit sperrt Modellaufrufe mit unbekannten Kosten.|Nhập số nguyên theo đơn vị tiền tệ nhỏ nhất. Khi đặt hạn mức, ứng dụng sẽ chặn các lượt gọi mô hình chưa rõ chi phí.
 Currency|Währung|Tiền tệ
 Monthly|Monatlich|Hàng tháng
 Per run|Pro Ausführung|Mỗi lần chạy
@@ -243,14 +245,14 @@ No tools|Keine Werkzeuge|Không có công cụ
 Demo only|Nur Demo|Chỉ mô phỏng
 This handoff is manual. Check the destination before sharing.|Manuelle Übergabe. Prüfen Sie vor der Weitergabe das Ziel.|Bàn giao thủ công. Kiểm tra nơi nhận trước khi chia sẻ.
 Permissions|Berechtigungen|Quyền hạn
-Restrictions apply together. Allowing one scope cannot override another.|Alle Einschränkungen gelten gleichzeitig. Eine Freigabe hebt andere Beschränkungen nicht auf.|Các hạn chế được áp dụng đồng thời. Cho phép ở một phạm vi không thể ghi đè hạn chế ở phạm vi khác.
+Restrictions apply together. Allowing one scope cannot override another.|Alle Einschränkungen gelten gleichzeitig. Eine Freigabe in einem Bereich hebt die Sperre in einem anderen Bereich nicht auf.|Các hạn chế được áp dụng đồng thời. Cấp quyền trong một phạm vi không gỡ bỏ hạn chế ở phạm vi khác.
 Draft offline|Offline entwerfen|Soạn nháp ngoại tuyến
 Manual handoff|Manuelle Übergabe|Bàn giao thủ công
 Scheduled runs|Geplante Läufe|Lượt chạy theo lịch
 Shared memory|Gemeinsames Wissen|Bộ nhớ chung
 Role memory|Rollenwissen|Bộ nhớ vai trò
 Approve draft|Entwurf genehmigen|Duyệt bản nháp
-Record delivery|Zustellung dokumentieren|Ghi nhận giao nhận
+Record delivery|Zustellung dokumentieren|Ghi nhận việc gửi
 permission|Berechtigung aktualisiert|Đã cập nhật quyền hạn
 Preferences|Einstellungen für dieses Gerät|Tùy chọn thiết bị
 Theme|Design|Giao diện
@@ -554,7 +556,7 @@ Go to page|Zur Seite|Đến trang
 of|von|trên
 Previous page|Vorherige Seite|Trang trước
 Next page|Nächste Seite|Trang sau
-Back to page controls|Zurück zur Seitennavigation|Quay lại điều khiển phân trang
+Back to page controls|Zurück zur Seitennavigation|Quay lại phần chuyển trang
 List|Liste|Danh sách
 Board|Tafel|Bảng
 Chart|Diagramm|Sơ đồ
