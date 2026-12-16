@@ -1,5 +1,6 @@
 //! Owner state windows. These tests run on every supported OS.
 mod history;
+mod ledger_windows;
 mod run_windows;
 use contracts::{Note, Request, Run, Task};
 use engine::{Answer, Desk};
