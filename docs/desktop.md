@@ -65,3 +65,14 @@ if ($LASTEXITCODE) { throw 'Shortcut registration failed' }
 ~~~
 
 For complete Windows verification use a disposable account in an isolated VM. Confirm both defaults, restore the hidden window with the selected shortcut, verify the disabled state after quitting and relaunching with **Off**, cancel the sign-in prompt, then explicitly enable startup. Sign out and back in, check for one window, remove registration and repeat sign-in to verify removal. The automated tests do not perform these sign-in or keypress steps.
+
+## Windows workload trial
+
+Run the following from the repository root in PowerShell after building the release CLI and desktop together. Quit any existing Agent Desk instance first. The desktop trial opens a temporary synthetic workspace with no connected providers. Use Quit afterward.
+
+~~~powershell
+pwsh -NoProfile -File scripts/workload.ps1 -Cli .\target\release\agentdesk.exe
+pwsh -NoProfile -File scripts/workload.ps1 -Desktop -Cli .\target\release\agentdesk.exe
+~~~
+
+Both modes enqueue eight deterministic runs and cancel one before dispatch. The first dispatches via worker once, reading the log between runs. The second observes the live desktop broker and reads activity and state during scheduled worker ticks. It checks the serving process ID and that the bounded log changes. Measurements include local client startup. The visible title and broker timestamps are sampled upper bounds, independent of when Today has populated. The byte counts cover all top-level workspace files including SQLite WAL and shared memory. Checkpointing can make a later count smaller. The memory sample excludes WebView2 processes. For usable Today, separately observe when the test task and review control appear in the Windows accessibility tree. See the [implementation ledger](implementation/status.md) for measurements and limits.
