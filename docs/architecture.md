@@ -30,15 +30,15 @@ SQLx migrations and WAL avoid a database service. A slug selects one aggregate. 
 
 ## ADR 2 · Recovery and scheduling
 
-Desktop and workers compete through SQLite version checks. One slot advances the stored due time and creates at most one plan. A process stopping after a claim leaves a 30-second lease. Reclaim increments the attempt and fences stale results. Three attempts bound crash recovery. Manual handoffs wait for explicit input. No background remote effects are enabled. A missed start at least five minutes old is recorded and skipped. This prevents catch-up bursts. Sleep or shutdown can delay work. The CLI currently opens the same local store directly. There is no named-pipe broker.
+Desktop and workers compete through SQLite version checks. One slot advances the stored due time and creates at most one plan. A process stopping after a claim leaves a 30-second lease. Reclaim increments the attempt and fences stale results. Three attempts bound crash recovery. Manual handoffs wait for explicit input. Scheduled work cannot invoke HTTP. Explicit supervised requests use a separate 105-second uncertainty deadline. A missed start at least five minutes old is recorded and skipped. This prevents catch-up bursts. Sleep or shutdown can delay work. Windows clients elect a host and route commands through a [user-restricted named pipe](broker.md). A standalone command uses the store directly under the election lock when there is no host.
 
 ## ADR 3 · Provider isolation
 
-Skills describe procedures. Text-only execution rejects requested tool permissions. Local packages are hashed and rechecked, scripts never run. Manual and deterministic adapters are registered. Network, provider process and Git write APIs stay outside the renderer. Enable additional modes only after testing account, destination, policy, cancellation and reconciliation. See providers.md.
+Skills describe procedures. Text-only execution rejects requested tool permissions. Local packages are hashed and rechecked, scripts never run. Manual and deterministic adapters are registered. The renderer can request narrowly scoped local Git operations and supervised loopback generation. Arbitrary execution, URLs and direct filesystem access stay outside the renderer. Enable additional modes only after testing account, destination, policy, cancellation and reconciliation. See providers.md.
 
 ## ADR 4 · Team authority
 
-The OS account owns personal state. Changing a role title cannot create a verified reviewer. Team devices use individually enrolled credentials and explicit server-side grants. Membership is checked again for each action. A team deployment uses a separate root. See team.md. Future multi-host operation requires authenticated TLS, server-side time and PostgreSQL transactions replacing the SQLite store. Keep dispatch and outbox ownership on that server. Future SSO, mobile, hosted web and registry clients should negotiate the versioned API without receiving local device paths or secrets.
+The OS account owns personal state. Changing a role title cannot create a verified reviewer. Team devices use individually enrolled credentials and explicit server-side grants. The Windows client reads a device-specific generic credential and trusts only a manually provisioned public certificate for TLS on loopback. Membership is checked again for each action. A team deployment uses a separate root. See team.md. Future multi-host operation requires authenticated TLS, server-side time and PostgreSQL transactions replacing the SQLite store. Keep dispatch and outbox ownership on that server. Future SSO, mobile, hosted web and registry clients should negotiate the versioned API without receiving local device paths or secrets.
 
 ## Upgrade strategy
 

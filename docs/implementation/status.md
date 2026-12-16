@@ -98,3 +98,19 @@ P9/AD-12 implemented and verified for server TLS, an enrolled HTTPS test client,
 ## Continuation · native access control
 
 AD-02/03 implemented and verified. Launched the packaged release executable on a temporary Windows data root. The CLI reported protocol 1 and the desktop PID in 873 ms including launch and polling. A Draft offline restriction for cpo denied start through the CLI and preview in the actual desktop. After restoring access, the native window queued a run, showed one successful attempt and recorded exact owner approval. Quit exited the process. A stale warning remained after a successful second preview. Fixed the preview lifecycle and added the React regression that alternates success, denial and success. pnpm run test passed 23 tests and ESLint passed.
+
+## Current release and handoff · 2026-12-16
+
+The release contains application changes through a9974d5. Earlier checksums are obsolete. These local Windows x64 artifacts are unsigned.
+
+| Path under target/release | SHA-256 |
+| --- | --- |
+| bundle/nsis/Agent Desk_0.1.0_x64-setup.exe | C59AF49F7892477A3817857C70523C8B9E5820E561394B1A0E83E139265B2D45 |
+| agentdesk-desktop.exe | 0BC53A7618A604104D8F5C4B1E682430CCE7FD502195550159E27C79680A7854 |
+| agentdesk.exe | C8650744FC246BE83875B5402B880C321E14D48E82C875496C5FC17971EF2932 |
+| agentdesk-team-server.exe | DC3B32BA76FAFD9D992D84B8AB908A2456E65021AF7A66231DAFD6D5A6AB0CFE |
+
+- pwsh -NoProfile -File scripts/verify.ps1 passed including 56 Rust tests, smoke, contract checks and 22 React tests. After the preview fix, pnpm run test passed 23 tests, lint passed and pwsh -NoProfile -File scripts/package.ps1 passed including the path scan. The CLI and team server are separate builds.
+- On the rebuilt native release the CLI again identified the desktop PID (14904) over protocol 1. Denial followed by restoring access and previewing again showed Run now without the previous error. Quit exited. See [Today](../screens/today.jpg). Cross-account rejection still needs a second Windows login.
+- pwsh -NoProfile -File scripts/workload.ps1 -Cli .\target\release\agentdesk.exe produced seven drafts, one cancellation and 40 events for eight requests. One sample measured 31 ms to cancel and 524 ms for dispatch and log reads. Storage including transient WAL grew from 176976 to 992184 bytes.
+- The broker trusts the local Windows account. Keep unsandboxed agent processes outside that account. The next engineering task is a restricted provider host with denied-by-default filesystem and network access, a bounded typed protocol and offline process-tree tests before enabling supervised coding CLIs. MCP product registration, cloud execution, live GitHub writes and unattended grants remain disabled. Retain the remaining phase gaps listed above. Verify install, upgrade, removal and credential enrollment on disposable Windows systems before distribution.

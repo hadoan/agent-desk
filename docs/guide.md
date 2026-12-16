@@ -59,16 +59,34 @@ Use `run cancel --id RUN`, `action result id=RUN text=Draft`, `action edit id=RU
 
 ## Skills and memory
 
-Start with examples/brief/SKILL.md. Include a lowercase hyphenated name, a description and a Markdown body. In Skills choose an explicit local folder containing SKILL.md, including a selected package inside .agents/skills or .claude/skills. For CLI use `action skill id=second "path=C:\Approved\brief"`. Review text, references and scripts in the source folder. Use `action review-skill id=second digest=HASH` to activate a revision. Edit the agent with all its fields and skill=second. Distinct IDs allow identical package names. Roll back by reviewing a previous digest, restoring the corresponding files first. The app hashes packages and saves the text. It never executes imported scripts. Tool requests, links and oversized packages are unsupported.
+Start with examples/brief/SKILL.md. Include a lowercase hyphenated name, a description and a Markdown body. In Skills choose an explicit local folder containing SKILL.md, including a selected package inside .agents/skills or .claude/skills. For CLI use `action skill id=second "path=C:\Approved\brief"`. Review text, references and scripts in the source folder. Use `action review-skill id=second digest=HASH` to activate a revision. Edit the agent with all its fields and skill=second. Distinct IDs allow identical package names. Roll back by reviewing a previous digest, restoring the corresponding files first. The app saves new package bytes and validates the reviewed digest. See [skill packages](skills.md). It never executes imported scripts. Tool requests, links and oversized packages are unsupported.
 
 Use Memory for short notes without credentials or personal data. Private notes stay out of role inputs. Active shared and corresponding role notes can appear in the preview. Archive notes before removing them. Previously generated drafts and backups can retain copies.
 
 ## Time and recovery
 
-Use Schedules to save a disabled rule, inspect the next three starts, then explicitly enable. An empty task creates a recurring routine. Otherwise choose a task already claimed by that agent. Use one test role first. See planning.md for DST. The monthly UTC limit counts starts, including failed attempts at generation. Financial cost and model usage are unknown. No paid dispatch is enabled.
+Use Schedules to save a disabled rule, inspect the next three starts, then explicitly enable. An empty task creates a recurring routine. Otherwise choose a task already claimed by that agent. Use one test role first. See planning.md for DST. The monthly UTC limit counts starts, including failed attempts at generation. See [operator-entered spending limits](spend.md). External provider costs remain unknown. An optional loopback service may relay requests to a paid endpoint. Review [provider modes](providers.md) before connecting.
 
-`worker start` runs in the foreground. In a second terminal select the same data root and workspace for `worker status` or `worker stop`. Stop ends that headless loop. The tray can still process work. Pause-all blocks new dispatch. Emergency cancels active work as well. Resume only after checking Activity. If the machine slept, review missed events and re-run important work explicitly. After abnormal termination an old worker ID can remain. Restarting supersedes it.
+`worker start` runs in the foreground. In a second terminal select the same data root and workspace for `worker status` or `worker stop`. Stop ends that headless loop. The tray can still process work. Pause-all blocks new dispatch. Emergency cancels active work as well. Resume only after checking Activity. If the machine slept, review missed events and re-run important work explicitly. On Windows the worker status checks a process-held lock. A new host can take over after a crash. See [worker transport](broker.md).
 
 Data lives in %LOCALAPPDATA%\AgentDesk unless AGENTDESK_DATA_DIR is set. Use an absolute private local directory. Backup emits a private plaintext file and ID. To restore into the same workspace use `action restore id=BACKUP_ID confirm=demo` with its exact slug. Restore saves the previous state, clears grants, stops pending work and pauses scheduling. Review and regrant before resuming. Keep the whole directory private. For complete recovery, quit all writers before copying the entire directory. To remove local data, back it up, quit every process and remove only that verified directory manually. Uninstalling the app is separate.
 
 If doctor reports a storage problem check access, free space and database integrity in an isolated copy. For a conflict refresh state and re-check the specific action. Retry the original run request with the identical key and fields. In development, wait for the local Vite server on port 1420 before reloading. The packaged app uses embedded assets.
+
+## Access policy
+
+In Settings, choose Permissions and a workspace, agent, task or skill. Clearing a box restricts that action. All scopes must allow it. Restoring one box leaves other restrictions in force. A checked box alone never registers a provider, authorizes a Git commit or turns on a schedule. Manual and demo are separate. New Git tickets and supervised sends require explicit owner action. Team grants are independently verified by the service.
+
+For CLI changes get the current policy version from action state. Field names and capability labels are case sensitive. An outdated change fails and must be reviewed again.
+
+```powershell
+$view = & $desk @w action state | ConvertFrom-Json
+& $desk @w action permission scope=agent id=cpo 'capability=Shared memory' allow=false "version=$($view.policy.version)"
+if ($LASTEXITCODE) {throw 'Policy changed or permission rejected'}
+```
+
+A UTC review date excludes memory from new context on that date and archives it on a worker tick. A note change cancels pending runs that referenced its old revision. Existing historical artifacts may still contain previous input. Review private backups and never put credentials in memory. An archive date is not a permanent erasure deadline.
+
+## Optional integrations
+
+Use the separate [team enrollment procedure](team.md) for a shared service. Settings supports private appearance preferences, the local Git ticket workflow, explicit connection setup and optional team requests. Keep the desktop running during supervised operations. The operating system user controls all personal workspaces in one root. Isolate different trust domains with separate Windows accounts.
