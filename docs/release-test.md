@@ -4,7 +4,7 @@ The [release harness](../scripts/release-test.ps1) supports attended testing in 
 
 ## What has been checked
 
-The offline self-test and package inspection passed locally under Windows PowerShell 5.1 and PowerShell 7. The checks covered synthetic guest identities, host rejection, the read-only mapping, disabled networking, version ordering, changes to simulated data hashes and the 0.1.0 x64 package metadata. No sandbox was started and no application was installed, upgraded or removed. The guest lifecycle and CI jobs remain unverified until run in their intended environments.
+The offline self-test and package inspection passed locally under Windows PowerShell 5.1 and PowerShell 7. The checks covered synthetic guest identities, host rejection, the read-only mapping, disabled networking, version ordering, changes to simulated data hashes and unpacked x64 payloads. No sandbox was started and no application was installed, upgraded or removed. The guest lifecycle and CI jobs remain unverified until run in their intended environments.
 
 ## Offline checks
 
@@ -17,7 +17,7 @@ pwsh -NoProfile -File scripts/release-test.ps1 -Inspect -CandidateRoot .\target\
 if ($LASTEXITCODE) { throw 'Package inspection failed' }
 ```
 
-Inspection reads the desktop executable's PE architecture, product name and stable release version. It locates the matching NSIS installer and reports both SHA-256 values. Compare them with trusted build records. A digest identifies a file. It cannot establish the publisher's identity. Use reviewed local builds only.
+Inspection reads the desktop executable's PE architecture, product name and stable release version. Host inspection and staging require 7-Zip on PATH. The host streams the Agent Desk executable from the matching installer through 7-Zip, then compares its SHA-256 against the standalone executable with exactly one Tauri bundle marker changed from `UNK` to `NSS`. Any additional difference fails the check. The manifest distinguishes `standalone` (portable executable), `desktop` (actual NSIS payload) and `installer` (full setup file). Only the payload digest is correct for the installed binary. The guest needs no extractor. Compare them with trusted build records. A digest identifies a file. It cannot establish the publisher's identity. Use reviewed local builds only.
 
 The Windows CI job checks the guard logic, package metadata, desktop artifact hygiene and lockfile drift. The Linux job builds and tests both headless entry points. CI never opens the installer or starts a sandbox.
 

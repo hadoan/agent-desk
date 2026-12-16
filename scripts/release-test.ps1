@@ -32,6 +32,49 @@ function Assert-DeskUpgrade($Old,$New) {
         throw 'Upgrade requires an earlier installer and a distinct desktop binary.'
     }
 }
+function ConvertFrom-DeskTrialManifest([string]$Json) {
+    # Windows PowerShell returns a JSON array as one pipeline item. PowerShell
+    # 7 enumerates its members. Assign first, then enumerate exactly once.
+    if (!$Json.TrimStart().StartsWith('[')) {throw 'Expected a release list'}
+    $decoded=ConvertFrom-Json -InputObject $Json
+    $records=@($decoded)
+    if ($records.Count -notin 1,2) {throw 'Expected one or two reviewed releases'}
+    foreach ($record in $records) {
+        if ($record -isnot [pscustomobject] -or $record.version -isnot [string] -or
+            $record.version -notmatch '^\d+\.\d+\.\d+$') {throw 'Invalid release entry'}
+        foreach ($field in 'desktop','installer','cli') {
+            if ($record.$field -isnot [string] -or $record.$field -notmatch '^[A-F0-9]{64}$') {
+                throw "Invalid release digest: $field"
+            }
+        }
+    }
+    if ($records.Count -eq 2) {Assert-DeskUpgrade $records[0] $records[1]}
+    foreach ($record in $records) { $record }
+}
+function Assert-DeskTrialRegistration($Entry,$Version,$Directory,$Uninstaller) {
+    # Tauri NSIS quotes the directory and uninstall executable in HKCU.
+    if ($Entry.DisplayName -ne 'Agent Desk' -or $Entry.DisplayVersion -ne $Version -or
+        $Entry.MainBinaryName -ne 'agentdesk-desktop.exe' -or
+        $Entry.InstallLocation.Trim('"') -ne $Directory -or
+        $Entry.UninstallString.Trim('"') -ne $Uninstaller) {
+        throw 'Installed application registration mismatch'
+    }
+}
+function Assert-DeskTrialAttempt($Attempt,$ExpectedId) {
+    if (!$ExpectedId -or $Attempt -isnot [pscustomobject] -or
+        $Attempt.id -cne $ExpectedId -or $Attempt.status -cne 'succeeded') {
+        throw 'Expected the synthetic demo run to finish successfully'
+    }
+}
+function Assert-DeskTrialWorkspace($State,$ExpectedId) {
+    if ($State.runs -isnot [array] -or $State.runs.Count -ne 1) {
+        throw 'Unexpected synthetic run count'
+    }
+    $run=$State.runs[0]
+    Assert-DeskTrialAttempt $run $ExpectedId
+    if ($run.task -cne 'DEMO-1' -or $run.agent -cne 'cpo' -or $run.runtime -cne 'demo' -or
+        $run.decision -cne 'pending') {throw 'Synthetic workspace or decision changed'}
+}
 function Assert-DeskTrialData($Expected,$Actual) {
     foreach($field in 'sentinel','database','wal') {
         if (!$Expected.$field -or $Expected.$field -ne $Actual.$field) {
@@ -76,6 +119,30 @@ function Test-DeskTrialRules {
     Assert-DeskUpgrade $old $new
     Assert-DeskTrialFailure {Assert-DeskUpgrade $new $old}
     Assert-DeskTrialFailure {Assert-DeskUpgrade $new $new}
+    $baseline=@{version='0.9.9';installer='A'*64;desktop='B'*64;cli='C'*64}
+    $candidate=@{version='0.10.0';installer='D'*64;desktop='E'*64;cli='F'*64}
+    foreach ($case in @(@{items=@($candidate)},@{items=@($baseline,$candidate)})) {
+        $json=ConvertTo-Json -InputObject $case.items
+        $parsed=@(ConvertFrom-DeskTrialManifest $json)
+        if ($parsed.Count -ne $case.items.Count -or $parsed[-1].version -ne $candidate.version -or
+            $parsed[0].cli -ne $case.items[0].cli) {throw 'Release manifest array mismatch'}
+    }
+    Assert-DeskTrialFailure {ConvertFrom-DeskTrialManifest '[]'}
+    Assert-DeskTrialFailure {ConvertFrom-DeskTrialManifest (ConvertTo-Json -InputObject @($candidate,$baseline))}
+    Assert-DeskTrialFailure {ConvertFrom-DeskTrialManifest (ConvertTo-Json -InputObject @($old))}
+    $folder='C:\Trial\Agent Desk'
+    $remove="$folder\uninstall.exe"
+    $entry=@{DisplayName='Agent Desk';DisplayVersion='0.10.0';MainBinaryName='agentdesk-desktop.exe';
+        InstallLocation='"'+$folder+'"';UninstallString='"'+$remove+'"'}
+    Assert-DeskTrialRegistration $entry $candidate.version $folder $remove
+    $entry.UninstallString+=' /S'
+    Assert-DeskTrialFailure {Assert-DeskTrialRegistration $entry $candidate.version $folder $remove}
+    $demo=ConvertFrom-Json '{"runs":[{"id":"trial-id","task":"DEMO-1","agent":"cpo","runtime":"demo","status":"succeeded","decision":"pending"}]}'
+    Assert-DeskTrialWorkspace $demo 'trial-id'
+    Assert-DeskTrialFailure {Assert-DeskTrialWorkspace $demo 'wrong-id'}
+    Assert-DeskTrialFailure {Assert-DeskTrialAttempt 'idle' 'trial-id'}
+    $demo.runs[0].decision='approved'
+    Assert-DeskTrialFailure {Assert-DeskTrialWorkspace $demo 'trial-id'}
     $data=@{sentinel='one';database='two';wal='absent'}
     Assert-DeskTrialData $data $data
     foreach($key in $data.Keys) {
@@ -91,7 +158,7 @@ function Test-DeskTrialRules {
         $xml.Configuration.ClipboardRedirection -ne 'Disable' -or $xml.SelectSingleNode('//LogonCommand')) {
         throw 'Unexpected sandbox configuration'
     }
-    'PASS offline guard, read-only mapping, upgrade ordering and data comparisons. No installation.'
+    'PASS offline guard, mapping, manifest, registration, CLI fixtures, upgrade ordering and data comparisons. No installation.'
 }
 function Get-DeskTrialDigest([string]$File) {
     $item=Get-Item -LiteralPath $File
@@ -124,7 +191,8 @@ function Get-DeskTrialRelease([string]$Root,[switch]$IncludeCli) {
     }
     $release=[ordered]@{
         version=$version
-        desktop=Get-DeskTrialDigest $desktop.FullName
+        standalone=Get-DeskTrialDigest $desktop.FullName
+        desktop=& (Join-Path $PSScriptRoot 'nsis-payload.ps1') -Desktop $desktop.FullName -Installer $setup.FullName
         installer=Get-DeskTrialDigest $setup.FullName
     }
     if ($IncludeCli) {
@@ -189,14 +257,11 @@ $webview=@(${env:ProgramFiles(x86)},$local) | ForEach-Object {
     Get-ChildItem -Path (Join-Path $_ 'Microsoft\EdgeWebView\Application\*\msedgewebview2.exe') -File -ErrorAction SilentlyContinue
 }
 if (!$webview) {throw 'WebView2 unavailable. No installation attempted.'}
-$manifest=@(Get-Content -Raw -LiteralPath (Join-Path $guestRoot 'manifest.json') | ConvertFrom-Json)
-if ($manifest.Count -notin 1,2) {throw 'Expected one or two reviewed releases'}
-if ($manifest.Count -eq 2) {Assert-DeskUpgrade $manifest[0] $manifest[1]}
+$manifest=@(ConvertFrom-DeskTrialManifest (Get-Content -Raw -LiteralPath (Join-Path $guestRoot 'manifest.json')))
 for ($i=0;$i -lt $manifest.Count;$i++) {
     $record=$manifest[$i]
     if ((Get-DeskTrialDigest (Join-Path $guestRoot "setup-$i.exe")) -ne $record.installer -or
-        (Get-DeskTrialDigest (Join-Path $guestRoot "cli-$i.exe")) -ne $record.cli -or
-        $record.desktop -notmatch '^[A-F0-9]{64}$') {throw 'Artifact hash mismatch'}
+        (Get-DeskTrialDigest (Join-Path $guestRoot "cli-$i.exe")) -ne $record.cli) {throw 'Artifact hash mismatch'}
 }
 $manifest | Format-List | Out-Host
 if ((Read-Host 'Verify these hashes against the trusted release. Type SANDBOX to run the visible wizards') -cne 'SANDBOX') {
@@ -219,11 +284,7 @@ function Invoke-DeskTrialWizard([string]$File) {
     if (!$wizard.WaitForExit(300000) -or $wizard.ExitCode -ne 0) {throw 'Wizard failed or timed out'}
 }
 function Test-DeskTrialWorkspace {
-    $state=Invoke-DeskTrialCli action state
-    if (@($state.runs).Count -ne 1 -or $state.runs[0].id -ne $runId -or
-        $state.runs[0].status -ne 'succeeded' -or $state.runs[0].decision -ne 'pending') {
-        throw 'Synthetic workspace or run identity changed'
-    }
+    Assert-DeskTrialWorkspace (Invoke-DeskTrialCli action state) $runId
 }
 function Test-DeskTrialWindow([string]$Phase) {
     $window=Start-Process -FilePath $app -PassThru
@@ -258,17 +319,15 @@ for ($i=0;$i -lt $manifest.Count;$i++) {
     Write-Host "Install $($record.version) at the default location. Disable automatic launch on Finish."
     Invoke-DeskTrialWizard (Join-Path $guestRoot "setup-$i.exe")
     $registered=Get-ItemProperty -LiteralPath $registration
-    if ($registered.DisplayVersion -ne $record.version -or $registered.InstallLocation.Trim('"') -ne $appDir -or
-        $registered.UninstallString.Trim('"') -ne $uninstall -or (Get-DeskTrialDigest $app) -ne $record.desktop) {
-        throw 'Installed binary or registration mismatch'
-    }
+    Assert-DeskTrialRegistration $registered $record.version $appDir $uninstall
+    if ((Get-DeskTrialDigest $app) -ne $record.desktop) {throw 'Installed binary mismatch'}
     $uninstallerHash=Get-DeskTrialDigest $uninstall
     if ($i -eq 0) {
         Test-DeskTrialWindow 'First launch'
         $null=Invoke-DeskTrialCli demo init --template demo
         $runId=(Invoke-DeskTrialCli run start --task DEMO-1 --agent cpo --runtime demo --key lifecycle).id
         if (!$runId) {throw 'Missing synthetic run receipt'}
-        $null=Invoke-DeskTrialCli worker once
+        Assert-DeskTrialAttempt (Invoke-DeskTrialCli worker once) $runId
         [IO.File]::WriteAllText((Join-Path $dataRoot 'preserve.local'),[guid]::NewGuid().ToString())
         Test-DeskTrialWindow 'Relaunch'
     } else {
