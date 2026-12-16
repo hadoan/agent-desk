@@ -111,7 +111,7 @@ commands! {
     Doctor "doctor" [] [];
     Workspaces "workspaces" [] [];
     Catalog "catalog" [] [];
-    State "state" [] [];
+    State "state" [] [page_size,cursor];
     Brief "brief" [] [];
     Backup "backup" [] [];
     Restore "restore" [id, confirm] [];

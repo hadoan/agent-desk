@@ -9,6 +9,7 @@ mod execution;
 mod knowledge;
 mod mcp;
 mod memory;
+mod pages;
 mod skill_review;
 mod spend;
 mod store;
@@ -31,6 +32,7 @@ pub type Args = BTreeMap<String, String>;
 #[derive(Clone)]
 pub struct Desk {
     pool: SqlitePool,
+    pages: pages::Cache,
     startup_cleanup: Value,
     root: PathBuf,
     clock: fn() -> i64,
@@ -193,6 +195,9 @@ impl Desk {
             )
         {
             return Err("permission denied".into());
+        }
+        if a == Action::State && actor == "owner" && !args.is_empty() {
+            return self.snapshot_page(&w, &args).await;
         }
         if a == Action::Start {
             let ctx = execution::Context {

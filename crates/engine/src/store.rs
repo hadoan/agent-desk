@@ -40,6 +40,7 @@ impl Desk {
             root,
             clock,
             startup_cleanup,
+            pages: Default::default(),
         })
     }
     pub(crate) async fn cleanup_native(root: &std::path::Path) -> Value {
@@ -67,6 +68,14 @@ impl Desk {
             .fetch_one(&self.pool)
             .await
             .map_err(err)
+    }
+    pub(crate) async fn snapshot_version(&self, workspace: &str) -> Answer<i64> {
+        sqlx::query_scalar("SELECT version FROM spaces WHERE slug=?")
+            .bind(workspace)
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(err)?
+            .ok_or_else(|| "workspace not found".into())
     }
     pub(crate) async fn load(&self, w: &str) -> Answer<Option<(Company, i64)>> {
         let r: Option<(String, i64)> =

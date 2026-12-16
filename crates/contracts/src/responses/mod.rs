@@ -127,6 +127,7 @@ enum Shape {
     Default,
     Team(&'static str),
     VersionedTasks,
+    Snapshot(bool),
     FileList(bool),
     Markdown(bool),
     Removal(bool),
@@ -135,6 +136,9 @@ impl Expected {
     pub fn for_command(command: &DeskCommand) -> Self {
         let shape = match command {
             DeskCommand::TeamCall { operation, .. } => Shape::Team(operation.name()),
+            DeskCommand::State { page_size, cursor } => {
+                Shape::Snapshot(page_size.is_some() || cursor.is_some())
+            }
             DeskCommand::GitDiff { list, .. } => Shape::FileList(list.as_deref() == Some("true")),
             DeskCommand::ExportMemory { format, .. } => {
                 Shape::Markdown(format.as_deref() == Some("markdown"))
@@ -159,6 +163,7 @@ impl Expected {
     }
     fn matches(self, reply: &Reply) -> bool {
         match (self.shape, reply) {
+            (Shape::Snapshot(paged), Reply::State(v)) => paged == v.page.is_some(),
             (Shape::FileList(list), Reply::GitDiff(v)) => {
                 list == matches!(**v, GitDiffResult::Changes(_))
             }

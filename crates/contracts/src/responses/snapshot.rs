@@ -3,7 +3,22 @@ use super::*;
 
 #[derive(Debug, Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
+pub struct SnapshotPage {
+    pub workspace: String,
+    pub version: String,
+    pub index: u32,
+    pub size: u32,
+    pub count: u32,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub next: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
 pub struct Snapshot {
+    #[ts(optional)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page: Option<SnapshotPage>,
     pub agents: Vec<Agent>,
     pub tasks: Vec<Task>,
     pub skills: Vec<Skill>,
@@ -834,6 +849,7 @@ impl TeamResult {
 }
 pub(super) fn declarations() -> String {
     [
+        format!("export {}\n", SnapshotPage::decl()),
         format!("export {}\n", Snapshot::decl()),
         format!("export {}\n", ToolReceipt::decl()),
         format!("export {}\n", LocalGrant::decl()),
