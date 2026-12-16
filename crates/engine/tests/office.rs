@@ -519,3 +519,44 @@ async fn overnight() -> Answer<()> {
     assert_eq!(state["runs"][0]["status"], "succeeded");
     Ok(())
 }
+
+#[tokio::test]
+async fn restore_cannot_refund_spend_or_revive_permissions() -> Answer<()> {
+    let (_tmp, d) = office().await;
+    let deny = |capability: &str, version: &str| json!({"scope":"agent","id":"cto","capability":capability,"version":version,"allow":"false"});
+    call(&d, "permission", deny("Shared memory", "0")).await?;
+    let backup = call(&d, "backup", json!({})).await?;
+    call(&d, "permission", deny("Scheduled runs", "1")).await?;
+    call(&d, "budget", json!({"limit":"1"})).await?;
+    call(&d, "start", plan()).await?;
+    call(
+        &d,
+        "spend-config",
+        json!({"currency":"EUR","monthly":"100","per_run":"100"}),
+    )
+    .await?;
+    let hold = |run: &str| json!({"currency":"EUR","bound":"90","agent":"cpo","run":run});
+    call(&d, "spend-reserve", hold("existing")).await?;
+    call(&d, "restore", json!({"id":backup["id"],"confirm":"one"})).await?;
+    let view = call(&d, "state", json!({})).await?;
+    assert_eq!(view["policy"]["restrictions"].as_array().unwrap().len(), 2);
+    assert_eq!(view["policy"]["version"], 3);
+    assert!(
+        call(&d, "permission", deny("Local Git", "2"))
+            .await
+            .is_err()
+    );
+    call(&d, "resume", json!({})).await?;
+    let mut next = plan();
+    next["key"] = json!("second");
+    assert_eq!(
+        call(&d, "start", next).await.unwrap_err(),
+        "monthly limit reached"
+    );
+    assert_eq!(
+        call(&d, "spend-entry", json!({"run":"existing"})).await?["status"],
+        "reserved"
+    );
+    assert!(call(&d, "spend-reserve", hold("second")).await.is_err());
+    Ok(())
+}

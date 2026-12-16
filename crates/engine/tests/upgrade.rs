@@ -211,7 +211,7 @@ async fn v1_upgrade_restore_resume_and_reapprove_once() -> Answer<()> {
         "permission",
         json!({
             "scope":"agent","id":"writer","capability":"Shared memory",
-            "allow":"false","version":"0"
+            "allow":"false","version":call(&d,"state",json!({})).await?["policy"]["version"].to_string()
         }),
     )
     .await?;
@@ -273,12 +273,19 @@ async fn v1_upgrade_restore_resume_and_reapprove_once() -> Answer<()> {
         "tasks",
         "skills",
         "schedules",
-        "policy",
         "attempts",
         "board",
     ] {
         assert_eq!(restored[key], waiting[key], "restored {key}");
     }
+    assert_eq!(
+        restored["policy"]["restrictions"],
+        waiting["policy"]["restrictions"]
+    );
+    assert!(
+        restored["policy"]["version"].as_u64().unwrap()
+            > waiting["policy"]["version"].as_u64().unwrap()
+    );
     assert_eq!(restored["paused"], true);
     assert_eq!(restored["grants"], json!({}));
     assert_eq!(restored["runs"][0]["id"], id);

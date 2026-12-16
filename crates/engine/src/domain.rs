@@ -285,6 +285,23 @@ impl Company {
             "board workspace mismatch",
         )
     }
+    pub fn retain_controls(&mut self, current: Self) -> Answer<()> {
+        self.policy.reconcile_restore(current.policy)?;
+        self.slot_epoch = uid();
+        // The live workspace is authoritative for accounting. Restoring
+        // earlier tasks does not undo costs or outstanding reservations.
+        if current.ledger.configured() {
+            self.ledger = current.ledger;
+        }
+        self.data.limit = self.data.limit.min(current.data.limit);
+        if current.month > self.month {
+            self.month = current.month;
+            self.data.used = current.data.used;
+        } else if current.month == self.month {
+            self.data.used = self.data.used.max(current.data.used);
+        }
+        Ok(())
+    }
     pub fn freeze(&mut self, after: i64) -> Answer<()> {
         self.due.clear();
         for schedule in self.data.schedules.iter().filter(|s| s.enabled) {

@@ -132,6 +132,10 @@ fn identifier<'a>(args: &'a Args, key: &str) -> Answer<&'a str> {
 }
 
 impl Ledger {
+    pub fn configured(&self) -> bool {
+        self.workspace.is_some()
+    }
+
     fn require_currency(&self, args: &Args) -> Answer<()> {
         if self.workspace.is_none() || required(args, "currency")? != self.currency {
             return Err("unconfigured or mismatched currency".into());

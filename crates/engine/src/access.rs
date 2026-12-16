@@ -52,6 +52,22 @@ pub struct Policy {
     version: u32,
 }
 impl Policy {
+    // Restore may add restrictions. Only a fresh explicit policy change
+    // can remove a denial recorded since the snapshot.
+    pub fn reconcile_restore(&mut self, current: Self) -> Answer<()> {
+        self.version = self
+            .version
+            .max(current.version)
+            .checked_add(1)
+            .ok_or("policy revision exhausted")?;
+        for rule in current.restrictions {
+            if !self.restrictions.contains(&rule) {
+                self.restrictions.push(rule);
+            }
+        }
+        Ok(())
+    }
+
     pub fn view(&self) -> Value {
         json!({"restrictions":self.restrictions,"version":self.version,"capabilities":ALL})
     }

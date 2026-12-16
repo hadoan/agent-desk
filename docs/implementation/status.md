@@ -291,3 +291,7 @@ Reproduced two faults with synthetic v1 data. Missing board scope blocked workfl
 ## Loopback draft registry · P7 / AD-08
 
 Both tests passed with cargo test --locked -p adapters --test tickets. Two ticket branches use real disposable Git repositories. The synthetic HTTP test exercises Connection and DraftRegistry through a test-only executable and loopback service using actual bare repository refs. Each POST succeeded remotely in the fixture and lost its response. One list response was delayed. Exactly two creations occurred, one per branch. Changed refs, account or draft evidence fail closed. The adapter fences repeat POSTs within a registry session. A durable caller journal remains necessary across processes. Strict adapters Clippy passed. Vendor gh authentication and jq, live GitHub and remote push remain unverified. No external traffic or account was used.
+
+## Restore controls · P4 / AD-03, AD-10, AD-11
+
+A regression demonstrated the loss of a newer denial when restoring an older snapshot. In-place restore now combines both denial lists, moves policy revision beyond either source, rotates slot consent, retains the live configured spend ledger with reservations and preserves the stricter monthly run limit and consumed count. A stale permission edit is rejected. Updated the legacy test to read the new policy revision after restoring. All 20 tests passed with cargo test --locked -p engine --test office --test upgrade --test restricted, plus strict engine Clippy. See [restore behavior](../guide.md).
