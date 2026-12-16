@@ -172,6 +172,8 @@ export async function readWindow(
     )
       invalid();
     merge(first, part);
+    for (const id of next.blocked) meta.blocked.push(id);
+    for (const id of next.failures) meta.failures.push(id);
     more = next.more;
   }
   delete meta.more;
@@ -285,8 +287,12 @@ export function useSection(
   token: string | undefined,
   scope: string | undefined,
 ) {
-  return useQuery({
+  return useQuery<Snapshot>({
     queryKey: [workspace, "collection", scope, token],
+    placeholderData: (previous, last) =>
+      scope && last?.queryKey[0] === workspace && last.queryKey[2] === scope
+        ? previous
+        : undefined,
     enabled: !!(token && scope),
     staleTime: Infinity,
     gcTime: 0,
@@ -304,8 +310,10 @@ export function useExpanded(
   token: string | undefined,
   enabled: boolean,
 ) {
-  return useQuery({
+  return useQuery<Snapshot>({
     queryKey: [workspace, "expanded", token],
+    placeholderData: (previous, last) =>
+      enabled && last?.queryKey[0] === workspace ? previous : undefined,
     enabled: enabled && !!token,
     staleTime: Infinity,
     gcTime: 0,
@@ -332,8 +340,15 @@ export function useRecord(
           ? "note"
           : undefined;
   const record = panel && "record" in panel ? panel.record?.id : undefined;
-  return useQuery({
+  return useQuery<Snapshot>({
     queryKey: [workspace, "detail", token, view, record],
+    placeholderData: (previous, last) =>
+      view === "run" &&
+      last?.queryKey[0] === workspace &&
+      last.queryKey[3] === view &&
+      last.queryKey[4] === record
+        ? previous
+        : undefined,
     enabled: !!(token && record && view),
     staleTime: Infinity,
     gcTime: 0,

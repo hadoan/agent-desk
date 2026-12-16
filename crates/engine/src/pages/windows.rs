@@ -22,8 +22,8 @@ pub(super) struct Windows {
     related: HashMap<String, Vec<usize>>,
     overview: Vec<usize>,
     open: usize,
-    blocked: Vec<String>,
-    failures: Vec<String>,
+    blocked: HashSet<usize>,
+    failures: HashSet<usize>,
 }
 
 fn text<'a>(v: &'a Value, k: &str) -> &'a str {
@@ -48,7 +48,6 @@ impl Windows {
         }
         for (i, row) in rows.iter().enumerate() {
             let v = &row.value;
-            let id = text(v, "id");
             if SEARCH.contains(&row.path) && !(row.path == "/notes" && v["status"] == "deleted") {
                 this.order.entry(row.path).or_default().push(i);
             }
@@ -60,7 +59,7 @@ impl Windows {
                         .map(str::trim)
                         .any(|dep| !dep.is_empty() && !done.contains(dep));
                     if blocked {
-                        this.blocked.push(id.to_owned());
+                        this.blocked.insert(i);
                     }
                     this.open <= 6 || blocked
                 }
@@ -70,7 +69,7 @@ impl Windows {
                         && !done.contains(task)
                         && last.get(task) == Some(&i);
                     if failed {
-                        this.failures.push(id.to_owned());
+                        this.failures.insert(i);
                     }
                     failed || v["decision"] == "pending" || v["status"] == "manual"
                 }
@@ -343,19 +342,35 @@ impl Projection {
         };
         let mut bytes = 0;
         let mut end = first;
+        let mut blocked = Vec::new();
+        let mut failures = Vec::new();
         for &id in &ids[first..] {
-            bytes += self.rows[id].cost;
+            let row = &self.rows[id];
+            let flag = if overview && windows.blocked.contains(&id) {
+                Some(&mut blocked)
+            } else if overview && windows.failures.contains(&id) {
+                Some(&mut failures)
+            } else {
+                None
+            };
+            bytes += row.cost;
+            if flag.is_some() {
+                bytes += serde_json::to_vec(&row.value["id"]).map_err(err)?.len() + 1;
+            }
             if bytes > 8 * 1024 * 1024 {
+                if end == first {
+                    return Err("request too large".into());
+                }
                 break;
+            }
+            if let Some(items) = flag {
+                items.push(&row.value["id"]);
             }
             end += 1;
         }
         Self::append(&mut data, ids[first..end].iter().map(|&i| &self.rows[i]))?;
-        let summary = overview && !unchanged && first == 0;
         data["window"] = json!({"scope":scope,"token":self.generation,"total":total,"offset":start,
-            "open_tasks":windows.open,"unchanged":unchanged,
-            "blocked":if summary {windows.blocked.as_slice()}else{&[]},
-            "failures":if summary {windows.failures.as_slice()}else{&[]}});
+            "open_tasks":windows.open,"unchanged":unchanged,"blocked":blocked,"failures":failures});
         if end < ids.len() {
             data["window"]["more"] = json!(format!("{}.{}", key(), end));
         }

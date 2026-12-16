@@ -97,7 +97,7 @@ it("assembles a split overview and retains it across a conditional poll", async 
   };
   const tail = {
     ...emptySnapshot(),
-    window: header,
+    window: { ...header, blocked: ["b"], failures: ["f"] },
     tasks: [taskFixture("b", "Two", "owner")],
   };
   ipc
@@ -116,6 +116,8 @@ it("assembles a split overview and retains it across a conditional poll", async 
   });
   expect(result.tasks.map((t) => t.id)).toEqual(["a", "b"]);
   expect(result.window?.more).toBeUndefined();
+  expect(result.window?.blocked).toEqual(["b"]);
+  expect(result.window?.failures).toEqual(["f"]);
   expect((await readOverview("sample", signal, result)).tasks).toBe(
     result.tasks,
   );

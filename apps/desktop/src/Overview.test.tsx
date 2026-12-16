@@ -101,6 +101,10 @@ function reply(scope: string, token: string, record = ""): Snapshot {
     s.agents = [agentFixture("editor")];
     s.runs = [completed];
   } else if (scope === "run") {
+    if (record === "manual") {
+      s.runs = [{ ...manualRun("editor"), id: "manual", task: "pending" }];
+      return s;
+    }
     s.runs = [completed];
     s.attempts = [
       {
@@ -166,6 +170,17 @@ function mount({
     reads.push(view);
     const id =
       "record" in args && typeof args.record === "string" ? args.record : "";
+    if (view === "skills") {
+      if (reads.filter((r) => r === "skills").length === 1)
+        throw faultFixture("busy");
+      const data = emptySnapshot();
+      data.window = {
+        ...reply("overview", generation).window!,
+        scope: view,
+        total: 0,
+      };
+      return data;
+    }
     if (view === "note" && id === note.id && delayMemo) return delayMemo;
     if (view === "overview") {
       if (continuation && "part" in args) return continuation;
@@ -315,6 +330,9 @@ it("drops a closed editor’s delayed record when another note opens", async () 
   await click(/Different note/);
   const other = within(await screen.findByRole("dialog"));
   await other.findByText("other · v15");
+  await waitFor(() =>
+    expect(document.activeElement?.matches("textarea,select,input")).toBe(true),
+  );
   await act(async () => {
     release(reply("note", first, "memo"));
     await pending;
@@ -361,4 +379,29 @@ it("does not enable edits when the returned note belongs to a different generati
   expect(editor.queryByRole("button", { name: "Save" })).toBeNull();
   expect(editor.queryByDisplayValue("New outline")).toBeNull();
   expect(reads).not.toContain("full");
+});
+
+it("retains manual result input across unrelated workspace writes", async () => {
+  const { refresh, reads } = mount();
+  fireEvent.click(
+    (await screen.findAllByRole("button", { name: /pending.*editor/ }))[0],
+  );
+  const modal = within(await screen.findByRole("dialog"));
+  const text = await modal.findByLabelText(/Result/);
+  fireEvent.change(text, { target: { value: "local draft" } });
+  await refresh();
+  expect(modal.getByDisplayValue("local draft")).toBe(text);
+  expect(reads.filter((x) => x === "run")).toHaveLength(1);
+});
+
+it("retries a failed collection even when its overview is unchanged", async () => {
+  const { reads } = mount();
+  await click("Skills");
+  await screen.findByRole("alert");
+  const retry = screen.getAllByRole("button", { name: "Retry" }).at(-1)!;
+  fireEvent.click(retry);
+  await waitFor(() =>
+    expect(reads.filter((x) => x === "skills")).toHaveLength(2),
+  );
+  await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
 });

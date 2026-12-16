@@ -458,7 +458,13 @@ export function Desk({
               ) : source.isError ? (
                 <>
                   <Alert error={source.error} />
-                  <button onClick={() => void state.refetch()}>
+                  <button
+                    onClick={async () => {
+                      const refreshed = await state.refetch();
+                      if (refreshed.data?.window?.token === s.window?.token)
+                        await source.refetch();
+                    }}
+                  >
                     {t("Retry")}
                   </button>
                 </>
@@ -536,7 +542,13 @@ function PanelEditor(props: ComponentProps<typeof Editor>) {
   const t = useText();
   const { workspace, panel, s } = props;
   const [opening] = useState(s.window?.token);
-  const token = panel.kind === "run" ? s.window?.token : opening;
+  const token =
+    panel.kind === "run" &&
+    ["queued", "running", "supervising", "retry_wait"].includes(
+      panel.record.status,
+    )
+      ? s.window?.token
+      : opening;
   const detail =
     !!token &&
     (panel.kind === "run" ||
@@ -555,7 +567,9 @@ function PanelEditor(props: ComponentProps<typeof Editor>) {
     return source.isError ? (
       <Alert error={source.error} />
     ) : (
-      <p role="status">{t("Loading…")}</p>
+      <p role="status" data-editor-loading>
+        {t("Loading…")}
+      </p>
     );
   return <Editor {...props} s={source?.data ?? s} />;
 }

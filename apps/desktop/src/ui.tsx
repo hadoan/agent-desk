@@ -126,15 +126,27 @@ export function Modal({
   useLayoutEffect(() => {
     const el = dialog.current!;
     el.showModal();
-    const input =
-      focusField &&
+    const firstField = () =>
       dialogControls(el).find((control) =>
         control.matches(
           "input:not([readonly]),textarea:not([readonly]),select",
         ),
       );
+    const input = focusField && firstField();
     (input || dismiss.current)?.focus();
-    return () => el.close();
+    let observer: MutationObserver | undefined;
+    if (focusField && !input && el.querySelector("[data-editor-loading]")) {
+      observer = new MutationObserver(() => {
+        if (el.querySelector("[data-editor-loading]")) return;
+        observer?.disconnect();
+        if (document.activeElement === dismiss.current) firstField()?.focus();
+      });
+      observer.observe(el, { childList: true, subtree: true });
+    }
+    return () => {
+      observer?.disconnect();
+      el.close();
+    };
   }, [focusField]);
   useLayoutEffect(() => {
     // Disabling a focused control during a save otherwise leaves focus on

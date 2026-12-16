@@ -154,12 +154,15 @@ async fn oversized_overview_parts_are_lossless_and_bound_to_the_initial_snapshot
         d.call(request(w, "init", json!({"template":"blank"})))
             .await?;
     }
+    // Long identifiers are also returned in the blocked-work summary.
+    // They must count against each part's byte budget.
+    let task_id = |i: usize| format!("blocked-{i}-{}", "x".repeat(9000));
     const COUNT: usize = 1100;
     seed(&root, |snapshot| {
         let rows = (0..COUNT)
             .map(|i| {
                 json!(Task {
-                    id: format!("blocked-{i}"),
+                    id: task_id(i),
                     title: format!("Blocked item {i}"),
                     status: "open".into(),
                     dependencies: "unresolved".into(),
@@ -183,6 +186,15 @@ async fn oversized_overview_parts_are_lossless_and_bound_to_the_initial_snapshot
         assert_eq!(page["window"]["token"], token);
         assert_eq!(page["window"]["unchanged"], false);
         assert!(serde_json::to_vec(&page).unwrap().len() < 16 * 1024 * 1024);
+        assert_eq!(
+            page["window"]["blocked"],
+            Value::Array(
+                rows(&page, "tasks")
+                    .iter()
+                    .map(|t| t["id"].clone())
+                    .collect()
+            )
+        );
         for task in rows(&page, "tasks") {
             assert_eq!(task["criteria"].as_str().unwrap().len(), 8192);
             ids.push(task["id"].as_str().unwrap().to_owned());
@@ -198,12 +210,7 @@ async fn oversized_overview_parts_are_lossless_and_bound_to_the_initial_snapshot
         assert!(seen.len() <= COUNT);
         page = state(&d, json!({"view":"overview","known":token,"part":part})).await?;
     }
-    assert_eq!(
-        ids,
-        (0..COUNT)
-            .map(|i| format!("blocked-{i}"))
-            .collect::<Vec<_>>()
-    );
+    assert_eq!(ids, (0..COUNT).map(task_id).collect::<Vec<_>>());
     let poll = state(&d, json!({"view":"overview","known":token})).await?;
     assert_eq!(poll["window"]["unchanged"], true);
     assert!(poll["window"].get("more").is_none());
@@ -223,7 +230,7 @@ async fn oversized_overview_parts_are_lossless_and_bound_to_the_initial_snapshot
     d.call(request(
         "lab",
         "task",
-        json!({"id":"blocked-0","title":"Edited"}),
+        json!({"id":task_id(0),"title":"Edited"}),
     ))
     .await?;
     assert!(state(&d, continuation).await.is_err());
