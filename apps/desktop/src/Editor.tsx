@@ -43,6 +43,7 @@ export function Submit({
   return (
     <form
       className="fields"
+      onChange={() => ask(false)}
       onSubmit={(e) => {
         e.preventDefault();
         const args = { ...values(e.currentTarget), ...extra };
@@ -170,7 +171,7 @@ function AgentEditor({
       {a?.id && human && (
         <details>
           <summary>
-            {t("Access")} · {s.grants?.[a.id] || "—"}
+            {t("Access")} · {t(s.grants?.[a.id] || "—")}
           </summary>
           <p>{t("Only authenticated team members can use these grants.")}</p>
           <Submit
@@ -183,7 +184,7 @@ function AgentEditor({
             <Field
               name="role"
               label="Access"
-              options={["worker", "reviewer"]}
+              options={["worker", "reviewer", "release", "marketing"]}
               required
             />
           </Submit>
@@ -360,6 +361,17 @@ function Work({
           {preview && (
             <div className="block">
               <Badge>{preview.runtime}</Badge>
+              <p>
+                {t(
+                  preview.runtime === "manual"
+                    ? "This handoff is manual. Check the destination before sharing."
+                    : "Demo only",
+                )}
+              </p>
+              <small>
+                {t("Skill")} · {person?.skill} &nbsp; / &nbsp;{" "}
+                {t("Tool access")} · {t("No tools")}
+              </small>
               <Json value={preview.input} />
               <button
                 className="primary"
@@ -459,12 +471,16 @@ function Result({ record: r, save }: { record: Run; save: Save }) {
           <p>
             {t("Destination")} · {r.destination}
           </p>
+          <p>
+            {t("Manual delivery only")} · {t("Cost unknown")}
+          </p>
           <small>
+            {t(r.expires * 1000 > Date.now() ? "Expires" : "Expired")} ·{" "}
             {stamp(r.expires)} · {fingerprint}
           </small>
         </>
       )}
-      {r.decision === "pending" && (
+      {r.decision === "pending" && r.expires * 1000 > Date.now() && (
         <div className="actions">
           {[
             ["approved", "Approve"],
@@ -484,6 +500,7 @@ function Result({ record: r, save }: { record: Run; save: Save }) {
       {r.decision && r.decision !== "delivered" && (
         <details>
           <summary>{t("Edit")}</summary>
+          <p>{t("Saving edits requires a new review.")}</p>
           <Submit action="edit" save={save} extra={{ id, fingerprint }}>
             <Field
               name="text"
@@ -501,7 +518,7 @@ function Result({ record: r, save }: { record: Run; save: Save }) {
           </Submit>
         </details>
       )}
-      {r.decision === "approved" && (
+      {r.decision === "approved" && r.expires * 1000 > Date.now() && (
         <Submit
           action="receipt"
           save={save}
@@ -736,7 +753,7 @@ export function Editor({ panel: p, s, workspace, open, save }: Props) {
             ?.filter((x) => x.run === p.record.id)
             .map((x) => (
               <small key={x.number}>
-                #{x.number} · {x.outcome} ·{" "}
+                {t("Attempt")} #{x.number} · {t(x.outcome)} · {t("Duration")}{" "}
                 {x.ended === null
                   ? "…"
                   : Math.max(0, x.ended - x.started) + " s"}{" "}
@@ -874,7 +891,7 @@ export function Editor({ panel: p, s, workspace, open, save }: Props) {
     }
   }
 }
-function lineChanges(before: string, after: string) {
+export function lineChanges(before: string, after: string) {
   const left = before.replaceAll("\r\n", "\n").split("\n");
   const right = after.replaceAll("\r\n", "\n").split("\n");
   const lines: string[] = [];

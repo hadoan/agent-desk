@@ -17,6 +17,7 @@ import type { Agent } from "./generated";
 import { languages, Locale, useText, type Language } from "./i18n";
 import { Alert, Brand } from "./ui";
 import { Desk } from "./Desk";
+import { PreferencesProvider } from "./Preferences";
 const templates = [
   ["demo", "Open demo", "Try a sample task with the offline simulator.", Play],
   ["blank", "Blank", "Start with just an owner.", FolderPlus],
@@ -234,21 +235,25 @@ function Session({
       </main>
     );
   return workspace ? (
-    <Desk
-      key={workspace}
-      workspace={workspace}
-      spaces={spaces.data}
-      select={select}
-      picker={picker}
-    />
+    <PreferencesProvider key={workspace}>
+      <Desk
+        key={workspace}
+        workspace={workspace}
+        spaces={spaces.data}
+        select={select}
+        picker={picker}
+      />
+    </PreferencesProvider>
   ) : (
     <>
-      <div className="onboard">{picker}</div>
-      <Setup
-        spaces={spaces.data}
-        open={select}
-        cancel={spaces.data.length ? () => select(undefined) : undefined}
-      />
+      <PreferencesProvider>
+        <div className="onboard">{picker}</div>
+        <Setup
+          spaces={spaces.data}
+          open={select}
+          cancel={spaces.data.length ? () => select(undefined) : undefined}
+        />
+      </PreferencesProvider>
     </>
   );
 }

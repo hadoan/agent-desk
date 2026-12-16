@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   Activity,
@@ -27,9 +27,10 @@ import {
 } from "lucide-react";
 import { call, useRead, type Args, type Snapshot } from "./api";
 import { Alert, Avatar, Brand, Modal } from "./ui";
-import { useText } from "./i18n";
+import { Locale, useText } from "./i18n";
 import { Pages } from "./Pages";
 import { Editor } from "./Editor";
+import { DesktopAlerts, useDesktopAlerts } from "./Preferences";
 import type { Page, Panel } from "./navigation";
 
 const navigation: [string, [Page, LucideIcon][]][] = [
@@ -83,7 +84,24 @@ export function Desk({
   picker: ReactNode;
 }) {
   const t = useText();
-  const state = useRead<Snapshot>(workspace, "state", {}, 3000);
+  const language = useContext(Locale);
+  const [clock, resetClock] = useState(() => new Date());
+  useEffect(() => {
+    const timer = setInterval(() => resetClock(new Date()), 30000);
+    const refresh = () => resetClock(new Date());
+    window.addEventListener("focus", refresh);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("focus", refresh);
+    };
+  }, []);
+  const state = useRead<Snapshot>(
+    workspace,
+    "state",
+    {},
+    3000,
+    useDesktopAlerts(),
+  );
   const client = useQueryClient();
   const [page, go] = useState<Page>("Today");
   const [panel, set] = useState<Panel>();
@@ -94,20 +112,57 @@ export function Desk({
   const [notice, notify] = useState("");
   const search = useRef<HTMLInputElement>(null);
   const content = useRef<HTMLDivElement>(null);
+  const menuButton = useRef<HTMLButtonElement>(null);
+  const rail = useRef<HTMLElement>(null);
+  const main = useRef<HTMLElement>(null);
+  function closeMenu() {
+    toggle(false);
+    requestAnimationFrame(() => menuButton.current?.focus());
+  }
+  useEffect(() => {
+    if (!menu) return;
+    rail.current?.querySelector("select")?.focus();
+    const media = window.matchMedia?.("(max-width: 860px)");
+    const onResize = () => {
+      if (!media?.matches) toggle(false);
+    };
+    media?.addEventListener("change", onResize);
+    return () => media?.removeEventListener("change", onResize);
+  }, [menu]);
   useEffect(() => {
     if (content.current) content.current.scrollTop = 0;
   }, [page, workspace]);
   useEffect(() => {
     const handle = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key === "k" && !panel) {
+      if (panel || busy || e.defaultPrevented || e.isComposing) return;
+      if (menu && e.key === "Escape") {
         e.preventDefault();
-        search.current?.focus();
-        search.current?.select();
+        closeMenu();
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        toggle(false);
+        const focus = () => {
+          search.current?.focus();
+          search.current?.select();
+        };
+        if (menu) requestAnimationFrame(focus);
+        else focus();
+      }
+      if (
+        e.altKey &&
+        !e.ctrlKey &&
+        !e.shiftKey &&
+        ["1", "2", "3"].includes(e.key)
+      ) {
+        e.preventDefault();
+        navigate((["Today", "Work", "Inbox"] as const)[Number(e.key) - 1]);
       }
     };
     window.addEventListener("keydown", handle);
     return () => window.removeEventListener("keydown", handle);
-  }, [panel]);
+  }, [panel, menu, busy]);
   useEffect(() => {
     if (!notice) return;
     const id = setTimeout(() => notify(""), 3200);
@@ -124,6 +179,7 @@ export function Desk({
     toggle(false);
     filter("");
     open();
+    requestAnimationFrame(() => main.current?.focus({ preventScroll: true }));
   }
   async function save(action: string, args: Args = {}) {
     if (busy) return;
@@ -164,6 +220,12 @@ export function Desk({
   const s = state.data;
   const pending = s
     ? s.messages.filter((m) => !m.ack).length +
+      s.board.posts.filter((p) => p.status === "pending").length +
+      s.board.flows.filter(
+        (f) =>
+          f.status === "active" &&
+          f.steps.some((st) => st.gate && st.status === "ready"),
+      ).length +
       s.runs.filter((r) => r.decision === "pending" || r.status === "manual")
         .length
     : 0;
@@ -171,6 +233,18 @@ export function Desk({
   const nav = (item: Page, Icon: LucideIcon) => (
     <button
       key={item}
+      aria-keyshortcuts={
+        item === "Today"
+          ? "Alt+1"
+          : item === "Work"
+            ? "Alt+2"
+            : item === "Inbox"
+              ? "Alt+3"
+              : undefined
+      }
+      aria-label={
+        item === "Inbox" && pending ? t(item) + " " + pending : undefined
+      }
       aria-current={page === item ? "page" : undefined}
       onClick={() => navigate(item)}
     >
@@ -181,7 +255,17 @@ export function Desk({
   );
   return (
     <div className="shell">
-      <aside data-open={menu}>
+      {s && <DesktopAlerts s={s} />}
+      <button
+        className="skip"
+        onClick={() => {
+          toggle(false);
+          requestAnimationFrame(() => main.current?.focus());
+        }}
+      >
+        {t("Skip to content")}
+      </button>
+      <aside ref={rail} id="rail" data-open={menu}>
         <Brand />
         <label className="switch">
           <Avatar id={workspace} />
@@ -197,7 +281,7 @@ export function Desk({
           </select>
           <ChevronDown />
         </label>
-        <nav>
+        <nav aria-label={t("Workspace navigation")}>
           {navigation.map(([heading, items]) => (
             <div key={heading}>
               <h3>{t(heading)}</h3>
@@ -207,7 +291,7 @@ export function Desk({
         </nav>
         <footer>
           {nav("Settings", Settings)}
-          <button onClick={() => void call(workspace, "quit")}>
+          <button onClick={() => void call(workspace, "quit").catch(fail)}>
             <X />
             {t("Quit")}
           </button>
@@ -218,15 +302,14 @@ export function Desk({
         </footer>
       </aside>
       {menu && (
-        <button
-          className="shade"
-          aria-label={t("Close")}
-          onClick={() => toggle(false)}
-        />
+        <button className="shade" aria-label={t("Close")} onClick={closeMenu} />
       )}
-      <div className="content" ref={content}>
+      <div className="content" ref={content} inert={menu}>
         <div className="bar">
           <button
+            ref={menuButton}
+            aria-controls="rail"
+            aria-expanded={menu}
             className="mobile flat"
             onClick={() => toggle(!menu)}
             aria-label={t("Menu")}
@@ -237,6 +320,7 @@ export function Desk({
             <Search />
             <input
               ref={search}
+              aria-keyshortcuts="Control+k"
               type="search"
               aria-label={t("Search workspace")}
               placeholder={t("Search workspace")}
@@ -266,7 +350,7 @@ export function Desk({
             </button>
           )}
         </div>
-        <main>
+        <main tabIndex={-1} ref={main} aria-busy={state.isPending}>
           {state.isError && (
             <>
               <p>{t("Unable to refresh. Information may be stale.")}</p>
@@ -279,19 +363,18 @@ export function Desk({
             <>
               <div className="heading">
                 <div>
-                  <h1>{query ? t("Search workspace") : t(page)}</h1>
+                  <h1 aria-live="polite">
+                    {query ? t("Search workspace") : t(page)}
+                  </h1>
                   {page === "Today" && !query && (
                     <small>
-                      {new Date().toLocaleString(
-                        document.documentElement.lang,
-                        {
-                          weekday: "long",
-                          month: "long",
-                          day: "numeric",
-                          hour: "2-digit",
-                          minute: "2-digit",
-                        },
-                      )}
+                      {clock.toLocaleString(language, {
+                        weekday: "long",
+                        month: "long",
+                        day: "numeric",
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })}
                     </small>
                   )}
                 </div>

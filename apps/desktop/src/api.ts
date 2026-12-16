@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { State } from "./generated";
 export type Args = Record<string, string>;
 export interface Step {
+  failures?: string[];
   when: string;
   id: string;
   title: string;
@@ -20,7 +21,28 @@ export interface Flow {
   revision: number;
 }
 export interface Post {
-  history: unknown[];
+  history: {
+    actor: string;
+    at: number;
+    revision: number;
+    fingerprint: string;
+    status: string;
+  }[];
+  revisions?: {
+    revision: number;
+    copy: string;
+    destination: string;
+    live: string;
+    expires: number;
+    fingerprint: string;
+  }[];
+  team?: {
+    submitted_by: string;
+    confirmed_by: string;
+    edited_by: string;
+    recorded_by: string;
+    withdrawn: boolean;
+  } | null;
   id: string;
   title: string;
   copy: string;
@@ -61,11 +83,13 @@ export function useRead<T>(
   action: string,
   args: Args = {},
   interval: number | false = false,
+  background = false,
 ) {
   return useQuery({
     queryKey: [workspace, action, args],
     queryFn: () => call<T>(workspace, action, args),
     refetchInterval: interval,
+    refetchIntervalInBackground: background,
     retry: false,
   });
 }

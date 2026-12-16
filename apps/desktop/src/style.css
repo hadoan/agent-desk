@@ -108,7 +108,7 @@ fieldset:disabled {
 }
 .link {
   color: var(--teal);
-  font-size: 13px;
+  font-size: 0.929rem;
   padding: 3px;
   min-height: 24px;
 }
@@ -120,24 +120,24 @@ svg {
   stroke-width: 1.85;
 }
 h1 {
-  font-size: 29px;
+  font-size: 2.071rem;
   font-weight: 650;
   letter-spacing: -0.8px;
   line-height: 1.25;
 }
 h2 {
-  font-size: 16px;
+  font-size: 1.143rem;
   letter-spacing: -0.2px;
   font-weight: 650;
 }
 h3 {
-  font-size: 14px;
+  font-size: 1rem;
 }
 small,
 .muted {
   display: block;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 0.857rem;
   font-weight: 400;
   line-height: 1.55;
 }
@@ -151,12 +151,12 @@ label {
   flex-direction: column;
   gap: 5px;
   font-weight: 550;
-  font-size: 13px;
+  font-size: 0.929rem;
 }
 label input,
 label select,
 label textarea {
-  font-size: 14px;
+  font-size: 1rem;
   font-weight: 400;
 }
 textarea {
@@ -185,7 +185,7 @@ aside {
   scrollbar-color: #496b60 transparent;
 }
 .brand {
-  font-size: 19px;
+  font-size: 1.357rem;
   font-weight: 650;
   letter-spacing: -0.5px;
   display: flex;
@@ -240,7 +240,7 @@ aside .brand {
 aside h3 {
   text-transform: uppercase;
   letter-spacing: 1.4px;
-  font-size: 10px;
+  font-size: 0.714rem;
   font-weight: 600;
   color: #a6c1b8;
   margin: 21px 13px 7px;
@@ -271,7 +271,7 @@ aside button b {
   margin-left: auto;
   background: #ffe3a3;
   color: #563f13;
-  font-size: 11px;
+  font-size: 0.786rem;
   border-radius: 10px;
   padding: 2px 6px;
 }
@@ -283,7 +283,7 @@ aside footer {
   display: flex;
   gap: 8px;
   align-items: center;
-  font-size: 12px;
+  font-size: 0.857rem;
   color: #accac0;
   border-top: 1px solid #33594f;
   padding: 14px 12px 1px;
@@ -332,7 +332,7 @@ header,
   flex-direction: row;
   align-items: center;
   font-weight: 400;
-  color: #647775;
+  color: #586b68;
 }
 .search {
   margin-right: auto;
@@ -351,17 +351,17 @@ header,
   color: #1c3430;
 }
 .search input::placeholder {
-  color: #697a77;
+  color: #586b68;
 }
 kbd {
-  font: 12px "Segoe UI";
+  font: 0.857rem "Segoe UI";
   border: 1px solid var(--line);
   border-radius: 5px;
   padding: 2px 6px;
   background: #fafbfa;
 }
 .locale select {
-  font-size: 13px;
+  font-size: 0.929rem;
 }
 main {
   max-width: 1500px;
@@ -373,7 +373,7 @@ main {
 }
 .heading small {
   margin-top: 5px;
-  font-size: 13px;
+  font-size: 0.929rem;
 }
 .stats,
 .columns,
@@ -434,13 +434,13 @@ main {
   color: #6854a2;
 }
 .stats b {
-  font-size: 22px;
+  font-size: 1.571rem;
   font-weight: 600;
   letter-spacing: -0.45px;
 }
 .stats small {
   font-weight: 500;
-  font-size: 13px;
+  font-size: 0.929rem;
 }
 .columns {
   grid-template-columns: minmax(0, 1.52fr) minmax(0, 1fr);
@@ -504,7 +504,7 @@ main {
   border-radius: 5px;
 }
 .row > svg:last-child {
-  color: #778984;
+  color: #576965;
   width: 15px;
 }
 .row > svg:first-child {
@@ -538,7 +538,7 @@ main {
 .avatar {
   display: inline-grid;
   place-items: center;
-  font-size: 11px;
+  font-size: 0.786rem;
   font-weight: 650;
   width: 30px;
   height: 30px;
@@ -567,7 +567,7 @@ main {
 }
 .badge {
   display: inline-block;
-  font-size: 12px;
+  font-size: 0.857rem;
   line-height: 1.4;
   font-weight: 550;
   border-radius: 6px;
@@ -611,8 +611,8 @@ main {
   align-items: center;
   gap: 9px;
   min-height: 91px;
-  color: #657976;
-  font-size: 13px;
+  color: #586b68;
+  font-size: 0.929rem;
 }
 .empty svg {
   width: 19px;
@@ -624,7 +624,7 @@ main {
   border-top: 1px solid var(--line);
 }
 .block p {
-  font-size: 13px;
+  font-size: 0.929rem;
 }
 .tools,
 .warn {
@@ -736,7 +736,7 @@ fieldset {
 }
 pre {
   font:
-    13px/1.6 Consolas,
+    0.929rem/1.6 Consolas,
     monospace;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -754,6 +754,35 @@ pre {
   margin: 12px 0;
   display: grid;
   gap: 8px;
+}
+.graph {
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  text-align: center;
+  margin: 15px 0;
+}
+.graph .lane {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(126px, 100%), 1fr));
+  gap: 8px;
+}
+.graph .lane button {
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  border-top: 3px solid var(--teal);
+  padding: 10px 6px;
+}
+.graph .lane button.gate {
+  border-top-color: #bd7810;
+}
+.graph svg {
+  margin: 5px;
+  color: var(--muted);
+}
+.node:focus {
+  outline: 2px solid var(--teal);
 }
 .setup header {
   background: var(--forest);
@@ -781,7 +810,7 @@ pre {
   padding-top: clamp(24px, 6vh, 70px);
 }
 .setup p {
-  font-size: 15px;
+  font-size: 1.071rem;
   margin-bottom: 25px;
 }
 .templates {
@@ -809,11 +838,11 @@ pre {
   margin-bottom: 5px;
 }
 .templates button strong {
-  font-size: 16px;
+  font-size: 1.143rem;
   font-weight: 600;
 }
 .templates button span {
-  font-size: 13px;
+  font-size: 0.929rem;
   color: var(--muted);
   font-weight: 400;
   line-height: 1.5;
@@ -926,7 +955,7 @@ pre {
     padding: 10px;
   }
   .stats b {
-    font-size: 19px;
+    font-size: 1.357rem;
   }
   .tree {
     margin-left: 2px;
@@ -968,5 +997,360 @@ pre {
 @media (prefers-reduced-motion: reduce) {
   * {
     transition: none !important;
+  }
+}
+
+/* Text scaling remains independent of Windows display scaling. */
+:root[data-size="125"] {
+  font-size: 17.5px;
+}
+:root[data-size="150"] {
+  font-size: 21px;
+}
+:root[data-size="175"] {
+  font-size: 24.5px;
+}
+:root[data-size="200"] {
+  font-size: 28px;
+}
+:root:not([data-size="100"]) :is(.row, .stats button, .actions, .toast) {
+  flex-wrap: wrap;
+}
+:root:not([data-size="100"]) .row .grow {
+  min-width: min(9rem, 100%);
+}
+:root:not([data-size="100"]) .stats {
+  grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr));
+}
+:root:not([data-size="100"]) .columns {
+  grid-template-columns: 1fr;
+}
+:root:not([data-size="100"]) .templates {
+  grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr));
+}
+:root:not([data-size="100"]) .fields {
+  grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr));
+}
+:root:not([data-size="100"]) .search {
+  flex-basis: 10rem;
+}
+:root:not([data-size="100"]) .search kbd {
+  display: none;
+}
+:root:not([data-size="100"]) :is(.bar, dialog > header) {
+  position: static;
+}
+:root:not([data-size="100"]) .brand {
+  font-size: 1.15rem;
+}
+:root:not([data-size="100"]) .switch .avatar {
+  display: none;
+}
+:root:not([data-size="100"]) .switch select {
+  padding-left: 12px;
+}
+:root:not([data-size="100"]) .avatar {
+  width: 2.1rem;
+  height: 2.1rem;
+}
+:root:not([data-size="100"]) .templates button strong {
+  padding-right: 22px;
+}
+aside > * {
+  flex-shrink: 0;
+}
+aside button {
+  text-align: left;
+}
+aside :focus-visible {
+  outline-color: #99ffe1;
+}
+:is(.row, .stats button, aside button, .heading button, .templates button) {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.skip {
+  position: fixed;
+  left: 8px;
+  top: -200px;
+  z-index: 10;
+}
+.skip:focus-visible {
+  top: 8px;
+}
+main:focus-visible {
+  outline-offset: -4px;
+}
+.content,
+dialog {
+  scroll-padding-top: 88px;
+}
+.toast {
+  max-width: calc(100% - 44px);
+}
+:where(input, textarea, select):not([type="checkbox"]) {
+  min-width: 0;
+}
+input[type="checkbox"] {
+  flex-shrink: 0;
+  width: 1.143rem;
+  height: 1.143rem;
+}
+:where(.fields, .actions, .bar, .card, .block, .setup)
+  :is(input, textarea, select, button) {
+  overflow-wrap: anywhere;
+}
+:where(.templates) button[aria-pressed="true"] strong {
+  padding-right: 18px;
+}
+@media (max-width: 640px) {
+  :root:not([data-size="100"]) .onboard {
+    position: static;
+    background: var(--forest);
+    padding: 4px 12px;
+  }
+  :root:not([data-size="100"]) .templates button {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 380px) {
+  .stats {
+    grid-template-columns: 1fr;
+  }
+  .bar .search {
+    flex-basis: 55%;
+  }
+  dialog {
+    padding-inline: 12px;
+  }
+  .templates button {
+    grid-template-columns: 1fr;
+  }
+  .templates button svg {
+    grid-row: span 1;
+  }
+}
+@media (max-height: 790px) {
+  aside {
+    padding-top: 14px;
+  }
+  aside .switch {
+    margin-top: 16px;
+  }
+  aside h3 {
+    margin-top: 14px;
+  }
+  aside footer {
+    padding-top: 8px;
+  }
+  aside button {
+    padding-block: 7px;
+  }
+}
+@media (max-height: 490px) {
+  .bar,
+  dialog > header {
+    position: static;
+  }
+}
+
+/* Explicit dark and contrast modes. The system preference resolves to light or dark. */
+:root[data-theme="Dark"] {
+  color-scheme: dark;
+  --surface: #1c2a29;
+  --line: #3c5150;
+  --muted: #bad0cb;
+  --teal: #7ce6c8;
+  --pale: #133f38;
+  --forest: #0d2b26;
+  --ink: #f2faf7;
+  background: #101a1a;
+  color: var(--ink);
+  :is(dialog, dialog > header, .bar, .switch option, .locale option) {
+    background: var(--surface);
+    color: var(--ink);
+  }
+  :is(
+    input,
+    select,
+    textarea,
+    button:not(.flat, .link, .primary, .row, .danger),
+    kbd,
+    pre,
+    details
+  ) {
+    background: #233534;
+    border-color: #56716d;
+    color: var(--ink);
+  }
+  :is(
+    .search,
+    .locale,
+    .search input,
+    .empty,
+    p,
+    .row > svg:last-child,
+    .empty svg,
+    .local
+  ) {
+    color: var(--muted);
+  }
+  :is(.search input, input, textarea)::placeholder {
+    color: var(--muted);
+  }
+  aside button:not(.primary, .flat, .row) {
+    background: transparent;
+  }
+  aside button[aria-current]:not(.primary, .flat, .row) {
+    background: #265949;
+  }
+  .row {
+    border-color: var(--line);
+  }
+  :is(
+    .modes button[aria-pressed="true"],
+    .templates button[aria-pressed="true"],
+    button:hover:not(.primary, .danger)
+  ) {
+    background: #2c4b46;
+    color: white;
+    border-color: #609e8d;
+  }
+  :is(.primary, .templates button[aria-pressed="true"]::after) {
+    background: var(--teal);
+    color: #082d23;
+  }
+  .primary:hover {
+    background: #aaf6de;
+  }
+  .brief {
+    background: linear-gradient(112deg, #183d36, #1a332e);
+    color: var(--ink);
+    border-color: #335b51;
+  }
+  .brief .badge,
+  .badge:is(
+    [data-status="active"],
+    [data-status="approved"],
+    [data-status="succeeded"],
+    [data-status="reviewed"],
+    [data-status="done"],
+    [data-status="enabled"]
+  ) {
+    background: #245749;
+    color: #d4fff0;
+  }
+  .warn {
+    background: #4b360d;
+    color: #ffe4ac;
+  }
+  [role="alert"] {
+    background: #5e2422;
+    color: #fff4ed;
+  }
+  .dot {
+    box-shadow: 0 0 0 4px #26433d;
+  }
+  :focus-visible {
+    outline-color: #94cffc;
+  }
+}
+:root[data-theme="High contrast"] {
+  --surface: white;
+  --line: black;
+  --muted: black;
+  --teal: #003e7a;
+  --pale: #eaf4ff;
+  --forest: black;
+  --ink: black;
+  background: white;
+  color: black;
+  :is(
+    input,
+    textarea,
+    select,
+    button,
+    summary,
+    details,
+    pre,
+    .surface,
+    .card,
+    .badge,
+    .avatar
+  ) {
+    border: 2px solid currentColor;
+  }
+  :is(
+    aside .switch select,
+    .local,
+    aside h3,
+    aside button,
+    .onboard .locale select
+  ) {
+    color: white;
+  }
+  :is(
+    p,
+    .empty,
+    .brief,
+    .badge,
+    .bar input,
+    .bar select,
+    .templates button span
+  ) {
+    color: black;
+    background: white;
+  }
+  :is(
+    .primary,
+    button[aria-pressed="true"],
+    button[aria-current],
+    button:hover
+  ) {
+    background: #003e7a;
+    color: white;
+    border-color: currentColor;
+  }
+  .templates button:is([aria-pressed="true"], :hover) span {
+    color: white;
+    background: transparent;
+  }
+  button:is(.primary, [aria-pressed="true"], :hover) :is(small, .grow, svg) {
+    color: inherit;
+  }
+  .stats button span svg {
+    color: black;
+  }
+  :focus-visible {
+    outline: 4px solid #ca4700;
+    outline-offset: 3px;
+  }
+  .link,
+  summary {
+    text-decoration: underline;
+  }
+}
+@media (forced-colors: active) {
+  .brief,
+  .surface,
+  .badge,
+  .card,
+  .avatar,
+  .row {
+    border: 1px solid CanvasText;
+  }
+  :focus-visible {
+    outline: 3px solid Highlight;
+  }
+  :is(button, input, select, textarea) {
+    border: 1px solid ButtonText;
+  }
+  .templates button[aria-pressed="true"]::after {
+    color: HighlightText;
+    background: Highlight;
+  }
+  .stats button,
+  .row {
+    box-shadow: none;
   }
 }

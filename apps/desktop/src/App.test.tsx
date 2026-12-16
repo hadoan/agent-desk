@@ -27,6 +27,7 @@ beforeAll(() => {
 });
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   vi.resetAllMocks();
   localStorage.clear();
 });
@@ -96,6 +97,10 @@ function fixture(spaces: string[] = []) {
     switch (r.action) {
       case "workspaces":
         return [...spaces];
+      case "doctor":
+        return { version: "0.1.0", root: "test" };
+      case "catalog":
+        return [];
       case "init":
         spaces.push(r.workspace);
         return { ok: true };
@@ -113,6 +118,9 @@ function fixture(spaces: string[] = []) {
       case "decide":
         run.decision = "approved";
         return { ok: true };
+      case "flow_create":
+      case "permission":
+        return { ok: true };
       default:
         throw Error("unexpected command " + r.action);
     }
@@ -125,9 +133,55 @@ function fixture(spaces: string[] = []) {
       <App />
     </QueryClientProvider>,
   );
-  return { requests, user: userEvent.setup() };
+  return { requests, user: userEvent.setup(), s, run };
 }
 describe("desktop actions", () => {
+  it("builds a parallel workflow and focuses the selected graph card", async () => {
+    const { user, requests } = fixture(["demo"]);
+    await user.click(await screen.findByRole("button", { name: "Workflows" }));
+    await user.click(screen.getByRole("button", { name: "New workflow" }));
+    const dialog = within(screen.getByRole("dialog"));
+    await user.type(dialog.getByLabelText(/^Name/), "Review");
+    await user.type(dialog.getByLabelText("Title"), "Design");
+    await user.click(dialog.getByRole("button", { name: "Add step" }));
+    const second = dialog.getByRole("group", { name: "s2" });
+    await user.type(within(second).getByLabelText("Title"), "Research");
+    await user.click(within(second).getByLabelText("s1"));
+    const graph = within(dialog.getByRole("region", { name: "Workflow map" }));
+    await user.click(graph.getByRole("button", { name: /Research/ }));
+    expect(document.activeElement).toBe(second);
+    await user.click(dialog.getByRole("button", { name: "Save" }));
+    const args = requests.find((r) => r.action === "flow_create")?.args;
+    expect(args?.name).toBe("Review");
+    expect(JSON.parse(args!.steps!)).toMatchObject([
+      { title: "Design", after: [] },
+      { title: "Research", after: [] },
+    ]);
+  });
+  it("sends a versioned agent restriction without changing workspace policy", async () => {
+    const { s, user, requests } = fixture(["demo"]);
+    Object.assign(s, {
+      policy: {
+        version: 7,
+        capabilities: ["Scheduled runs"],
+        restrictions: [],
+      },
+    });
+    await user.click(await screen.findByRole("button", { name: "Settings" }));
+    await user.selectOptions(screen.getByLabelText("Scope"), "agent");
+    await user.click(screen.getByLabelText("Scheduled runs"));
+    expect(requests.find((r) => r.action === "permission")).toEqual({
+      workspace: "demo",
+      action: "permission",
+      args: {
+        scope: "agent",
+        id: "cpo",
+        capability: "Scheduled runs",
+        allow: "false",
+        version: "7",
+      },
+    });
+  });
   it("creates the offline demo, previews before starting and binds review to the displayed fingerprint", async () => {
     const { user, requests } = fixture();
     await user.click(
@@ -182,5 +236,126 @@ describe("desktop actions", () => {
     await user.selectOptions(screen.getByLabelText("Sprache"), "vi");
     expect(screen.getByText("Chọn mẫu bắt đầu")).toBeTruthy();
     expect(requests.some((r) => r.action === "init")).toBe(false);
+  });
+  it("scales text, remembers appearance and moves keyboard focus to the selected page", async () => {
+    const { user } = fixture(["demo"]);
+    await user.click(await screen.findByRole("button", { name: "Settings" }));
+    await user.selectOptions(screen.getByLabelText("Theme"), "High contrast");
+    await user.selectOptions(screen.getByLabelText("Text size"), "200");
+    expect(document.documentElement.dataset.theme).toBe("High contrast");
+    expect(document.documentElement.dataset.size).toBe("200");
+    await user.keyboard("{Alt>}3{/Alt}");
+    await screen.findByRole("heading", { name: "Inbox" });
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole("main")),
+    );
+    expect(localStorage.getItem("size")).toBe("200");
+  });
+  it("only sends content-free alerts after opting in and forgets the preference on workspace change", async () => {
+    const sent = vi.fn();
+    const ask = vi.fn().mockResolvedValue("granted");
+    class TestNotification {
+      static permission = "default";
+      static requestPermission = async () => {
+        TestNotification.permission = await ask();
+        return TestNotification.permission;
+      };
+      constructor(title: string, options: NotificationOptions) {
+        sent(title, options);
+      }
+      close() {}
+    }
+    vi.stubGlobal("Notification", TestNotification);
+    const { user, s, run } = fixture(["sensitive", "other"]);
+    await user.click(await screen.findByRole("button", { name: "Settings" }));
+    expect(ask).not.toHaveBeenCalled();
+    await user.click(screen.getByLabelText("Desktop notifications"));
+    await waitFor(() => expect(ask).toHaveBeenCalledTimes(1));
+    expect(sent).not.toHaveBeenCalled();
+    s.runs.push(run);
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() =>
+      expect(sent).toHaveBeenCalledWith("Agent Desk", {
+        body: "Your inbox needs attention.",
+        tag: "agentdesk-inbox",
+        silent: true,
+      }),
+    );
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    expect(sent).toHaveBeenCalledTimes(1);
+    await user.selectOptions(screen.getByLabelText("Workspace"), "other");
+    await user.click(await screen.findByRole("button", { name: "Settings" }));
+    expect(
+      (screen.getByLabelText("Desktop notifications") as HTMLInputElement)
+        .checked,
+    ).toBe(false);
+  });
+  it("brings approval gates and protected team drafts into the inbox without allowing local approval", async () => {
+    const { user, s } = fixture(["demo"]);
+    s.board.posts = [
+      {
+        id: "p1",
+        title: "A release announcement",
+        destination: "manual",
+        copy: "Draft",
+        evidence: "check",
+        live: "v1",
+        receipt: "",
+        status: "pending",
+        fingerprint: "digest",
+        revision: 2,
+        expires: 9999999999,
+        qualified: null,
+        history: [],
+        team: {
+          confirmed_by: "h1",
+          submitted_by: "h2",
+          edited_by: "h3",
+          recorded_by: "",
+          withdrawn: false,
+        },
+        revisions: [
+          {
+            revision: 1,
+            copy: "Initial draft",
+            destination: "manual",
+            live: "",
+            expires: 0,
+            fingerprint: "",
+          },
+        ],
+      },
+    ];
+    s.board.flows = [
+      {
+        id: "flow",
+        name: "QA",
+        status: "active",
+        revision: 1,
+        steps: [
+          {
+            id: "s1",
+            title: "Acceptance gate",
+            actor: "owner",
+            gate: true,
+            when: "success",
+            status: "ready",
+            evidence: "",
+            after: [],
+          },
+        ],
+      },
+    ];
+    await user.click(await screen.findByRole("button", { name: /^Inbox 2/ }));
+    expect(screen.getByText(/Acceptance gate/)).toBeTruthy();
+    await user.click(screen.getByText(/A release announcement/));
+    const details = within(screen.getByRole("dialog"));
+    expect(
+      details.getByText("Team review is read only on this device."),
+    ).toBeTruthy();
+    expect(details.queryByRole("button", { name: "Approve" })).toBeNull();
+    await user.click(details.getByText("Compare revisions"));
+    await user.click(details.getByText("v1 → v2"));
+    expect(details.getByText(/- Initial draft/)).toBeTruthy();
   });
 });

@@ -30,6 +30,9 @@ import { useText } from "./i18n";
 import type { Open, Page } from "./navigation";
 import type { Agent, Task, Run, Schedule, EventRow } from "./generated";
 import { Submit } from "./Editor";
+import { Appearance } from "./Preferences";
+import { Permissions } from "./Permissions";
+import { Brief, DecisionRow, decisions } from "./Brief";
 
 function Next({
   workspace,
@@ -86,29 +89,6 @@ function Next({
   );
 }
 
-function Brief({ workspace }: { workspace: string }) {
-  const brief = useRead<{ summary: string; decision: string; risks: string[] }>(
-    workspace,
-    "brief",
-    {},
-    12000,
-  );
-  return (
-    <>
-      <Alert error={brief.error} />
-      {brief.data && (
-        <>
-          <p>{brief.data.summary}</p>
-          <strong>{brief.data.decision}</strong>
-          {brief.data.risks.map((v, i) => (
-            <p key={i}>{v}</p>
-          ))}
-        </>
-      )}
-    </>
-  );
-}
-
 function Settings({
   workspace,
   s,
@@ -129,6 +109,7 @@ function Settings({
   return (
     <div className="columns">
       <div>
+        <Appearance />
         <Card title="Budget">
           <form
             onSubmit={(e) => {
@@ -161,6 +142,7 @@ function Settings({
             </button>
           </div>
         </Card>
+        <Permissions s={s} save={save} />
         <Card title="Git">
           <form
             onSubmit={(e) => {
@@ -195,8 +177,8 @@ function Settings({
           <Alert error={catalog.error} />
           {catalog.data?.map((item) => (
             <div key={item.id} className="block">
-              <strong>{item.label}</strong> <Badge>{item.mode}</Badge>
-              <p>{item.detail}</p>
+              <strong>{t(item.label)}</strong> <Badge>{item.mode}</Badge>
+              <p>{t(item.detail)}</p>
             </div>
           ))}
         </Card>
@@ -230,8 +212,9 @@ export function Pages({
       .toLowerCase()
       .includes((query || filter).toLowerCase());
   const agents = s.agents.filter((a) => a.kind === "agent");
-  const pending = s.runs.filter(
-    (r) => r.decision === "pending" || r.status === "manual",
+  const pending = decisions(s);
+  const review = (item: (typeof pending)[number]) => (
+    <DecisionRow key={item.id} {...{ item, open }} />
   );
   const active = s.tasks.filter((a) => a.status !== "done");
   const stats = [
@@ -254,7 +237,11 @@ export function Pages({
       <span className="priority" data-priority={a.priority} />
       <span className="grow">
         {a.title}
-        <small>{[a.id, a.priority, a.due].filter(Boolean).join(" · ")}</small>
+        <small>
+          {[a.id, t(a.priority.toLowerCase()), a.due, a.owner]
+            .filter(Boolean)
+            .join(" · ")}
+        </small>
       </span>
       <Badge>{a.status}</Badge>
       {a.owner && (
@@ -318,7 +305,7 @@ export function Pages({
     >
       <ActivityDot />
       <span className="grow">
-        {a.action}
+        {t(a.action)}
         <small>
           {a.actor} · {stamp(a.at)}
         </small>
@@ -355,23 +342,28 @@ export function Pages({
         return [...s.runs].reverse().filter(matches).map(run);
       case "Inbox":
         return [
-          ...s.messages.filter(matches).map((m) => (
-            <div className="block" key={m.id}>
-              <strong>
-                {m.task} → {m.agent}
-              </strong>{" "}
-              · {m.due}
-              <p>{m.text}</p>
-              {m.ack ? (
-                <CheckCheck />
-              ) : (
-                <button onClick={() => save("ack", { id: m.id })}>
-                  {t("Acknowledge")}
-                </button>
-              )}
-            </div>
-          )),
-          ...pending.filter(matches).map(run),
+          ...pending.filter((item) => matches(item.panel)).map(review),
+          ...s.messages
+            .filter(matches)
+            .sort((a, b) => Number(a.ack) - Number(b.ack))
+            .map((m) => (
+              <div className="block" key={m.id}>
+                <strong>
+                  {m.task} → {m.agent}
+                </strong>{" "}
+                · {m.due}
+                <p>{m.text}</p>
+                {m.ack ? (
+                  <span>
+                    <CheckCheck /> {t("Acknowledged")}
+                  </span>
+                ) : (
+                  <button onClick={() => save("ack", { id: m.id })}>
+                    {t("Acknowledge")}
+                  </button>
+                )}
+              </div>
+            )),
         ];
       case "Skills":
         return [...s.skills]
@@ -408,7 +400,10 @@ export function Pages({
                 {n.pinned ? "★ " : ""}
                 {n.text.slice(0, 180)}
                 <small>
-                  {n.scope} · {n.source} · {n.confidence}
+                  {["shared", "private"].includes(n.scope)
+                    ? t(n.scope)
+                    : n.scope}{" "}
+                  · {n.source} · {n.confidence}
                 </small>
               </span>
               <Badge>{n.status}</Badge>
@@ -518,16 +513,16 @@ export function Pages({
                   <ClipboardList />
                   {t("Daily brief")}
                 </h2>
-                <Badge>{workspace}</Badge>
+                <span className="badge">{workspace}</span>
               </header>
-              <Brief workspace={workspace} />
+              <Brief s={s} open={open} items={pending} />
             </section>
             <Card title="Open tasks" open={() => go("Work")}>
               {active.length ? active.slice(0, 6).map(task) : <Empty />}
             </Card>
             <Card title="Needs review" open={() => go("Inbox")}>
               {pending.length ? (
-                pending.slice(0, 4).map(run)
+                pending.slice(0, 4).map(review)
               ) : (
                 <Empty label="No pending decisions" />
               )}

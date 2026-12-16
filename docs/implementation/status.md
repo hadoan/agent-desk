@@ -74,3 +74,7 @@ P8/P9 and AD-09/12 implemented and verified for separate authenticated developer
 ## Continuation · capability enforcement
 
 P1/P5 AD-03, AD-06 and AD-10 implemented and verified for offline capabilities. cargo test --locked -p engine passed including capabilities_intersect_and_fence. The workspace, agent, task and skill must all allow the action. Revocation cancels affected queued or active work and invalidates outstanding decisions. Private memory is excluded. No new external action can be authorized by a policy flag. Remote tools and paid runtime grants remain gated.
+
+## Continuation · desktop controls
+
+P2/P6 implemented and verified with pnpm run typecheck, lint, test and build. Eight UI tests with simulated IPC cover workspace switching, permission editing, notification privacy, scaling, keyboard controls, read-only team review and parallel workflows. Real Windows notification delivery, system shortcut and full locale/DPI matrix are unverified.

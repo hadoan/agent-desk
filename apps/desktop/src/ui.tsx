@@ -60,7 +60,11 @@ export function Card({
       <header>
         <h2>{t(title)}</h2>
         {open && (
-          <button className="link" onClick={open}>
+          <button
+            className="link"
+            aria-label={t("View all") + " · " + t(title)}
+            onClick={open}
+          >
             {t("View all")} <ArrowRight />
           </button>
         )}
@@ -142,7 +146,10 @@ export function Field({
           {(!required || !v) && <option value="">—</option>}
           {options.map((o) => (
             <option key={o} value={o}>
-              {t(o)}
+              {["manager", "owner", "task", "agent", "skill"].includes(name) ||
+              (name === "scope" && !["shared", "private"].includes(o))
+                ? o
+                : t(o)}
             </option>
           ))}
         </select>
@@ -169,10 +176,11 @@ export function Json({ value }: { value: unknown }) {
   );
 }
 export function Alert({ error }: { error: unknown }) {
+  const t = useText();
   return error ? (
     <p role="alert">
       {typeof error === "string"
-        ? error
+        ? t(error)
         : error instanceof Error
           ? error.message
           : JSON.stringify(error)}

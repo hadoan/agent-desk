@@ -12,6 +12,134 @@ export function useText() {
 const dictionary: Record<string, string[]> = Object.fromEntries(
   `
 Today|Heute|Hôm nay
+Workflow map|Ablaufdiagramm|Sơ đồ quy trình
+Retry history|Wiederholungsversuche|Lịch sử thử lại
+Select earlier steps to wait for them. Clear all dependencies to start in parallel.|Wählen Sie Vorgänger aus, auf die der Schritt warten soll. Ohne Vorgänger kann er parallel starten.|Chọn các bước trước mà bước này cần chờ. Bỏ chọn tất cả để bắt đầu song song.
+Workflow|Ablauf|Quy trình
+Demo failure|Demo-Fehler|Lỗi mẫu
+Demo timeout|Demo-Zeitüberschreitung|Hết thời gian mẫu
+Demo partial|Demo-Teilantwort|Phản hồi mẫu một phần
+Demo malformed|Demo-Formatfehler|Lỗi định dạng mẫu
+Demo tool|Demo-Werkzeug|Công cụ mẫu
+Manual|Manuell|Thủ công
+Started|Gestartet|Bắt đầu
+Attempt|Versuch|Lần thử
+Duration|Dauer|Thời lượng
+Tool access|Werkzeugzugriff|Quyền dùng công cụ
+No tools|Keine Werkzeuge|Không có công cụ
+Demo only|Nur Demo|Chỉ mô phỏng
+This handoff is manual. Check the destination before sharing.|Manuelle Übergabe. Prüfen Sie vor der Weitergabe das Ziel.|Bàn giao thủ công. Kiểm tra nơi nhận trước khi chia sẻ.
+Permissions|Berechtigungen|Quyền hạn
+Restrictions apply together. Allowing one scope cannot override another.|Alle Einschränkungen gelten gleichzeitig. Eine Freigabe hebt andere Beschränkungen nicht auf.|Các hạn chế được áp dụng đồng thời. Cho phép ở một phạm vi không thể ghi đè hạn chế ở phạm vi khác.
+Draft offline|Offline entwerfen|Soạn nháp ngoại tuyến
+Manual handoff|Manuelle Übergabe|Bàn giao thủ công
+Scheduled runs|Geplante Läufe|Lượt chạy theo lịch
+Shared memory|Gemeinsames Wissen|Bộ nhớ chung
+Role memory|Rollenwissen|Bộ nhớ vai trò
+Approve draft|Entwurf genehmigen|Duyệt bản nháp
+Record delivery|Zustellung dokumentieren|Ghi nhận giao nhận
+permission|Berechtigung aktualisiert|Đã cập nhật quyền hạn
+Preferences|Einstellungen für dieses Gerät|Tùy chọn thiết bị
+Theme|Design|Giao diện
+Light|Hell|Sáng
+Dark|Dunkel|Tối
+System|System|Hệ thống
+High contrast|Hoher Kontrast|Độ tương phản cao
+Text size|Textgröße|Cỡ chữ
+Desktop notifications|Desktop-Benachrichtigungen|Thông báo trên máy tính
+Until you switch workspaces or quit. Alerts never include workspace names or content.|Gilt bis zum Wechsel des Arbeitsbereichs oder zum Beenden. Benachrichtigungen enthalten weder Namen noch Inhalte des Arbeitsbereichs.|Có hiệu lực tới khi đổi không gian hoặc thoát. Thông báo không chứa tên hay nội dung không gian.
+Desktop alerts unavailable. Check your inbox for updates.|Keine Desktop-Benachrichtigungen verfügbar. Neuigkeiten finden Sie im Posteingang.|Không thể hiển thị thông báo trên máy tính. Xem thông tin mới trong hộp thư.
+Your inbox needs attention.|Neue Einträge im Posteingang.|Bạn có mục mới trong hộp thư.
+Keyboard shortcuts|Tastenkombinationen|Phím tắt
+Skip to content|Zum Inhalt springen|Chuyển đến nội dung
+Workspace navigation|Arbeitsbereichsnavigation|Điều hướng không gian
+Enabled schedules|Aktive Zeitpläne|Lịch đang bật
+Expired|Abgelaufen|Hết hạn
+Expires|Gültig bis|Hết hạn lúc
+Acknowledged|Bestätigt|Đã xác nhận
+Blocked work|Blockierte Aufgaben|Nhiệm vụ bị chặn
+Failed runs|Fehlgeschlagene Läufe|Lượt chạy thất bại
+Schedule alert|Zeitplanwarnung|Cảnh báo lịch
+Saving edits requires a new review.|Nach dem Speichern ist eine erneute Prüfung erforderlich.|Thay đổi đã lưu cần được duyệt lại.
+Compare revisions|Versionen vergleichen|So sánh phiên bản
+Team review is read only on this device.|Die Teamprüfung ist auf diesem Gerät schreibgeschützt.|Trên thiết bị này, bạn chỉ có thể xem phần duyệt nhóm.
+Submitted by|Eingereicht von|Người gửi
+Confirmed by|Bestätigt von|Người xác nhận
+Edited by|Bearbeitet von|Người sửa
+Recorded by|Erfasst von|Người ghi nhận
+withdrawn|Zurückgezogen|Đã thu hồi
+always|Immer|Luôn luôn
+success|Erfolg|Thành công
+worker|Bearbeiter|Người thực hiện
+reviewer|Prüfer|Người duyệt
+release|Veröffentlichung|Phát hành
+marketing|Marketing|Tiếp thị
+missed|Verpasst|Đã bỏ lỡ
+blocked|Blockiert|Bị chặn
+proposed|Vorgeschlagen|Đề xuất
+init|Arbeitsbereich erstellt|Đã tạo không gian
+agent|Mitglied gespeichert|Đã lưu thành viên
+task|Aufgabe gespeichert|Đã lưu nhiệm vụ
+claim|Aufgabe übernommen|Đã nhận việc
+complete|Aufgabe abgeschlossen|Đã hoàn thành công việc
+ack|Nachricht bestätigt|Đã xác nhận tin
+start|Lauf angefordert|Đã yêu cầu chạy
+schedule|Zeitplan gespeichert|Đã lưu lịch
+scheduled|Eingeplant|Đã lên lịch
+unschedule|Zeitplan entfernt|Đã xóa lịch
+decide|Entscheidung gespeichert|Đã lưu quyết định
+cancel|Abgebrochen|Đã hủy
+receipt|Beleg erfasst|Đã ghi nhận biên nhận
+skill|Fähigkeit gespeichert|Đã lưu kỹ năng
+review-skill|Fähigkeit geprüft|Đã duyệt kỹ năng
+edit|Entwurf bearbeitet|Đã sửa bản nháp
+result|Ergebnis eingereicht|Đã gửi kết quả
+note|Notiz aktualisiert|Đã cập nhật ghi chú
+pause-all|Arbeitsbereich pausiert|Đã tạm dừng không gian
+resume|Fortgesetzt|Đã tiếp tục
+emergency|Notstopp|Dừng khẩn cấp
+restore|Sicherung wiederhergestellt|Đã khôi phục bản sao lưu
+grant|Zugriff erteilt|Đã cấp quyền
+revoke|Zugriff entzogen|Đã thu hồi quyền
+budget|Budget aktualisiert|Đã cập nhật ngân sách
+flow_create|Ablauf erstellt|Đã tạo quy trình
+flow_advance|Schritt aktualisiert|Đã cập nhật bước
+flow_cancel|Ablauf abgebrochen|Đã hủy quy trình
+post_create|Entwurf erstellt|Đã tạo bản nháp
+post_confirm|Freigabestatus bestätigt|Đã xác nhận phát hành
+post_edit|Text geändert|Đã sửa nội dung
+post_decide|Text geprüft|Đã duyệt nội dung
+post_receipt|Zustellung dokumentiert|Đã ghi nhận giao nhận
+Copy reviewed context and return a plain-text draft.|Geprüften Kontext kopieren und Entwurf als Klartext zurückgeben.|Sao chép ngữ cảnh đã duyệt và trả lại bản nháp dạng văn bản.
+Deterministic local fixture. No inference.|Reproduzierbare lokale Demo ohne Modellaufruf.|Mẫu cục bộ có kết quả cố định. Không gọi mô hình.
+Simulated CLI. No processes.|Simulierte CLI ohne externe Prozesse.|Mô phỏng CLI. Không tạo tiến trình.
+Simulated local model.|Simuliertes lokales Modell.|Mô phỏng mô hình cục bộ.
+Simulated provider error.|Simulierter Anbieterfehler.|Mô phỏng lỗi nhà cung cấp.
+Simulated timeout.|Simulierte Zeitüberschreitung.|Mô phỏng quá thời gian.
+Interrupted fixture stream.|Unterbrochener Testdatenstrom.|Luồng dữ liệu mẫu bị ngắt.
+Invalid response fixture.|Ungültige Testantwort.|Phản hồi mẫu không hợp lệ.
+Denied tool fixture.|Simulierter verweigerter Werkzeugzugriff.|Mô phỏng công cụ bị từ chối.
+Use your own signed-in terminal. Automated execution requires a verified sandbox.|Eigenes angemeldetes Terminal verwenden. Automatische Ausführung erfordert eine verifizierte Sandbox.|Dùng terminal đã đăng nhập của bạn. Tự động chạy cần môi trường cô lập đã xác minh.
+Use your own terminal. Hooks and session isolation are unverified.|Eigenes Terminal verwenden. Hooks und Sitzungsisolierung sind ungeprüft.|Dùng terminal của bạn. Hook và cách ly phiên chưa được xác minh.
+Use your own terminal. Tool isolation is unverified.|Eigenes Terminal verwenden. Werkzeugisolierung ist ungeprüft.|Dùng terminal của bạn. Cách ly công cụ chưa được xác minh.
+Loopback does not establish a local processing destination.|Eine Loopback-Adresse belegt keine lokale Verarbeitung.|Địa chỉ loopback không đảm bảo xử lý cục bộ.
+Requires model and destination verification.|Modell und Verarbeitungsort müssen geprüft werden.|Cần xác minh mô hình và nơi xử lý.
+Separate billing. Requires approved API account and cost bound.|Separate Abrechnung. Genehmigtes API-Konto und Kostenobergrenze erforderlich.|Tính phí riêng. Cần tài khoản API được duyệt và giới hạn chi phí.
+Requires a trusted administrator and a restricted runner.|Vertrauenswürdige Administration und eingeschränkte Laufzeit erforderlich.|Cần quản trị viên đáng tin cậy và môi trường hạn chế.
+already exists|Arbeitsbereich bereits vorhanden|Không gian đã tồn tại
+permission denied|Zugriff verweigert|Truy cập bị từ chối
+review skill first|Zuerst die Fähigkeit prüfen|Duyệt kỹ năng trước
+claim task first|Zuerst Aufgabe übernehmen|Nhận nhiệm vụ trước
+already assigned|Bereits zugewiesen|Đã được giao
+workspace paused|Arbeitsbereich pausiert|Không gian đang tạm dừng
+monthly limit reached|Monatslimit erreicht|Đã đạt giới hạn tháng
+unfinished dependency|Abhängige Aufgabe noch offen|Nhiệm vụ phụ thuộc chưa hoàn thành
+capacity reached|Kapazitätsgrenze erreicht|Đã đạt giới hạn
+manager cycle|Zyklische Berichtsstruktur|Quan hệ quản lý tạo vòng lặp
+release claim first|Zuerst Aufgabe freigeben|Trả lại nhiệm vụ trước
+inactive or unknown member|Inaktives oder unbekanntes Mitglied|Thành viên không hoạt động hoặc không tồn tại
+stale or invalid review|Veraltete oder ungültige Prüfung|Yêu cầu duyệt đã cũ hoặc không hợp lệ
+version conflict, refresh and retry|Versionskonflikt. Aktualisieren und erneut versuchen.|Xung đột phiên bản. Tải lại và thử lại.
 Quit|Beenden|Thoát
 Propose skill revision|Überarbeitung vorschlagen|Đề xuất sửa kỹ năng
 Example|Beispiel|Ví dụ
