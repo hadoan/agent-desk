@@ -185,3 +185,11 @@ Load the bounded board in order so workflow IDs and revisions remain stable. Col
 ## ADR 20 · Local publisher policy
 
 Store the owner-managed trusted publisher map, revoked fingerprints and policy revision in the workspace header. Signature verification is read-only. Trust and revocation require the workspace slug and policy revision. Archive import rechecks the supplied signature against the bytes read for the immutable snapshot. The workspace version guards the interval between inspection and commit. Restoring a backup keeps the destination policy, including later revocations. [The operator guide](publishers.md#workspace-publisher-keys) explains the separate skill activation step and limits of local trust.
+
+## ADR 21 · Local statement matching and skill assessment
+
+A billing preview is a read. Match line references and reservation keys within one workspace and currency. Preserve integer precision. The engine binds the canonical matches and workspace version to the confirmation fingerprint. Recheck all lines at commit. A duplicate reference cannot settle a different reservation. On row storage, read the matching reservations and potential reference conflicts and write only the changed rows. The reference lookup can still scan ledger entries. The normal settlement path retains linked workflow evidence, audit and the optimistic version check. An unfinished attempt can require a full read.
+
+Token counts and costs have different sources. Save known input and output counters independently, even when the other counter is unavailable. Compute the total only when both counters are known and the sum fits. Older aggregate-only counters stay readable. Neither the presence of tokens nor a missing response establishes a charge.
+
+For a proposed revision with an outcome test, the owner compares a supplied answer with the stated goal and records a rationale. Evaluate and activate are separate commands. Approval checks the active base, pinned run and assessment fingerprint. Failed checks remain visible on their original revision. The offline checks never execute imported scripts or contact a model.

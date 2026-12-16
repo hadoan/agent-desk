@@ -264,7 +264,7 @@ def compare(directory, control):
             shutil.copytree(left, right)
             pair = ((BASELINE, left), (cli, right))
             info, _ = call(cli, right, "doctor")
-            assert info["version"] == ("0.1.16" if control else "0.1.17")
+            assert info["version"] == ("0.1.16" if control else "0.1.18")
             assert info["health"] == "ok" and versions(right) == versions(left) == (
                 12,
                 7,

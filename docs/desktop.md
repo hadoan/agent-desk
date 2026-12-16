@@ -275,3 +275,21 @@ python -B -u scripts/desktop_transitions.py
 The script creates a fresh synthetic 0.1.16 database under a temporary Unicode path and makes a single daily slot due. It launches the new desktop and checks the scheduler, matching broker process ID, run details, workflow readiness, edit invalidation and original archive. It leaves the desktop open. Use Ctrl+K to find `runprobe`. Expect one task and two pending drafts. Review the newer draft and its attempt, then choose Quit. The synthetic data stays in the printed directory.
 
 For an optional shortcut trial, add `--shortcut Ctrl+Shift+F11` to the Python command. This writes the preference only to the new temporary data directory. Verify the registration in Settings first. Close the window to the tray, press the selected combination from a separate test window and check that the original desktop reappears. Quit to release the shortcut.
+
+## Verify workspace discovery
+
+From the repository root run `pwsh -NoProfile -File scripts/workspaces.ps1 -Cli .\target\release\agentdesk.exe`. To inspect the running desktop, quit other instances first and append `-Desktop`. The test replays a queued request, creates a ninth agent reporting to the product role, restricts that new agent and records a synthetic private note. It then creates a human-led company and a template copy in the same isolated data root. No real company or provider is involved.
+
+While the desktop is visible, the switcher refreshes the list every five seconds. The retry button also refreshes the list. When the test finishes, `practice` should remain selected with one pending draft. Open the picker and verify that `copied` and `peers` are available. The copy has nine agents and 22 disabled schedules. The peers workspace has six human seats, the owner and one assistant. Neither should inherit the original review or private note. Select Quit when finished.
+
+## Verify the Inbox and spending after an edit
+
+Run the [native schedule trial](#verify-scheduled-evidence-on-windows) with `python -B -u scripts/desktop_transitions.py --billing`. The blocked gate should remain inspectable in Workflows. Expect five actionable decisions and 9,997 unread handoffs, for an Inbox badge of 10,002. A blocked historical gate must not add another decision or send a notification.
+
+The billing option resolves one synthetic prior-month charge through the Windows broker and checks the audit record, unchanged rows, Settings and dashboard. It leaves one prior hold in place. In Settings open **Access and limits**, then **Reconcile a statement**. Paste this fixture only in that isolated trial.
+
+~~~json
+{"workspace":"large","currency":"EUR","rows":[{"reference":"synthetic-line-2","agent":"cto","run":"other","month":"2025-01","actual":"2"}]}
+~~~
+
+Choose **Match charges**. Expect **Already recorded** and no second settlement button. Quit the test instance.

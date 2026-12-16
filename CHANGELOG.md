@@ -1,3 +1,12 @@
+# Local candidate 0.1.18
+
+- Require a separate owner assessment for skill proposals with an expected outcome. Keep the example answer, verdict and rationale with the proposed revision.
+- Match a verified local statement against existing spending holds and inspect the entire batch before recording it. Preserve unknown amounts and detect reused references. Input and output token counts now survive independently.
+- Refresh the workspace list after CLI creation while preserving the active company and unsaved setup fields.
+- Exclude blocked workflows from actionable decisions, badges and alerts. Preserve the recorded steps for inspection. Localize workflow and Git recovery messages in German and Vietnamese.
+- Broaden credential detection for structured memory, exports and UTF-16 skill assets. The checks are heuristic. Keep backups private.
+- Schema 12 remains current. Back up before upgrading all clients together.
+
 # Local candidate 0.1.17
 
 - Advance ordinary schedules, cancel work, record manual results, edit drafts and save delivery receipts without loading unrelated history on eligible workspaces.

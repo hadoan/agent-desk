@@ -117,7 +117,74 @@ def exercise(root, host, digest, prior, due):
     print(
         "PASS scheduled membership, next due time, workflow gate, invalidation, search and evidence"
     )
-    print("Search for runprobe, inspect the two pending drafts and choose Quit.")
+
+
+def verify_statement(client, host):
+    """Match one prior unknown in the archived ledger through the Windows broker."""
+    wait_for_host(client, host)
+    root = client[1]
+    raw = json.dumps(
+        dict(
+            workspace="large",
+            currency="EUR",
+            rows=[
+                dict(
+                    reference="synthetic-line-2",
+                    agent="cto",
+                    run="other",
+                    month="2025-01",
+                    actual="2",
+                )
+            ],
+        ),
+        separators=(",", ":"),
+    )
+    args = ("action", "spend-preview", "statement=" + raw)
+    before, _ = call(*client, "action", "state", "view=dashboard")
+    assert before["spend"]["workspace"]["held"] == "10"
+    assert before["spend"]["workspace"]["spent"] is None
+    review, _ = call(*client, *args)
+    assert versions(root) == (12, 13)
+    assert review["rows"][0]["already_matched"] is False
+    assert review["total"] == "2" and review["workspace"] == "large"
+    result, _ = call(
+        *client,
+        "action",
+        "spend-reconcile",
+        "statement=" + raw,
+        "confirm=large",
+        "fingerprint=" + review["fingerprint"],
+    )
+    assert result == review
+    repeated, _ = call(*client, *args)
+    assert repeated["rows"][0]["already_matched"] is True
+    assert versions(root) == (12, 14)
+    settings, _ = call(*client, "action", "state", "view=settings")
+    assert settings["board"]["workspace"] == "large"
+    after, _ = call(*client, "action", "state", "view=dashboard")
+    assert after["spend"]["workspace"] == settings["spend"]["workspace"]
+    totals = after["spend"]["workspace"]
+    assert (
+        totals["held"] == "7" and totals["unknown"] == "0" and totals["spent"] == "11"
+    )
+    with closing(
+        sqlite3.connect((root / "desk.sqlite").as_uri() + "?mode=ro", uri=True)
+    ) as db:
+        assert db.execute(
+            "SELECT kind,field FROM workspace_fields WHERE slug='large' AND revision=14"
+        ).fetchall() == [("entries", "other")]
+        assert not db.execute(
+            "SELECT 1 FROM workspace_records WHERE slug='large' AND revision=14"
+        ).fetchone()
+        assert db.execute(
+            "SELECT actor,action FROM audit WHERE slug='large' AND version=14"
+        ).fetchone() == ("owner", "spend-reconcile")
+        assert db.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+        assert not db.execute("PRAGMA foreign_key_check").fetchall()
+    wait_for_host(client, host)
+    print(
+        "PASS exact match, one changed entry in 40,000, no replay, carried hold and Settings totals"
+    )
 
 
 if __name__ == "__main__":
@@ -126,6 +193,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--shortcut", choices=["Ctrl+Shift+F9", "Ctrl+Shift+F10", "Ctrl+Shift+F11"]
+    )
+    parser.add_argument(
+        "--billing",
+        action="store_true",
+        help="Reconcile a synthetic statement after checking archived evidence.",
     )
     args = parser.parse_args()
     desktop = CANDIDATE.with_name("agentdesk-desktop.exe")
@@ -142,3 +214,6 @@ if __name__ == "__main__":
     )
     print("Desktop PID:", host.pid)
     exercise(root, host, digest, prior, due)
+    if args.billing:
+        verify_statement((CANDIDATE, root), host)
+    print("Search for runprobe, inspect the two pending drafts and choose Quit.")

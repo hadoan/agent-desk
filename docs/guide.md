@@ -1,6 +1,8 @@
 # Operating the local desk
 
-## Upgrade an existing desk to 0.1.17
+## Upgrade an existing desk to 0.1.18
+
+Version 0.1.18 adds optional input and output token counters, skill assessment evidence and billing reference hashes. Opening these workspaces in an older client can lose that evidence, re-enable an unreviewed revision or permit a repeated charge reference. Older records with no new fields remain readable.
 
 This release keeps schema 12. Older versions do not enforce [publisher trust and revocation](publishers.md#workspace-publisher-keys) and can lose those settings on save. Keep the desktop, CLI and team server on the same release. A workspace begins requiring signed archives when its owner first trusts or revokes a publisher key.
 
@@ -88,6 +90,8 @@ Use Schedules to save a disabled rule, inspect the next three starts, then expli
 Data lives in %LOCALAPPDATA%\AgentDesk unless AGENTDESK_DATA_DIR is set. Use an absolute private local directory. Backup emits a private plaintext file and ID. To restore into the same workspace use `action restore id=BACKUP_ID confirm=demo` with its exact slug. Restore saves the previous state, clears grants, stops pending work and pauses scheduling. An in-place restore keeps denials from both states and advances the policy version. It retains the configured live spend ledger and holds, uses the stricter run limit, and keeps the higher run count for the same month. Elapsed schedule slots are skipped. Refresh the workspace, review access and regrant before resuming. Keep the whole directory private. For complete recovery, quit all writers before copying the entire directory. To remove local data, back it up, quit every process and remove only that verified directory manually. Uninstalling the app is separate.
 
 If doctor reports a storage problem check access, free space and database integrity in an isolated copy. For a conflict refresh state and re-check the specific action. Retry the original run request with the identical key and fields. In development, wait for the local Vite server on port 1420 before reloading. The packaged app uses embedded assets.
+
+To resolve a charge from a verified statement, see [Reconcile a verified statement](spend.md#reconcile-a-verified-statement). The statement must match the workspace and original accounting month. Pending estimates alone cannot finalize a cost.
 
 ## Editing limits from multiple clients
 
