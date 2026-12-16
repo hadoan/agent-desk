@@ -224,6 +224,14 @@ impl Desk {
                     .await
                     .map_err(err)?;
             }
+            "local-slot-preview" => return state.slot_preview(&args, time),
+            "local-slot-grant" | "local-slot-revoke" if actor == "owner" => {
+                state
+                    .slot_change(&args, time, a == "local-slot-revoke")
+                    .await?;
+                self.save(&w, v, &mut state, &a, actor, time).await?;
+                return Ok(json!({"updated":true}));
+            }
             "supervised-preview" => return state.preview_supervised(required(&args, "id")?, time),
             "supervise" => return self.supervise(&w, state, v, &args, time).await,
             "state" => {

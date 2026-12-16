@@ -27,6 +27,8 @@ pub struct Company {
     pub context_notes: BTreeMap<String, BTreeMap<String, u32>>,
     pub engineering: crate::engineering::Projects,
     pub ledger: crate::spend::Ledger,
+    pub slot_epoch: String,
+    pub local_slots: BTreeMap<String, crate::connections::Slot>,
     pub connections: BTreeMap<String, crate::connections::Connection>,
     pub transmissions: BTreeMap<String, Value>,
     pub manifests: BTreeMap<String, Value>,
@@ -170,6 +172,7 @@ impl Company {
         v["retention"] = json!(self.retention);
         v["note_versions"] = json!(self.note_versions);
         v["engineering"] = json!(self.engineering);
+        v["localGrants"] = self.slot_view();
         v["connections"] = json!(self.connections);
         v["transmissions"] = json!(self.transmissions);
         v["manifests"] = json!(self.manifests);
@@ -254,6 +257,7 @@ impl Company {
         self.engineering.freeze();
         self.grants.clear();
         self.connections.clear();
+        self.local_slots.clear();
         for r in &mut self.data.runs {
             if live(r) {
                 r.status = "cancelled".into()
@@ -420,6 +424,7 @@ impl Company {
             "permission" => self.change_access(a)?,
             "connect" => self.connect(a)?,
             "disconnect" => {
+                self.clear_slots(who);
                 self.connections.remove(required(a, "agent")?);
                 for r in &mut self.data.runs {
                     if r.agent == who && r.status == "supervising" {
@@ -477,6 +482,7 @@ impl Company {
                 if get(a, "status") != "active" {
                     self.board.revoke(id);
                     self.invalidate_reviewer(id);
+                    self.clear_slots(id);
                     self.connections.remove(id);
                     for run in &mut self.data.runs {
                         if run.agent == id && live(run) {
@@ -636,6 +642,8 @@ impl Company {
             "pause-all" => self.data.paused = true,
             "resume" => self.data.paused = false,
             "emergency" => {
+                self.local_slots.clear();
+                self.slot_epoch = uid();
                 self.data.paused = true;
                 for r in &mut self.data.runs {
                     if live(r) {
@@ -656,6 +664,7 @@ impl Company {
                 self.generation += 1;
                 self.data.schedules.retain(|x| x.id != id);
                 self.due.remove(id);
+                self.local_slots.remove(id);
                 for (k, (_, rid)) in &self.keys {
                     if k.starts_with(&format!("schedule:{id}:"))
                         && let Some(r) = self.data.runs.iter_mut().find(|x| &x.id == rid && live(x))

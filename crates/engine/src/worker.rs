@@ -104,12 +104,19 @@ impl Desk {
         }
         if let Some((id, due)) = c.due.clone().into_iter().find(|(_, d)| *d <= time) {
             let s = c.schedule(&id)?.clone();
+            let slot = if c.local_slots.contains_key(&id) {
+                Some(c.take_slot(&id, time).await)
+            } else {
+                None
+            };
             c.due.remove(&id);
             if let Some(next) = planning::next(&s, time + 1)?.first() {
                 c.due.insert(id.clone(), next.utc);
             }
             let mut action = "missed";
-            if time - due < 300 {
+            if matches!(slot, Some(Err(_))) {
+                action = "local-slot-blocked";
+            } else if time - due < 300 {
                 let task = if s.task.is_empty() {
                     format!("routine-{id}")
                 } else {
@@ -134,8 +141,12 @@ impl Desk {
                 ]);
                 action = if c.verify_source(&args).is_ok()
                     && c.replay(&args)?.is_none()
-                    && c.apply("start", &args, time, "scheduler").is_ok()
+                    && let Ok(started) = c.apply("start", &args, time, "scheduler")
                 {
+                    if let Some(Ok(mut dispatch)) = slot {
+                        dispatch.id = started["id"].as_str().ok_or("missing run")?.to_owned();
+                        return self.dispatch_draft(w, c, v, time, dispatch).await;
+                    }
                     "scheduled"
                 } else {
                     "blocked"

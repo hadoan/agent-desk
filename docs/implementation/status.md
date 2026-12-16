@@ -138,3 +138,7 @@ Settings and CLI support a digest-pinned local module on an unscheduled Manual h
 ## Local workflow evidence · P6
 
 Verified task completion, reviewed-run and evidence collection rules with explicit manual gates. No model or remote write is launched. The engine checks current local references and policy before advancing. Five workflow rule tests, an engine persistence test and 11 App and Planning UI tests passed, with Clippy, TypeScript and ESLint. See docs/planning.md.
+
+## One-time local grants · P4 / P5 / AD-07
+
+Separate owner approval binds one future Manual schedule slot, task, module digest, exact plan, policy and connection revision. No HTTP or native process can use this route. cargo test --locked -p engine --test restricted passed for restart, changed context, missed start, revoked approval replay, permission change, denied HTTP scheduling and one pending decision. 44 UI tests passed with simulated IPC. See docs/restricted.md.

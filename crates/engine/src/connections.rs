@@ -98,6 +98,7 @@ impl Company {
         {
             return Err("disconnect to cancel the current draft first".into());
         }
+        self.clear_slots(id);
         self.connections.insert(
             id.into(),
             Connection {
@@ -197,7 +198,7 @@ impl Desk {
     pub(crate) async fn supervise(
         &self,
         w: &str,
-        mut state: Company,
+        state: Company,
         v: i64,
         a: &Args,
         time: i64,
@@ -211,31 +212,66 @@ impl Desk {
             .find(|r| r.id == id)
             .ok_or("unknown run")?;
         let connection = state.connections[&r.agent].clone();
-        let input = r.input.clone();
+
         // Acquire capacity before accepting the decision. Verify the actual bytes
         // without executing any guest code before committing the attempt.
         let local = connection.provider == ISOLATED;
         let guest = if local {
-            let permit = SLOTS.try_acquire().map_err(|_| "restricted host busy")?;
-            let bytes = required(a, "module")?.to_owned();
-            let pin = connection.model.clone();
-            let host = tokio::task::spawn_blocking(move || Restricted::verify(&bytes, &pin))
-                .await
-                .map_err(err)??;
+            let guest =
+                load_guest(required(a, "module")?.to_owned(), connection.model.clone()).await?;
             state.authorize_supervised(a, (self.clock)())?;
-            Some((permit, host))
+            Some(guest)
         } else {
             provider(&connection.provider)?
                 .authorize(&connection.model, None, Destination::RemoteAllowed)
                 .map_err(|_| "invalid session")?;
             None
         };
+        self.dispatch_draft(
+            w,
+            state,
+            v,
+            time,
+            Dispatch {
+                id,
+                preview,
+                guest,
+                scheduled: false,
+            },
+        )
+        .await
+    }
+    pub(crate) async fn dispatch_draft(
+        &self,
+        w: &str,
+        mut state: Company,
+        v: i64,
+        time: i64,
+        dispatch: Dispatch,
+    ) -> Answer {
+        let Dispatch {
+            id,
+            preview,
+            guest,
+            scheduled,
+        } = dispatch;
+        let local = guest.is_some();
         let r = state
             .data
             .runs
             .iter_mut()
             .find(|r| r.id == id)
             .ok_or("unknown run")?;
+        let input = r.input.clone();
+        let connection = state.connections[&r.agent].clone();
+        if scheduled
+            && (!local
+                || connection.provider != ISOLATED
+                || !state.scheduled.contains(&id)
+                || r.status != "queued")
+        {
+            return Err("invalid local dispatch".into());
+        }
         r.status = "supervising".into();
         r.attempt += 1;
         let number = r.attempt;
@@ -243,12 +279,24 @@ impl Desk {
         attempt.runtime = format!("{} / {}", connection.provider, connection.model);
         state.attempts.push(attempt);
         state.leases.insert(id.clone(), time + 105);
-        state.transmissions.insert(id.clone(),json!({"fingerprint":preview["fingerprint"],"provider":connection.provider,"model":connection.model,"destination":preview["destination"],"at":time,"outcome":if local{"no external effects"}else{"uncertain"}}));
-        self.save(w, v, &mut state, "supervised-authorized", "owner", time)
-            .await?;
+        state.transmissions.insert(id.clone(),json!({"scheduled":scheduled,"fingerprint":preview["fingerprint"],"provider":connection.provider,"model":connection.model,"destination":preview["destination"],"at":time,"outcome":if local{"no external effects"}else{"uncertain"}}));
+        self.save(
+            w,
+            v,
+            &mut state,
+            if scheduled {
+                "local-slot-consumed"
+            } else {
+                "supervised-authorized"
+            },
+            if scheduled { "scheduler" } else { "owner" },
+            time,
+        )
+        .await?;
         let service = self.clone();
         let workspace = w.to_owned();
-        tokio::spawn(async move {
+        let run_id = id.clone();
+        let job = tokio::spawn(async move {
             let w = &workspace;
             let (cancel, rx) = tokio::sync::watch::channel(false);
             let mut received = 0;
@@ -338,6 +386,171 @@ impl Desk {
                 .save(w, v, &mut state, "supervised-result", "worker", now)
                 .await;
         });
-        Ok(json!({"id":a["id"],"status":"supervising"}))
+        if scheduled {
+            job.await.map_err(err)?;
+            return Ok(json!("scheduled"));
+        }
+        Ok(json!({"id":run_id,"status":"supervising"}))
+    }
+}
+
+// An unattended grant is consumed atomically with the upcoming calendar slot.
+// Only the exact reviewed input can be used, never a later occurrence.
+#[derive(Serialize, Deserialize)]
+pub struct Slot {
+    agent: String,
+    model: String,
+    due: i64,
+    fingerprint: String,
+    module: String,
+    expires: i64,
+}
+type Guest = (tokio::sync::SemaphorePermit<'static>, Restricted);
+pub(crate) struct Dispatch {
+    pub id: String,
+    preview: Value,
+    guest: Option<Guest>,
+    scheduled: bool,
+}
+async fn load_guest(bytes: String, pin: String) -> Answer<Guest> {
+    let permit = SLOTS.try_acquire().map_err(|_| "restricted host busy")?;
+    let host = tokio::task::spawn_blocking(move || Restricted::verify(&bytes, &pin))
+        .await
+        .map_err(err)??;
+    Ok((permit, host))
+}
+impl Company {
+    pub fn clear_slots(&mut self, agent: &str) {
+        self.local_slots.retain(|_, g| g.agent != agent)
+    }
+    pub fn slot_view(&self) -> Value {
+        Value::Object(
+            self.local_slots
+                .iter()
+                .map(|(id, g)| {
+                    (
+                        id.clone(),
+                        json!({"agent":g.agent,"model":g.model,"due":g.due}),
+                    )
+                })
+                .collect(),
+        )
+    }
+    fn slot_plan(&mut self, id: &str, time: i64, expires: i64) -> Answer {
+        let schedule = self.schedule(id)?.clone();
+        let due = *self.due.get(id).ok_or("enable schedule first")?;
+        if !schedule.enabled || schedule.task.is_empty() || self.data.paused || time >= due + 300 {
+            return Err("active schedule with an explicit task required".into());
+        }
+        let a = Args::from([
+            ("agent".into(), schedule.agent.clone()),
+            ("task".into(), schedule.task.clone()),
+            (
+                "key".into(),
+                format!("schedule:{id}:{}:{due}", schedule.revision),
+            ),
+        ]);
+        self.verify_source(&a)?;
+        let plan = self.apply("preview", &a, time, "owner")?;
+        let agent = self.agent(&schedule.agent)?;
+        let connection = self
+            .connections
+            .get(&agent.id)
+            .ok_or("pin a local module first")?;
+        if agent.runtime != "manual"
+            || connection.provider != ISOLATED
+            || !self.policy.allows(
+                &agent.id,
+                &schedule.task,
+                &agent.skill,
+                access::Capability::Supervised,
+            )
+        {
+            return Err("only permitted local modules can use this slot".into());
+        }
+        let fingerprint = digest(
+            json!([
+                "allow-next-slot",
+                self.workspace,
+                schedule,
+                due,
+                connection,
+                plan,
+                self.policy.view(),
+                expires
+            ])
+            .to_string(),
+        );
+        Ok(
+            json!({"input":plan["input"],"fingerprint":fingerprint,"expires":expires.to_string(),"agent":agent.id,"task":schedule.task,"model":connection.model,"provider":ISOLATED,"destination":destination(ISOLATED)?,"due":due,"tools":[],"runs":1}),
+        )
+    }
+    pub fn slot_preview(&mut self, a: &Args, time: i64) -> Answer {
+        let id = required(a, "id")?;
+        let due = *self.due.get(id).ok_or("enable schedule first")?;
+        if due <= time || due > time + 7 * 86400 {
+            return Err("choose a future slot within seven days".into());
+        }
+        let mut plan = self.slot_plan(id, time, due.min(time + 300))?;
+        plan["fingerprint"] = json!(self.grant_digest(&plan));
+        Ok(plan)
+    }
+    fn grant_digest(&self, plan: &Value) -> String {
+        digest(json!([self.slot_epoch, plan["fingerprint"]]).to_string())
+    }
+    pub async fn slot_change(&mut self, a: &Args, time: i64, revoke: bool) -> Answer<()> {
+        let id = required(a, "id")?;
+        if revoke {
+            self.local_slots.remove(id).ok_or("no grant")?;
+            self.slot_epoch = uid();
+            return Ok(());
+        }
+        let expires = required(a, "expires")?
+            .parse::<i64>()
+            .map_err(|_| "expiry required")?;
+        let plan = self.slot_plan(id, time, expires)?;
+        let due = self.due[id];
+        if expires <= time
+            || expires > due
+            || expires > time + 300
+            || due > time + 7 * 86400
+            || get(a, "confirm") != "allow-next-slot"
+            || get(a, "fingerprint") != self.grant_digest(&plan)
+        {
+            return Err("stale or unconfirmed grant".into());
+        }
+        if self.local_slots.len() >= 8 && !self.local_slots.contains_key(id) {
+            return Err("eight local grants already stored".into());
+        }
+        let module = required(a, "module")?.to_owned();
+        let model = plan["model"].as_str().ok_or("model")?.to_owned();
+        drop(load_guest(module.clone(), model.clone()).await?);
+        self.slot_epoch = uid();
+        self.local_slots.insert(
+            id.into(),
+            Slot {
+                agent: self.schedule(id)?.agent.clone(),
+                model,
+                due,
+                fingerprint: plan["fingerprint"].as_str().ok_or("invalid slot")?.into(),
+                module,
+                expires,
+            },
+        );
+        Ok(())
+    }
+    pub(crate) async fn take_slot(&mut self, id: &str, time: i64) -> Answer<Dispatch> {
+        let slot = self.local_slots.remove(id).ok_or("no grant")?;
+        let preview = self.slot_plan(id, time, slot.expires)?;
+        if time < slot.due || preview["fingerprint"] != slot.fingerprint {
+            return Err("slot changed".into());
+        }
+        let guest = Some(load_guest(slot.module, slot.model).await?);
+        Ok(Dispatch {
+            id: String::new(),
+            preview,
+            guest,
+            scheduled: true,
+        })
     }
 }

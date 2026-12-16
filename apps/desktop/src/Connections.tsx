@@ -1,9 +1,9 @@
-import { useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { call, type Save, type Snapshot } from "./api";
 import { Card, Field, Json, Alert } from "./ui";
 import { Submit } from "./Editor";
-import { useText } from "./i18n";
-import type { Run } from "./generated";
+import { Locale, useText } from "./i18n";
+import type { Run, Schedule } from "./generated";
 type Props = { s: Snapshot; workspace: string; save: Save };
 export function Connections({ s, workspace, save }: Props) {
   const t = useText();
@@ -37,8 +37,9 @@ export function Connections({ s, workspace, save }: Props) {
       </p>
       {isolated ? (
         <p>
-          Pin the reviewed module’s lowercase SHA-256. Select its .wasm file on
-          each run. No filesystem, network or tool access.
+          {t(
+            "Pin the reviewed module’s lowercase SHA-256. Select its .wasm file for each authorization. No filesystem, network or tool access.",
+          )}
         </p>
       ) : (
         <p className="warn">
@@ -57,7 +58,7 @@ export function Connections({ s, workspace, save }: Props) {
           }}
         >
           <option value="wasm-v1">
-            Restricted local module · WebAssembly v1
+            {t("Restricted local module · WebAssembly v1")}
           </option>
           <option value="ollama">Ollama · 127.0.0.1:11434</option>
           <option value="lm-studio">LM Studio · 127.0.0.1:1234</option>
@@ -100,6 +101,7 @@ export function Connections({ s, workspace, save }: Props) {
           </button>
         </div>
       ))}
+      <LocalSlots {...{ s, workspace, save }} />
       <details>
         <summary>{t("Identify CLI executable")}</summary>
         <Submit action="identify-cli" save={save} label="Preview">
@@ -122,13 +124,14 @@ function ModulePicker({
   pin: string;
   children: (bytes: string) => React.ReactNode;
 }) {
+  const t = useText();
   const seq = useRef(0);
   const [bytes, set] = useState("");
   const [error, fail] = useState<unknown>();
   return (
     <>
       <label>
-        Reviewed .wasm module · 60 KiB maximum
+        {t("Reviewed .wasm module · 60 KiB maximum")}
         <input
           type="file"
           accept=".wasm"
@@ -140,7 +143,7 @@ function ModulePicker({
             if (!file) return;
             try {
               if (!file.size || file.size > 61440)
-                throw Error("Choose a module of 1–61440 bytes");
+                throw Error(t("Choose a module of 1–61440 bytes"));
               const hex = (buf: ArrayBuffer) =>
                 Array.from(new Uint8Array(buf), (n) =>
                   n.toString(16).padStart(2, "0"),
@@ -148,7 +151,7 @@ function ModulePicker({
               const data = await file.arrayBuffer();
               const digest = hex(await crypto.subtle.digest("SHA-256", data));
               if (digest !== pin)
-                throw Error("Module differs from the approved SHA-256");
+                throw Error(t("Module differs from the approved SHA-256"));
               if (seq.current === key) set(hex(data));
             } catch (e) {
               if (seq.current === key) fail(String(e));
@@ -159,6 +162,237 @@ function ModulePicker({
       <Alert error={error} />
       {bytes && children(bytes)}
     </>
+  );
+}
+type SlotPreview = {
+  input: string;
+  provider?: string;
+  tools?: string[];
+  runs?: number;
+  model: string;
+  agent: string;
+  task: string;
+  due: number;
+  fingerprint: string;
+  expires: string;
+};
+
+function SlotTime({ seconds }: { seconds: number }) {
+  const locale = useContext(Locale);
+  const date = new Date(seconds * 1000);
+  if (!Number.isFinite(date.getTime())) return <>—</>;
+  return (
+    <time dateTime={date.toISOString()}>
+      {date.toLocaleString(locale)} · {date.toISOString()}
+    </time>
+  );
+}
+
+function SlotPlan({ plan }: { plan: SlotPreview }) {
+  const t = useText();
+  const { input, ...metadata } = plan;
+  return (
+    <>
+      <p>
+        {t("Due")} · <SlotTime seconds={plan.due} />
+      </p>
+      <small>
+        {t("Expires")} · <SlotTime seconds={Number(plan.expires)} />
+      </small>
+      <p>{t("Input")}</p>
+      <Json value={input} />
+      <details open>
+        <summary>{t("Exact plan")}</summary>
+        <Json value={metadata} />
+      </details>
+    </>
+  );
+}
+
+function SlotAuthorization({
+  schedule,
+  model,
+  workspace,
+  save,
+}: { schedule: Schedule; model: string } & Pick<Props, "workspace" | "save">) {
+  const t = useText();
+  const [preview, set] = useState<SlotPreview>();
+  const [error, fail] = useState<unknown>();
+  const [busy, wait] = useState(false);
+  const { id, task, agent } = schedule;
+  const expiry = preview
+    ? Math.min(preview.due, Number(preview.expires)) * 1000
+    : 0;
+  useEffect(() => {
+    if (!preview) return;
+    const timer = setTimeout(
+      () => {
+        set(undefined);
+        fail("Preview expired. Preview the next start again.");
+      },
+      Math.min(2147483647, Math.max(0, expiry - Date.now())),
+    );
+    return () => clearTimeout(timer);
+  }, [preview, expiry]);
+  async function inspect() {
+    wait(true);
+    fail(undefined);
+    set(undefined);
+    try {
+      const plan = await call<SlotPreview>(workspace, "local-slot-preview", {
+        id,
+      });
+      if (
+        plan.agent !== agent ||
+        plan.task !== task ||
+        plan.model !== model ||
+        typeof plan.fingerprint !== "string" ||
+        !plan.fingerprint ||
+        (plan.provider !== undefined && plan.provider !== "wasm-v1") ||
+        (plan.runs !== undefined && plan.runs !== 1) ||
+        (plan.tools !== undefined &&
+          (!Array.isArray(plan.tools) || plan.tools.length !== 0)) ||
+        typeof plan.input !== "string" ||
+        typeof plan.expires !== "string" ||
+        !Number.isSafeInteger(plan.due) ||
+        !Number.isSafeInteger(Number(plan.expires)) ||
+        !Number.isFinite(new Date(plan.due * 1000).getTime())
+      )
+        throw Error(
+          t("Schedule or connection changed. Refresh before approving."),
+        );
+      if (Math.min(plan.due, Number(plan.expires)) * 1000 <= Date.now())
+        throw Error(t("Preview expired. Preview the next start again."));
+      set(plan);
+    } catch (e) {
+      fail(e);
+    } finally {
+      wait(false);
+    }
+  }
+  const grant: Save = async (action, args) => {
+    if (busy || !preview) return;
+    set(undefined);
+    if (Date.now() >= expiry) {
+      fail("Preview expired. Preview the next start again.");
+      return;
+    }
+    wait(true);
+    try {
+      await save(action, args);
+    } catch (e) {
+      fail(e);
+    } finally {
+      wait(false);
+    }
+  };
+  return (
+    <div className="block">
+      <strong>
+        {id} · {agent} · {task}
+      </strong>
+      <small>
+        {schedule.rule} · {schedule.time} · {schedule.zone} · v
+        {schedule.revision}
+      </small>
+      <div className="actions">
+        <button disabled={busy} onClick={inspect}>
+          {t(busy ? "Loading…" : "Preview next start")}
+        </button>
+      </div>
+      <Alert error={error} />
+      {preview && (
+        <>
+          <SlotPlan plan={preview} />
+          <p className="warn">
+            {t(
+              "The approved module can run unattended once at this time. Later starts require a new grant.",
+            )}
+          </p>
+          <ModulePicker key={preview.fingerprint} pin={preview.model}>
+            {(module) => (
+              <Submit
+                action="local-slot-grant"
+                label="Allow next start only"
+                save={grant}
+                confirm
+                extra={{
+                  id,
+                  module,
+                  fingerprint: preview.fingerprint,
+                  expires: preview.expires,
+                  confirm: "allow-next-slot",
+                }}
+              />
+            )}
+          </ModulePicker>
+        </>
+      )}
+    </div>
+  );
+}
+
+function LocalSlots({ s, workspace, save }: Props) {
+  const t = useText();
+  const grants = Object.entries(s.localGrants ?? {});
+  const agents = new Set(
+    s.agents
+      .filter(
+        (a) =>
+          a.kind === "agent" &&
+          a.runtime === "manual" &&
+          a.status === "active" &&
+          s.connections?.[a.id]?.provider === "wasm-v1",
+      )
+      .map((a) => a.id),
+  );
+  const eligible = (s.schedules ?? []).filter(
+    (row) =>
+      !s.paused &&
+      row.enabled &&
+      row.task.trim() &&
+      agents.has(row.agent) &&
+      !Object.hasOwn(s.localGrants ?? {}, row.id),
+  );
+  if (agents.size === 0 && !grants.length) return null;
+  return (
+    <section className="block">
+      <h3>{t("One-time scheduled modules")}</h3>
+      <small>
+        {t(
+          "Enable a schedule with an explicit task for a Manual agent connected to a restricted local module.",
+        )}
+      </small>
+      {s.paused && <p className="warn">{t("Paused")}</p>}
+      {grants.map(([id, g]) => (
+        <div className="block" key={id}>
+          <strong>
+            {t("Authorized once")} · {id} · {g.agent}
+          </strong>
+          <p>
+            <SlotTime seconds={g.due} />
+          </p>
+          <small>
+            {t("Module SHA-256")} · {g.model}
+          </small>
+          <div className="actions">
+            <button onClick={() => save("local-slot-revoke", { id })}>
+              {t("Revoke")}
+            </button>
+          </div>
+        </div>
+      ))}
+      {eligible.map((schedule) => {
+        const connection = s.connections?.[schedule.agent];
+        if (!connection) return null;
+        return (
+          <SlotAuthorization
+            key={JSON.stringify([workspace, schedule, connection])}
+            {...{ workspace, schedule, model: connection.model, save }}
+          />
+        );
+      })}
+    </section>
   );
 }
 export function Supervise({ s, workspace, save, r }: { r: Run } & Props) {

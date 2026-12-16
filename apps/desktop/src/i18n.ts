@@ -35,6 +35,29 @@ No active notes in this scope|Keine aktiven Notizen in diesem Bereich|Không có
 Local Git|Lokales Git|Git cục bộ
 Connections|Verbindungen|Kết nối
 Only Manual agents can use supervised drafting. No automatic sends.|Nur manuelle Agenten können beaufsichtigte Entwürfe nutzen. Kein automatischer Versand.|Chỉ tác nhân thủ công có thể soạn thảo có giám sát. Không tự động gửi.
+Module SHA-256|Modul-SHA-256|SHA-256 của mô-đun
+Pin the reviewed module’s lowercase SHA-256. Select its .wasm file for each authorization. No filesystem, network or tool access.|Den geprüften SHA-256-Wert des Moduls in Kleinbuchstaben festlegen. Bei jeder Freigabe die .wasm-Datei auswählen. Kein Zugriff auf Dateien, Netzwerk oder Werkzeuge.|Ghim mã SHA-256 viết thường của mô-đun đã duyệt. Chọn tệp .wasm mỗi lần cấp quyền. Không truy cập tệp, mạng hoặc công cụ.
+Restricted local module · WebAssembly v1|Eingeschränktes lokales Modul · WebAssembly v1|Mô-đun cục bộ giới hạn · WebAssembly v1
+Reviewed .wasm module · 60 KiB maximum|Geprüftes .wasm-Modul · maximal 60 KiB|Mô-đun .wasm đã duyệt · tối đa 60 KiB
+Choose a module of 1–61440 bytes|Modul mit 1–61440 Bytes wählen|Chọn mô-đun từ 1 đến 61440 byte
+Module differs from the approved SHA-256|Modul entspricht nicht dem geprüften SHA-256-Wert|Mô-đun khác với mã SHA-256 đã duyệt
+Run once locally|Einmal lokal ausführen|Chạy cục bộ một lần
+One-time scheduled modules|Einmalige Modulfreigaben für Zeitpläne|Mô-đun theo lịch một lần
+local-slot-grant|Einmaliger Modulstart genehmigt|Đã cấp quyền chạy mô-đun một lần
+local-slot-revoke|Modulfreigabe widerrufen|Đã thu hồi quyền chạy mô-đun
+local-slot-consumed|Modulfreigabe verwendet|Đã dùng quyền chạy mô-đun
+local-slot-blocked|Modulstart gesperrt|Đã chặn chạy mô-đun
+choose a future slot within seven days|Wählen Sie einen Start innerhalb der nächsten sieben Tage.|Chọn lượt chạy trong vòng bảy ngày tới.
+stale or unconfirmed grant|Freigabe veraltet oder nicht bestätigt.|Quyền đã cũ hoặc chưa được xác nhận.
+eight local grants already stored|Bereits acht lokale Freigaben gespeichert.|Đã lưu tám quyền cục bộ.
+Enable a schedule with an explicit task for a Manual agent connected to a restricted local module.|Aktivieren Sie einen Zeitplan mit einer konkreten Aufgabe für einen manuellen Agenten mit eingeschränktem lokalem Modul.|Bật lịch có nhiệm vụ cụ thể cho tác nhân thủ công đã kết nối mô-đun cục bộ giới hạn.
+Authorized once|Einmalig genehmigt|Đã cấp quyền một lần
+Preview next start|Nächsten Start prüfen|Xem trước lượt chạy kế tiếp
+Exact plan|Vollständiger Plan|Kế hoạch chính xác
+Preview expired. Preview the next start again.|Vorschau abgelaufen. Nächsten Start erneut prüfen.|Bản xem trước hết hạn. Xem lại lượt chạy kế tiếp.
+Schedule or connection changed. Refresh before approving.|Zeitplan oder Verbindung geändert. Vor Freigabe aktualisieren.|Lịch hoặc kết nối đã thay đổi. Tải lại trước khi duyệt.
+The approved module can run unattended once at this time. Later starts require a new grant.|Das genehmigte Modul darf zu diesem Zeitpunkt einmal unbeaufsichtigt laufen. Spätere Starts erfordern eine neue Freigabe.|Mô-đun được duyệt có thể chạy tự động một lần vào thời điểm này. Các lượt tiếp theo cần cấp quyền mới.
+Allow next start only|Nur nächsten Start genehmigen|Chỉ cho phép lượt chạy kế tiếp
 A local service may relay requests remotely. Processing location and billing are unknown.|Ein lokaler Dienst kann Anfragen weiterleiten. Verarbeitungsort und Kosten sind unbekannt.|Dịch vụ cục bộ có thể chuyển yêu cầu ra ngoài. Chưa rõ nơi xử lý và chi phí.
 List models|Modelle anzeigen|Liệt kê mô hình
 Disconnect|Trennen|Ngắt kết nối
