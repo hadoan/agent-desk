@@ -271,7 +271,27 @@ impl Company {
         }
         Ok(None)
     }
-    pub fn freeze(&mut self) {
+    pub fn bind_workspace(&mut self, workspace: &str) -> Answer<()> {
+        check(self.workspace == workspace, "workspace mismatch")?;
+        // Older snapshots had no board. Never relabel an existing project.
+        if self.board.workspace.is_empty()
+            && self.board.flows.is_empty()
+            && self.board.posts.is_empty()
+        {
+            self.board.workspace = workspace.into();
+        }
+        check(
+            self.board.workspace == workspace,
+            "board workspace mismatch",
+        )
+    }
+    pub fn freeze(&mut self, after: i64) -> Answer<()> {
+        self.due.clear();
+        for schedule in self.data.schedules.iter().filter(|s| s.enabled) {
+            if let Some(slot) = planning::next(schedule, after)?.first() {
+                self.due.insert(schedule.id.clone(), slot.utc);
+            }
+        }
         self.data.paused = true;
         self.worker = None;
         self.board.freeze();
@@ -287,6 +307,7 @@ impl Company {
                 r.decision = "changes".into()
             }
         }
+        Ok(())
     }
     fn request(&mut self, a: &Args, time: i64, preview: bool) -> Answer {
         let agent = self.agent(required(a, "agent")?)?;

@@ -229,10 +229,9 @@ impl Desk {
                 if get(&args, "confirm") != w {
                     return Err("confirm workspace slug".into());
                 }
-                let restored = self.restore(&w, required(&args, "id")?).await?;
+                let restored = self.restore(&w, required(&args, "id")?, time).await?;
                 self.backup(&w, &state).await?;
                 state = restored;
-                state.freeze();
             }
             Action::ActivitySettings
             | Action::ActivityConfig

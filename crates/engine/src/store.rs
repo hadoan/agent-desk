@@ -75,8 +75,12 @@ impl Desk {
                 .fetch_optional(&self.pool)
                 .await
                 .map_err(err)?;
-        r.map(|(s, v)| Ok((serde_json::from_str(&s).map_err(err)?, v)))
-            .transpose()
+        r.map(|(s, v)| {
+            let mut state: Company = serde_json::from_str(&s).map_err(err)?;
+            state.bind_workspace(w)?;
+            Ok((state, v))
+        })
+        .transpose()
     }
     pub(crate) async fn save(
         &self,
@@ -174,7 +178,7 @@ impl Desk {
         tokio::fs::write(&path, &data).await.map_err(err)?;
         Ok(json!({"path":path,"id":id,"privacy":"Private plaintext, keep on this device"}))
     }
-    pub(crate) async fn restore(&self, w: &str, id: &str) -> Answer<Company> {
+    pub(crate) async fn restore(&self, w: &str, id: &str, time: i64) -> Answer<Company> {
         let id = uuid::Uuid::parse_str(id).map_err(err)?;
         let bytes = tokio::fs::read(self.root.join(format!("{w}-{id}.local")))
             .await
@@ -199,6 +203,7 @@ impl Desk {
         {
             return Err("backup mismatch".into());
         }
+        state.bind_workspace(w)?;
         let mut seen = std::collections::BTreeSet::new();
         for p in packages {
             p.validate()?;
@@ -227,6 +232,15 @@ impl Desk {
                 return Err("backup snapshot mismatch".into());
             }
         }
+        // Backups roll back slot keys, but the audit log survives both restore
+        // and activity clearing. Protect consumed slots even after clock rollback.
+        let latest: Option<i64> =
+            sqlx::query_scalar("SELECT max(at) FROM audit WHERE slug=? AND actor='scheduler'")
+                .bind(w)
+                .fetch_one(&self.pool)
+                .await
+                .map_err(err)?;
+        state.freeze(time.max(latest.unwrap_or(time)))?;
         Ok(state)
     }
 }
