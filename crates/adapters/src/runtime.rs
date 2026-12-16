@@ -262,23 +262,35 @@ impl Session<'_> {
                 request.bearer_auth(key)
             }
         }
-        tokio::select! {
-            biased;
-            _=cancel.wait_for(|v|*v)=>Err(Error::Cancelled),
-            result=async{
-                progress(Progress::Started);
-                let mut stream=Stream::new(self.provider);
-                let mut response=checked(request.send().await.map_err(network)?)?;
-                let mut next=1024;
-                while let Some(chunk)=response.chunk().await.map_err(network)?{
-                    stream.push(&chunk)?;
-                    if stream.bytes>=next{progress(Progress::Received(stream.bytes)); next=stream.bytes+1024;}
-                }
-                let draft=stream.finish()?;
-                progress(Progress::Finished);
-                Ok(draft)
-            }=>result
+        if *cancel.borrow() || cancel.has_changed().is_err() {
+            return Err(Error::Cancelled);
         }
+        progress(Progress::Started);
+        let mut response = tokio::select! {
+            biased;
+            _ = cancel.wait_for(|v| *v) => return Err(Error::Cancelled),
+            sent = request.send() => checked(sent.map_err(network)?)?,
+        };
+        let mut stream = Stream::new(self.provider);
+        let mut next = 1024;
+        loop {
+            // Buffered chunks and EOF may all resolve in one poll. Check
+            // cancellation again after each progress callback, even then.
+            let chunk = tokio::select! {
+                biased;
+                _ = cancel.wait_for(|v| *v) => return Err(Error::Cancelled),
+                received = response.chunk() => received.map_err(network)?,
+            };
+            let Some(chunk) = chunk else { break };
+            stream.push(&chunk)?;
+            if stream.bytes >= next {
+                progress(Progress::Received(stream.bytes));
+                next = stream.bytes + 1024;
+            }
+        }
+        let draft = stream.finish()?;
+        progress(Progress::Finished);
+        Ok(draft)
     }
 }
 

@@ -25,6 +25,8 @@ const PROVIDERS: [Provider; 4] = [
 ];
 const INPUT: &str = "Synthetic input · Überprüfung";
 const OUTPUT: &str = "Résumé · thử";
+// Sixteen UTF-8 bytes per delta. 4,096 deltas fill the draft exactly.
+const DELTA: &str = "é日本🚀test";
 const MODEL: &str = "fixture";
 const DEADLINE: Duration = Duration::from_secs(12);
 
@@ -35,6 +37,9 @@ enum Case {
     BrokenTransport,
     MissingTerminal,
     Cancel,
+    CancelBuffered,
+    Long,
+    LongBroken,
     Tool,
     ToolStop,
     Status(u16),
@@ -133,19 +138,25 @@ fn fragments(provider: Provider, case: Case) -> (String, String) {
             json!({"type":"message_start","message":{"usage":{"input_tokens":7,"output_tokens":1}}}),
         );
     }
+    let long = matches!(case, Case::Long | Case::LongBroken);
+    let text = if long { DELTA } else { OUTPUT };
     let mut delta = match provider {
-        Provider::Ollama => json!({"done":false,"message":{"role":"assistant","content":OUTPUT}}),
+        Provider::Ollama => json!({"done":false,"message":{"role":"assistant","content":text}}),
         Provider::LmStudio => {
-            json!({"choices":[{"index":0,"delta":{"content":OUTPUT},"finish_reason":null}]})
+            json!({"choices":[{"index":0,"delta":{"content":text},"finish_reason":null}]})
         }
-        Provider::OpenAi => json!({"type":"response.output_text.delta","delta":OUTPUT}),
+        Provider::OpenAi => json!({"type":"response.output_text.delta","delta":text}),
         Provider::Anthropic => {
-            json!({"type":"content_block_delta","delta":{"type":"text_delta","text":OUTPUT}})
+            json!({"type":"content_block_delta","delta":{"type":"text_delta","text":text}})
         }
     };
-    // Ensure the progress callback has evidence of actual response bytes.
-    delta["padding"] = json!("a".repeat(1152));
-    prefix += &frame(provider, delta);
+    if long {
+        prefix += &frame(provider, delta).repeat(LIMIT / DELTA.len());
+    } else {
+        // Ensure short fixtures still reach the progress callback.
+        delta["padding"] = json!("a".repeat(1152));
+        prefix += &frame(provider, delta);
+    }
     let mut suffix = String::new();
     if matches!(case, Case::Tool | Case::ToolStop) {
         let tool = match (provider, matches!(case, Case::ToolStop)) {
@@ -243,7 +254,9 @@ async fn exchange(provider: Provider, case: Case) -> ResultOf<Draft> {
         let result = session
             .generate(INPUT, rx, |event| {
                 events.push(event);
-                if matches!(case, Case::Cancel) && matches!(event, Progress::Received(_)) {
+                if matches!(case, Case::Cancel | Case::CancelBuffered)
+                    && matches!(event, Progress::Received(_))
+                {
                     tx.send(true).unwrap()
                 }
             })
@@ -260,6 +273,15 @@ async fn exchange(provider: Provider, case: Case) -> ResultOf<Draft> {
             "HTTP/1.1 {code} Test\r\nLocation: {redirect}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
         );
         socket.write_all(response.as_bytes()).await.unwrap();
+    } else if matches!(case, Case::CancelBuffered) {
+        // A complete response, including its terminal marker, can be ready
+        // in one poll. Cancellation from progress must still win over EOF.
+        let (prefix, suffix) = fragments(provider, case);
+        let len = prefix.len() + suffix.len();
+        let reply = format!(
+            "HTTP/1.1 200 OK\r\nContent-Length: {len}\r\nConnection: close\r\n\r\n{prefix}{suffix}"
+        );
+        socket.write_all(reply.as_bytes()).await.unwrap();
     } else {
         let mime = if provider == Provider::Ollama {
             "application/x-ndjson"
@@ -270,26 +292,40 @@ async fn exchange(provider: Provider, case: Case) -> ResultOf<Draft> {
         let (prefix, suffix) = fragments(provider, case);
         let cut = prefix.find('é').unwrap() + 1;
         chunk(&mut bytes, &prefix.as_bytes()[..cut]);
-        chunk(&mut bytes, &prefix.as_bytes()[cut..]);
-        if !matches!(
-            case,
-            Case::Cancel | Case::BrokenTransport | Case::MissingTerminal
-        ) {
+        let broken = matches!(case, Case::BrokenTransport | Case::LongBroken);
+        for piece in prefix.as_bytes()[cut..].chunks(4093) {
+            chunk(&mut bytes, piece);
+        }
+        if !broken && !matches!(case, Case::Cancel | Case::MissingTerminal) {
             for piece in suffix.as_bytes().chunks(17) {
                 chunk(&mut bytes, piece)
             }
         }
-        if !matches!(case, Case::Cancel | Case::BrokenTransport) {
+        if !broken && !matches!(case, Case::Cancel) {
             bytes.extend_from_slice(b"0\r\n\r\n")
         }
         socket.write_all(&bytes).await.unwrap();
-        if matches!(case, Case::BrokenTransport) {
+        if broken {
             socket.shutdown().await.unwrap()
         }
     }
     let (result, events) = one(&listener, task).await;
     assert!(matches!(events.first(), Some(Progress::Started)));
-    if matches!(case, Case::Cancel | Case::Success) {
+    if matches!(case, Case::Long | Case::LongBroken) {
+        let mut last = 0;
+        for event in &events[1..] {
+            match event {
+                Progress::Received(bytes) => {
+                    assert!(*bytes >= last + 1024 && *bytes <= LIMIT * 16);
+                    last = *bytes;
+                }
+                Progress::Finished => assert!(result.is_ok()),
+                Progress::Started => panic!("unexpected second request"),
+            }
+        }
+        assert!(last >= LIMIT && events.len() <= LIMIT * 16 / 1024 + 2);
+    }
+    if matches!(case, Case::Cancel | Case::CancelBuffered | Case::Success) {
         assert!(
             events
                 .iter()
@@ -338,6 +374,7 @@ async fn loss_cancellation_and_no_retry() {
     for provider in PROVIDERS {
         for (case, error) in [
             (Case::Cancel, Error::Cancelled),
+            (Case::CancelBuffered, Error::Cancelled),
             (Case::BrokenTransport, Error::Unavailable),
             (Case::MissingTerminal, Error::Incomplete),
             (Case::Malformed, Error::Invalid),
@@ -348,6 +385,86 @@ async fn loss_cancellation_and_no_retry() {
                 "{provider:?}/{case:?}"
             );
         }
+    }
+}
+#[tokio::test]
+async fn cancellation_at_start_prevents_dispatch() {
+    let server = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+    let port = server.local_addr().unwrap().port();
+    let session = Provider::Ollama
+        .authorize(MODEL, None, Destination::RemoteAllowed)
+        .unwrap();
+    let (tx, rx) = watch::channel(false);
+    let mut started = false;
+    let task = PORT.scope(
+        port,
+        session.generate(INPUT, rx, |event| {
+            assert!(matches!(event, Progress::Started) && !started);
+            started = true;
+            tx.send(true).unwrap();
+        }),
+    );
+    tokio::select! {
+        biased;
+        _ = server.accept() => panic!("sent cancelled request"),
+        result = timeout(DEADLINE, task) => {
+            assert_eq!(result.unwrap().unwrap_err(), Error::Cancelled);
+        }
+    }
+    assert!(started);
+}
+
+#[tokio::test]
+async fn long_stream_loss_then_fresh_request_preserves_exact_unicode_and_usage() {
+    let expected = DELTA.repeat(LIMIT / DELTA.len());
+    assert_eq!(expected.len(), LIMIT);
+    for provider in PROVIDERS {
+        // An interrupted body with a full draft must not be accepted.
+        assert_eq!(
+            run(provider, Case::LongBroken).await.unwrap_err(),
+            Error::Unavailable
+        );
+        let draft = run(provider, Case::Long).await.unwrap();
+        assert_eq!(draft.text, expected);
+        assert_eq!(
+            (draft.input_tokens, draft.output_tokens),
+            (Some(7), Some(3))
+        );
+    }
+}
+
+#[test]
+fn long_stream_limits_are_independent_and_include_late_frames() {
+    for provider in PROVIDERS {
+        let (prefix, suffix) = fragments(provider, Case::Long);
+        let mut stream = Stream::new(provider);
+        for piece in prefix.as_bytes().chunks(73) {
+            stream.push(piece).unwrap();
+        }
+        assert_eq!(stream.draft.text.len(), LIMIT);
+        let (extra, _) = fragments(provider, Case::Success);
+        assert_eq!(stream.push(extra.as_bytes()), Err(Error::TooLarge));
+        assert_eq!(stream.draft.text.len(), LIMIT);
+
+        let mut stream = Stream::new(provider);
+        stream.push(prefix.as_bytes()).unwrap();
+        let (_, tool) = fragments(provider, Case::ToolStop);
+        assert_eq!(stream.push(tool.as_bytes()), Err(Error::ToolDenied));
+
+        // The wire limit counts all framing, including empty lines.
+        let mut stream = Stream::new(provider);
+        stream.push(prefix.as_bytes()).unwrap();
+        let padding = LIMIT * 16 - prefix.len() - suffix.len();
+        stream.push(&vec![b'\n'; padding]).unwrap();
+        stream.push(suffix.as_bytes()).unwrap();
+        assert_eq!(stream.bytes, LIMIT * 16);
+        assert_eq!(stream.push(b"\n"), Err(Error::TooLarge));
+
+        // An unterminated record cannot keep growing to the wire limit.
+        let mut stream = Stream::new(provider);
+        stream.push(&vec![b'x'; LIMIT]).unwrap();
+        assert_eq!(stream.push(b"x"), Err(Error::TooLarge));
+        assert_eq!(stream.line.len(), LIMIT);
     }
 }
 #[tokio::test]
