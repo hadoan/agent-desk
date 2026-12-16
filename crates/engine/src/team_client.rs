@@ -1,6 +1,7 @@
 //! A narrow adapter for the trusted host's version 1 team service.
 //! Request fields never select an origin, path, credential or identity.
-use crate::{Answer, Args, required};
+use crate::{Answer, Args};
+use contracts::team::TeamOperation;
 use reqwest::{Client, StatusCode, header};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -16,49 +17,14 @@ fn v4(value: &str) -> bool {
         .is_ok_and(|id| id.get_version_num() == 4 && id.to_string() == value)
 }
 
-fn body(operation: &str, args: &Args) -> Answer<Vec<u8>> {
-    let fields: &[&str] = match operation {
-        "health" | "tasks" | "reviews" | "post_list" => &[],
-        "claim" | "lease" => &["task"],
-        "complete" | "relinquish" => &["task", "lease"],
-        "decide" | "post_decide" => &["id", "fingerprint", "decision"],
-        "post_create" => &["title", "copy", "destination", "evidence"],
-        "post_confirm" => &["id", "revision", "live"],
-        "post_edit" => &["id", "revision", "copy", "destination"],
-        "post_receipt" => &["id", "fingerprint", "receipt"],
-        _ => return Err("Unsupported team operation".into()),
-    };
-    for field in fields {
-        required(args, field)?;
-    }
-    let mut payload = Args::new();
-    for (name, value) in args {
-        if name == "operation" {
-            continue;
-        }
-        let metric = operation == "post_receipt"
-            && matches!(
-                name.as_str(),
-                "qualified" | "prepared_minutes" | "review_minutes" | "corrections"
-            );
-        if (!metric && !fields.contains(&name.as_str()))
-            || value.len() > 8192
-            || value.contains('\0')
-        {
-            return Err("Invalid team fields".into());
-        }
-        payload.insert(name.clone(), value.clone());
-    }
-    if let Some(lease) = payload.get("lease")
+fn operation(args: &Args) -> Answer<TeamOperation> {
+    let op = TeamOperation::from_args(args)?;
+    if let TeamOperation::Complete { lease, .. } | TeamOperation::Relinquish { lease, .. } = &op
         && !v4(lease)
     {
         return Err("Invalid device lease".into());
     }
-    let bytes = serde_json::to_vec(&payload).map_err(|_| "Invalid team input")?;
-    if bytes.len() > 8192 {
-        return Err("Team request exceeds 8 KiB".into());
-    }
-    Ok(bytes)
+    Ok(op)
 }
 
 #[derive(Deserialize)]
@@ -176,8 +142,9 @@ fn transport(cert: &[u8]) -> Answer<Client> {
 }
 
 pub async fn call(device: &str, secret: &str, args: &Args, cert: &[u8]) -> Answer {
-    let operation = required(args, "operation")?;
-    let payload = body(operation, args)?;
+    let typed = operation(args)?;
+    let operation = typed.name();
+    let payload = typed.body()?;
     if operation != "health" && (!v4(device) || !v4(secret)) {
         return Err("Invalid team enrollment".into());
     }
@@ -232,7 +199,10 @@ mod tests {
             ("operation".into(), "claim".into()),
             ("task".into(), "T1".into()),
         ]);
-        assert_eq!(body("claim", &args).unwrap(), br#"{"task":"T1"}"#);
+        assert_eq!(
+            operation(&args).unwrap().body().unwrap(),
+            br#"{"task":"T1"}"#
+        );
         for op in [
             "../tasks",
             "tasks?debug=1",
@@ -240,19 +210,23 @@ mod tests {
             "start",
             "grant",
         ] {
-            assert!(body(op, &args).is_err());
+            args.insert("operation".into(), op.into());
+            assert!(operation(&args).is_err());
         }
+        args.insert("operation".into(), "claim".into());
         for key in ["actor", "workspace", "device", "secret", "url", "proxy"] {
             args.insert(key.into(), "value".into());
-            assert!(body("claim", &args).is_err());
+            assert!(operation(&args).is_err());
             args.remove(key);
         }
-        assert!(body("complete", &args).is_err());
+        args.insert("operation".into(), "complete".into());
+        assert!(operation(&args).is_err());
         args.insert("lease".into(), "bad".into());
-        assert!(body("complete", &args).is_err());
+        assert!(operation(&args).is_err());
         args.remove("lease");
-        args.insert("task".into(), "\n".repeat(5000));
-        assert!(body("claim", &args).is_err());
+        args.insert("operation".into(), "claim".into());
+        args.insert("task".into(), "x\n".repeat(3000));
+        assert!(operation(&args).unwrap().body().is_err());
     }
 
     #[tokio::test]

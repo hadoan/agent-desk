@@ -1,7 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 #[cfg(windows)]
 mod windows;
-use contracts::Request;
+use contracts::{Action, CommandRequest};
 use tauri::{
     Manager,
     menu::{Menu, MenuItem},
@@ -12,8 +12,8 @@ use tauri::{
 async fn desk(
     window: tauri::WebviewWindow,
     workspace: String,
-    action: String,
-    args: std::collections::BTreeMap<String, String>,
+    action: Action,
+    args: contracts::CommandFields,
 ) -> Result<serde_json::Value, String> {
     let url = window.url().map_err(|_| "origin")?;
     if window.label() != "main"
@@ -25,27 +25,21 @@ async fn desk(
     {
         return Err("unauthorized".into());
     }
-    if action == "quit" {
-        window.app_handle().exit(0);
-        return Ok(serde_json::Value::Null);
+    let request = CommandRequest::parse(workspace, action, args.0)?;
+    match action {
+        Action::Quit => {
+            window.app_handle().exit(0);
+            Ok(serde_json::Value::Null)
+        }
+        Action::DesktopSettings | Action::DesktopStartup | Action::DesktopShortcut => {
+            #[cfg(windows)]
+            return windows::handle(&window, &request.command);
+            #[cfg(not(windows))]
+            return Err("Windows only".into());
+        }
+        Action::WorkerStart | Action::WorkerStop => Err("use the worker CLI".into()),
+        _ => window.state::<engine::Local>().submit(request).await,
     }
-    if action.starts_with("desktop-") {
-        #[cfg(windows)]
-        return windows::handle(&window, &action, &args);
-        #[cfg(not(windows))]
-        return Err("Windows only".into());
-    }
-    if matches!(action.as_str(), "worker-start" | "worker-stop") {
-        return Err("use the worker CLI".into());
-    }
-    let service = window.state::<engine::Local>();
-    service
-        .call(Request {
-            workspace,
-            action,
-            args,
-        })
-        .await
 }
 fn show(app: &tauri::AppHandle) {
     if let Some(w) = app.get_webview_window("main") {

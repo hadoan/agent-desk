@@ -1,6 +1,7 @@
 //! Owner-only controls for the activity display. The source audit and business
 //! records are never deleted or imported from a backup by these operations.
 use crate::{Answer, Args, Desk, err, required, uid};
+use contracts::Action;
 use serde_json::json;
 use tokio::io::AsyncWriteExt;
 
@@ -49,17 +50,17 @@ impl Desk {
         &self,
         w: &str,
         v: i64,
-        action: &str,
+        action: Action,
         args: &Args,
         time: i64,
     ) -> Answer {
-        if action == "activity-settings" {
+        if action == Action::ActivitySettings {
             return self.activity_settings(w).await;
         }
         if required(args, "confirm")? != w || required(args, "version")? != v.to_string() {
             return Err("confirm the current workspace and activity version".into());
         }
-        let data = if action == "activity-export" {
+        let data = if action == Action::ActivityExport {
             let rows = self.activity_rows(w, v.saturating_add(1), 5000).await?;
             let bytes = serde_json::to_vec_pretty(&json!({
                 "schema":1,"workspace":w,"through":v.to_string(),"exported_at":time,"events":rows
@@ -86,7 +87,7 @@ impl Desk {
             return Err("activity changed, refresh before continuing".into());
         }
         match action {
-            "activity-config" => {
+            Action::ActivityConfig => {
                 let days = required(args, "days")?
                     .parse::<u16>()
                     .ok()
@@ -105,8 +106,12 @@ impl Desk {
                     .await
                     .map_err(err)?;
             }
-            "activity-clear" | "activity-recover" => {
-                let cleared = if action == "activity-clear" { v } else { 0 };
+            Action::ActivityClear | Action::ActivityRecover => {
+                let cleared = if action == Action::ActivityClear {
+                    v
+                } else {
+                    0
+                };
                 sqlx::query("UPDATE activity_limits SET cleared=? WHERE slug=?")
                     .bind(cleared)
                     .bind(w)
@@ -114,13 +119,13 @@ impl Desk {
                     .await
                     .map_err(err)?;
             }
-            "activity-export" => (),
+            Action::ActivityExport => (),
             _ => return Err("unknown activity action".into()),
         }
         let event = if data.is_some() {
-            "activity-export-requested"
+            format!("{}-requested", action.name())
         } else {
-            action
+            action.name().to_owned()
         };
         let correlation = uid();
         sqlx::query("INSERT INTO audit VALUES(?,?,?,?,?,?,0)")

@@ -25,7 +25,7 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
-import { call, useRead, type Args, type Snapshot } from "./api";
+import { call, useRead, type Command, type Snapshot } from "./api";
 import { Alert, Avatar, Brand, Modal } from "./ui";
 import { Locale, useText } from "./i18n";
 import { Pages } from "./Pages";
@@ -97,8 +97,7 @@ export function Desk({
   }, []);
   const state = useRead<Snapshot>(
     workspace,
-    "state",
-    {},
+    ["state", {}],
     3000,
     useDesktopAlerts(),
   );
@@ -181,12 +180,13 @@ export function Desk({
     open();
     requestAnimationFrame(() => main.current?.focus({ preventScroll: true }));
   }
-  async function save(action: string, args: Args = {}) {
+  async function save(...command: Command) {
+    const [action] = command;
     if (busy) return;
     wait(true);
     fail(undefined);
     try {
-      const result = await call(workspace, action, args);
+      const result = await call(workspace, ...command);
       await client.invalidateQueries({ queryKey: [workspace] });
       if (
         [
@@ -297,7 +297,7 @@ export function Desk({
         </nav>
         <footer>
           {nav("Settings", Settings)}
-          <button onClick={() => void call(workspace, "quit").catch(fail)}>
+          <button onClick={() => void call(workspace, "quit", {}).catch(fail)}>
             <X />
             {t("Quit")}
           </button>
@@ -349,7 +349,9 @@ export function Desk({
           {s && (
             <button
               disabled={busy}
-              onClick={() => save(s.paused ? "resume" : "pause-all")}
+              onClick={() =>
+                s.paused ? save("resume", {}) : save("pause-all", {})
+              }
             >
               {s.paused ? <Play /> : <Pause />}
               {t(s.paused ? "Resume" : "Pause all")}

@@ -8,7 +8,8 @@ import {
   stamp,
   useRead,
   values,
-  type Args,
+  type Command,
+  type Fields,
   type Snapshot,
   type Save,
   type Start,
@@ -28,18 +29,16 @@ type Props = {
 };
 
 export function Submit({
-  action,
+  command,
   label = "Save",
   children,
   save,
-  extra = {},
   confirm,
 }: {
-  action: string;
+  command: (pick: Fields) => Command;
   label?: string;
   children?: ReactNode;
   save: Save;
-  extra?: Args;
   confirm?: boolean;
 }) {
   const t = useText();
@@ -50,12 +49,16 @@ export function Submit({
       onChange={() => ask(false)}
       onSubmit={(e) => {
         e.preventDefault();
-        const args = { ...values(e.currentTarget), ...extra };
-        if ((confirm || args.status === "deleted") && !check) {
+        const request = command(values(e.currentTarget));
+        if (
+          (confirm ||
+            (request[0] === "note" && request[1].status === "deleted")) &&
+          !check
+        ) {
           ask(true);
           return;
         }
-        void save(action, args);
+        void save(...request);
       }}
     >
       {children}
@@ -121,8 +124,23 @@ function AgentEditor({
       )}
       <Submit
         save={save}
-        action="agent"
-        extra={human ? { kind: "human", runtime: "manual" } : { kind: "agent" }}
+        command={(pick) => [
+          "agent",
+          {
+            ...pick(
+              "id",
+              "name",
+              "role",
+              "department",
+              "manager",
+              "status",
+              "goal",
+            ),
+            ...(human
+              ? { kind: "human", runtime: "manual" }
+              : { kind: "agent", ...pick("runtime", "skill") }),
+          },
+        ]}
       >
         <Id record={a} />
         <Field name="name" label="Name" value={a?.name} required />
@@ -179,10 +197,9 @@ function AgentEditor({
           </summary>
           <p>{t("Only authenticated team members can use these grants.")}</p>
           <Submit
-            action="grant"
+            command={(pick) => ["grant", { id: a.id, ...pick("role") }]}
             save={save}
             label="Grant"
-            extra={{ id: a.id }}
             confirm
           >
             <Field
@@ -194,10 +211,9 @@ function AgentEditor({
           </Submit>
           {s.grants?.[a.id] && (
             <Submit
-              action="revoke"
+              command={() => ["revoke", { id: a.id }]}
               save={save}
               label="Revoke"
-              extra={{ id: a.id }}
               confirm
             />
           )}
@@ -224,7 +240,24 @@ function TaskEditor({
   save,
 }: { record?: Task } & Pick<Props, "s" | "save">) {
   return (
-    <Submit action="task" save={save}>
+    <Submit
+      command={(pick) => [
+        "task",
+        pick(
+          "id",
+          "title",
+          "owner",
+          "priority",
+          "due",
+          "collaborators",
+          "dependencies",
+          "branch",
+          "link",
+          "criteria",
+        ),
+      ]}
+      save={save}
+    >
       <Id record={a} />
       <Field label="Title" name="title" value={a?.title} required />
       <Field
@@ -407,9 +440,11 @@ function Work({
           <details>
             <summary>{t("Hand off")}</summary>
             <Submit
-              action="handoff"
+              command={(pick) => [
+                "handoff",
+                { task: a.id, ...pick("agent", "due", "text") },
+              ]}
               save={save}
-              extra={{ task: a.id }}
               label="Hand off"
             >
               <Field
@@ -480,9 +515,8 @@ function Result({
       )}
       {r.status === "manual" && (
         <Submit
-          action="result"
+          command={(pick) => ["result", { id, ...pick("text") }]}
           save={save}
-          extra={{ id }}
           label="Submit result"
         >
           <Field name="text" label="Result" kind="area" required />
@@ -529,7 +563,13 @@ function Result({
         <details>
           <summary>{t("Edit")}</summary>
           <p>{t("Saving edits requires a new review.")}</p>
-          <Submit action="edit" save={save} extra={{ id, fingerprint }}>
+          <Submit
+            command={(pick) => [
+              "edit",
+              { id, fingerprint, ...pick("text", "destination") },
+            ]}
+            save={save}
+          >
             <Field
               name="text"
               label="Result"
@@ -548,9 +588,8 @@ function Result({
       )}
       {r.decision === "approved" && r.expires * 1000 > Date.now() && (
         <Submit
-          action="receipt"
+          command={(pick) => ["receipt", { id, fingerprint, ...pick("text") }]}
           save={save}
-          extra={{ id, fingerprint }}
           label="Record receipt"
         >
           <Field name="text" label="Receipt" required />
@@ -627,9 +666,11 @@ function SkillReview({ s, a, save }: { a: Skill } & Pick<Props, "s" | "save">) {
       <details>
         <summary>{t("Check skill text")}</summary>
         <Submit
-          action="skill-test"
+          command={(pick) => [
+            "skill-test",
+            { ...revision, ...pick("input", "expected") },
+          ]}
           save={save}
-          extra={revision}
           label="Check skill text"
         >
           <CheckFields />
@@ -669,7 +710,10 @@ function SkillReview({ s, a, save }: { a: Skill } & Pick<Props, "s" | "save">) {
       )}
       {!blocked && restore && (
         <Submit
-          action="restore-skill"
+          command={() => [
+            "restore-skill",
+            { ...revision, confirm: "restore-snapshot" },
+          ]}
           save={save}
           label="Restore snapshot"
           confirm
@@ -679,7 +723,6 @@ function SkillReview({ s, a, save }: { a: Skill } & Pick<Props, "s" | "save">) {
             active?.digest,
             s.snapshotPins?.[a.id],
           ])}
-          extra={{ ...revision, confirm: "restore-snapshot" }}
         >
           <p className="wide">
             {t(
@@ -762,10 +805,12 @@ function SkillEditor({
                 <p>{t("Unencrypted. Includes scripts and assets.")}</p>
                 <Submit
                   save={save}
-                  action="archive-skill"
+                  command={(pick) => [
+                    "archive-skill",
+                    { id: a.id, digest: a.digest, ...pick("parent") },
+                  ]}
                   label="Export"
                   confirm
-                  extra={{ id: a.id, digest: a.digest }}
                 >
                   <Field name="parent" label="Destination folder" required />
                 </Submit>
@@ -785,7 +830,11 @@ function SkillEditor({
       ))}
       <details>
         <summary>{t("Discover skills")}</summary>
-        <Submit save={save} action="discover" label="Preview">
+        <Submit
+          save={save}
+          command={(pick) => ["discover", pick("path")]}
+          label="Preview"
+        >
           <Field name="path" label="Skills directory" required />
         </Submit>
       </details>
@@ -799,7 +848,19 @@ function SkillEditor({
           ))}
         </select>
       </label>
-      <Submit action="skill" save={save}>
+      <Submit
+        command={(pick) => [
+          "skill",
+          source === "Git"
+            ? pick("id", "repo", "revision", "subdir")
+            : source === ".adskill"
+              ? pick("id", "archive")
+              : source === "Import folder"
+                ? pick("id", "path")
+                : pick("id", "text"),
+        ]}
+        save={save}
+      >
         <Id record={a} />
         {source === "Git" ? (
           <>
@@ -852,9 +913,8 @@ function ScheduleEditor({
               {t("Duplicate")}
             </button>
             <Submit
-              action="unschedule"
+              command={() => ["unschedule", { id: a.id }]}
               save={save}
-              extra={{ id: a.id }}
               label="Remove"
               confirm
             />
@@ -862,7 +922,13 @@ function ScheduleEditor({
           <Starts workspace={workspace} id={a.id} />
         </>
       )}
-      <Submit action="schedule" save={save}>
+      <Submit
+        command={(pick) => [
+          "schedule",
+          pick("id", "agent", "task", "time", "zone", "rule", "enabled"),
+        ]}
+        save={save}
+      >
         <Id record={a} />
         <Field
           name="agent"
@@ -909,7 +975,7 @@ function ScheduleEditor({
   );
 }
 function Starts({ workspace, id }: { workspace: string; id: string }) {
-  const { data, error } = useRead<Start[]>(workspace, "next", { id });
+  const { data, error } = useRead<Start[]>(workspace, ["next", { id }]);
   const t = useText();
   return (
     <div>
@@ -981,18 +1047,21 @@ export function Editor({ panel: p, s, workspace, open, save }: Props) {
                   {t("Propose skill revision")} · {revision.name}
                 </summary>
                 <Submit
-                  action="skill"
+                  command={(pick) => [
+                    "skill",
+                    {
+                      id: revision.id,
+                      run: current.id,
+                      base: revision.digest,
+                      ...pick("text", "input", "expected"),
+                    },
+                  ]}
                   save={save}
                   key={JSON.stringify([
                     current.id,
                     revision.id,
                     revision.digest,
                   ])}
-                  extra={{
-                    id: revision.id,
-                    run: current.id,
-                    base: revision.digest,
-                  }}
                   label="Propose skill revision"
                 >
                   <small className="wide">
@@ -1033,7 +1102,7 @@ export function Editor({ panel: p, s, workspace, open, save }: Props) {
             <TriangleAlert />
             {t("Cancel active runs and pause new work?")}
           </p>
-          <button className="danger" onClick={() => save("emergency")}>
+          <button className="danger" onClick={() => save("emergency", {})}>
             {t("Confirm")}
           </button>
         </>

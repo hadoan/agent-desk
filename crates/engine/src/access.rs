@@ -1,5 +1,6 @@
 //! Offline authority. Additional runtimes and tools must declare their own ceilings.
 use crate::{Answer, Args, Company, Run, get, live, required};
+use contracts::Action;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -165,7 +166,7 @@ impl Company {
             .ok_or("policy revision exhausted")?;
         Ok(())
     }
-    pub fn authorize_result(&self, r: &Run, action: &str) -> Answer<()> {
+    pub fn authorize_result(&self, r: &Run, action: Action) -> Answer<()> {
         let agent = self.agent(&r.agent)?;
         let skill = self.bindings.get(&r.id).unwrap_or(&agent.skill);
         if self.pins.get(&r.id) != Some(&self.revision(skill)?.digest) {
@@ -178,12 +179,12 @@ impl Company {
             &r.runtime,
             self.scheduled.contains(&r.id),
         )?;
-        if matches!(action, "decide" | "receipt")
+        if matches!(action, Action::Decide | Action::Receipt)
             && !self.policy.allows(&r.agent, &r.task, skill, Approve)
         {
             return Err("review denied".into());
         }
-        if action == "receipt" && !self.policy.allows(&r.agent, &r.task, skill, Receipt) {
+        if action == Action::Receipt && !self.policy.allows(&r.agent, &r.task, skill, Receipt) {
             return Err("delivery receipt denied".into());
         }
         Ok(())

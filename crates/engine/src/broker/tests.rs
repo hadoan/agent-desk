@@ -5,6 +5,8 @@ async fn reject_bad_frames_and_unknown_actions() {
         json!({"version":2,"id":uid(),"body":"TickAll"}),
         json!({"version":1,"id":uid(),"body":"TickAll","actor":"owner"}),
         json!({"version":1,"id":uid(),"body":{"Call":{"workspace":"demo","action":"state","args":{},"actor":"owner"}}}),
+        json!({"version":1,"id":uid(),"body":{"Call":{"workspace":"demo","action":"state","args":{"actor":"owner"}}}}),
+        json!({"version":1,"id":uid(),"body":{"Call":{"workspace":"demo","action":"task","args":{"id":"a"}}}}),
         json!({"version":1,"id":uid(),"body":"Shell"}),
     ] {
         let body = bytes.to_string();
@@ -20,8 +22,8 @@ async fn reject_bad_frames_and_unknown_actions() {
             .await
             .is_err()
     );
-    assert!(!allowed("worker-start"));
-    assert!(!allowed("shell"));
+    assert!(!allowed(Action::WorkerStart));
+    assert!("shell".parse::<Action>().is_err());
 }
 #[tokio::test]
 async fn verify_both_peer_identities_and_first_instance() {

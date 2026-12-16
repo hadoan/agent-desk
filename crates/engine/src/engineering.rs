@@ -150,10 +150,10 @@ impl Ticket {
         }
         git::Ticket::reopen(root, parent, issue, &self.base)
     }
-    fn apply(&mut self, action: &str) -> Answer<Option<String>> {
+    fn apply(&mut self, action: Action) -> Answer<Option<String>> {
         let mut diff = None;
         match action {
-            "git-checkout" => {
+            Action::GitCheckout => {
                 self.status = "planned".into();
                 let root = Path::new(&self.path);
                 let parent = Path::new(&self.parent);
@@ -166,15 +166,15 @@ impl Ticket {
                 git::Ticket::checkout(root, parent, issue, &self.base)?;
                 self.status = "ready".into()
             }
-            "git-stage" => {
+            Action::GitStage => {
                 let ticket = self.open()?;
                 let (tree, change) = ticket.stage_selected(&self.file, &self.tree)?;
                 self.tree = tree;
                 self.status = "staged".into();
                 diff = Some(change);
             }
-            "git-commit" | "git-diff" => {
-                if action == "git-commit" {
+            Action::GitCommit | Action::GitDiff => {
+                if action == Action::GitCommit {
                     self.status = "ready".into()
                 }
                 let ticket = self.open()?;
@@ -182,7 +182,7 @@ impl Ticket {
                 if self.tree != tree {
                     return Err("staged tree changed".into());
                 }
-                if action == "git-commit" {
+                if action == Action::GitCommit {
                     self.status = "committing".into();
                     self.receipt = ticket.commit(&self.tree, true)?;
                     self.status = "committed".into()
@@ -190,7 +190,7 @@ impl Ticket {
                     diff = Some(change)
                 }
             }
-            "git-reconcile" => {
+            Action::GitReconcile => {
                 if self.status == "checking-out" {
                     let root = Path::new(&self.path);
                     let parent = Path::new(&self.parent);
@@ -227,7 +227,7 @@ impl Desk {
         w: &str,
         mut company: Company,
         mut v: i64,
-        action: &str,
+        action: Action,
         args: &Args,
         time: i64,
     ) -> Answer {
@@ -255,7 +255,7 @@ impl Desk {
             .iter()
             .find(|t| t.task == task)
             .cloned();
-        if action == "git-plan" {
+        if action == Action::GitPlan {
             if existing.is_some_and(|t| t.status != "planned") {
                 return Err("ticket already reserved".into());
             }
@@ -302,16 +302,17 @@ impl Desk {
             }
             item.seal(&scope, time)?;
             company.engineering.put(&item);
-            self.save(w, v, &mut company, action, "owner", time).await?;
+            self.save(w, v, &mut company, action.name(), "owner", time)
+                .await?;
             return Ok(json!(item));
         }
         let mut item = existing.ok_or("plan a ticket first")?;
         if item.agent != work.owner {
             return Err("ticket belongs to another claimant".into());
         }
-        if action == "git-handoff" {
+        if action == Action::GitHandoff {
             let fields = args.clone();
-            let operation = format!("git-handoff-{}", required(args, "phase")?);
+            let operation = format!("{}-{}", action.name(), required(args, "phase")?);
             let updated = tokio::task::spawn_blocking(move || {
                 item.handoff(&scope, &fields, time)?;
                 Ok::<_, String>(item)
@@ -323,7 +324,7 @@ impl Desk {
                 .await?;
             return Ok(json!(updated.handoff));
         }
-        if action == "git-diff"
+        if action == Action::GitDiff
             && get(args, "list") == "true"
             && matches!(item.status.as_str(), "ready" | "staged")
         {
@@ -332,16 +333,16 @@ impl Desk {
                 .map_err(err)?;
         }
         let pending = match (action, item.status.as_str()) {
-            ("git-checkout", "planned") | ("git-commit", "staged") => {
+            (Action::GitCheckout, "planned") | (Action::GitCommit, "staged") => {
                 item.verify(&scope, time, args)?;
                 item.reviewer = "owner".into();
-                if action == "git-checkout" {
+                if action == Action::GitCheckout {
                     "checking-out"
                 } else {
                     "committing"
                 }
             }
-            ("git-stage", "ready" | "staged") => {
+            (Action::GitStage, "ready" | "staged") => {
                 item.file = git::selection(required(args, "file")?)?.join("\n");
                 item.evidence = required(args, "evidence")?.into();
                 if item.evidence.len() > 4096 {
@@ -351,8 +352,8 @@ impl Desk {
                 item.fingerprint.clear();
                 "staging"
             }
-            ("git-diff", "staged") => "",
-            ("git-reconcile", "checking-out" | "committing" | "staging") => {
+            (Action::GitDiff, "staged") => "",
+            (Action::GitReconcile, "checking-out" | "committing" | "staging") => {
                 if time < item.started + 120 {
                     return Err(
                         "operation may still be running, reconcile after two minutes".into(),
@@ -360,7 +361,7 @@ impl Desk {
                 }
                 ""
             }
-            ("git-commit", "committed") | ("git-checkout", "ready")
+            (Action::GitCommit, "committed") | (Action::GitCheckout, "ready")
                 if !item.fingerprint.is_empty() && get(args, "fingerprint") == item.fingerprint =>
             {
                 return Ok(json!(item));
@@ -375,16 +376,16 @@ impl Desk {
                 w,
                 v,
                 &mut company,
-                &format!("{action}-intent"),
+                &format!("{}-intent", action.name()),
                 "owner",
                 time,
             )
             .await?;
             v += 1;
         }
-        let operation = action.to_owned();
+
         let (mut item, result) = tokio::task::spawn_blocking(move || {
-            let result = item.apply(&operation);
+            let result = item.apply(action);
             (item, result)
         })
         .await
@@ -392,11 +393,11 @@ impl Desk {
         let diff = match result {
             Ok(change) => change,
             Err(reason)
-                if action == "git-stage"
+                if action == Action::GitStage
                     || (!pending.is_empty()
                         && matches!(item.status.as_str(), "planned" | "ready")) =>
             {
-                if action == "git-stage" {
+                if action == Action::GitStage {
                     item.status = "ready".into();
                 }
                 item.fingerprint.clear();
@@ -406,7 +407,7 @@ impl Desk {
                     w,
                     v,
                     &mut company,
-                    &format!("{action}-failed"),
+                    &format!("{}-failed", action.name()),
                     "owner",
                     time,
                 )
@@ -415,12 +416,13 @@ impl Desk {
             }
             Err(reason) => return Err(reason),
         };
-        if action == "git-stage" {
+        if action == Action::GitStage {
             item.seal(&scope, time)?
         }
-        if action != "git-diff" {
+        if action != Action::GitDiff {
             company.engineering.put(&item);
-            self.save(w, v, &mut company, action, "owner", time).await?;
+            self.save(w, v, &mut company, action.name(), "owner", time)
+                .await?;
         }
         Ok(if let Some(diff) = diff {
             json!({"ticket":item,"diff":diff})
@@ -434,10 +436,10 @@ impl Desk {
 mod tests {
     use super::*;
     use std::fs;
-    fn request(action: &str, args: &[(&str, &str)]) -> Request {
+    fn request(action: Action, args: &[(&str, &str)]) -> Request {
         Request {
             workspace: "lab".into(),
-            action: action.into(),
+            action: action.name().into(),
             args: args
                 .iter()
                 .map(|(k, v)| (k.to_string(), v.to_string()))
@@ -489,11 +491,11 @@ mod tests {
         let repo = base.join("primary");
         make_repo(&repo);
         let db = Desk::at(base.join("data"), || 1234).await.unwrap();
-        db.call(request("init", &[("template", "demo")]))
+        db.call(request(Action::Init, &[("template", "demo")]))
             .await
             .unwrap();
         let plan = request(
-            "git-plan",
+            Action::GitPlan,
             &[
                 ("task", "DEMO-1"),
                 ("path", repo.to_str().unwrap()),
@@ -504,7 +506,7 @@ mod tests {
         );
         assert!(db.as_member(plan.clone(), "cpo").await.is_err());
         let target = db.call(plan).await.unwrap();
-        let decide = |action: &str, ticket: &Value| {
+        let decide = |action: Action, ticket: &Value| {
             request(
                 action,
                 &[
@@ -513,7 +515,7 @@ mod tests {
                 ],
             )
         };
-        let created = db.call(decide("git-checkout", &target)).await.unwrap();
+        let created = db.call(decide(Action::GitCheckout, &target)).await.unwrap();
         let checkout = Path::new(created["worktree"].as_str().unwrap());
         let file = checkout.join("record.md");
         fs::create_dir(checkout.join("tests")).unwrap();
@@ -523,7 +525,10 @@ mod tests {
         fs::write(checkout.join(".env"), b"ignored fixture\n").unwrap();
         fs::write(&file, b"new work\n").unwrap();
         let list = db
-            .call(request("git-diff", &[("task", "DEMO-1"), ("list", "true")]))
+            .call(request(
+                Action::GitDiff,
+                &[("task", "DEMO-1"), ("list", "true")],
+            ))
             .await
             .unwrap();
         assert_eq!(list["unsupported"], 1);
@@ -535,7 +540,7 @@ mod tests {
                 .any(|entry| entry["path"] == "tests/review case.md" && entry["kind"] == "added")
         );
         let stage = request(
-            "git-stage",
+            Action::GitStage,
             &[
                 ("task", "DEMO-1"),
                 ("file", "tests/review case.md\r\nrecord.md"),
@@ -554,17 +559,17 @@ mod tests {
         assert_eq!(first["ticket"]["file"], "record.md\ntests/review case.md");
         fs::write(&extra, b"edited after review\n").unwrap();
         assert!(
-            db.call(decide("git-commit", &first["ticket"]))
+            db.call(decide(Action::GitCommit, &first["ticket"]))
                 .await
                 .is_err()
         );
         let second = db.call(stage).await.unwrap();
         assert!(
-            db.call(decide("git-commit", &first["ticket"]))
+            db.call(decide(Action::GitCommit, &first["ticket"]))
                 .await
                 .is_err()
         );
-        let commit = decide("git-commit", &second["ticket"]);
+        let commit = decide(Action::GitCommit, &second["ticket"]);
         let receipt = db.call(commit.clone()).await.unwrap();
         assert_eq!(receipt["status"], "committed");
         assert_eq!(receipt["receipt"].as_str().unwrap().len(), 40);
@@ -581,7 +586,7 @@ mod tests {
             .await
             .unwrap();
         let found = reopened
-            .call(request("git-reconcile", &[("task", "DEMO-1")]))
+            .call(request(Action::GitReconcile, &[("task", "DEMO-1")]))
             .await
             .unwrap();
         assert_eq!(found["receipt"], receipt["receipt"]);
@@ -594,7 +599,7 @@ mod tests {
                 ("phase", phase),
             ];
             fields.extend_from_slice(other);
-            request("git-handoff", &fields)
+            request(Action::GitHandoff, &fields)
         };
         let pin = handoff(
             "pin",

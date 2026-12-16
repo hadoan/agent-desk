@@ -136,7 +136,7 @@ impl Company {
         {
             return Err("manual run invalidated".into());
         }
-        self.authorize_result(r, "result")?;
+        self.authorize_result(r, contracts::Action::Result)?;
         let agent = self.agent(&r.agent)?;
         if !self.policy.allows(
             &r.agent,
@@ -494,7 +494,7 @@ impl Company {
             ),
         ]);
         self.verify_source(&a)?;
-        let plan = self.apply("preview", &a, time, "owner")?;
+        let plan = self.apply(contracts::Action::Preview, &a, time, "owner")?;
         let agent = self.agent(&schedule.agent)?;
         let connection = self
             .connections

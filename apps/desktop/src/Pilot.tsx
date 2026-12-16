@@ -164,7 +164,12 @@ export function DeliveryMetrics({
           onSubmit={(e) => {
             e.preventDefault();
             void save("post_metrics", {
-              ...values(e.currentTarget),
+              ...values(e.currentTarget)(
+                "prepared_minutes",
+                "review_minutes",
+                "corrections",
+                "qualified",
+              ),
               id: record.id,
               fingerprint: record.fingerprint,
               measurement_version: String(history.length),
@@ -333,7 +338,7 @@ export function Pilot({
   open: Open;
 }) {
   const { t } = usePilot();
-  const q = useRead<Comparison>(workspace, "post_report", {}, 60000);
+  const q = useRead<Comparison>(workspace, ["post_report", {}], 60000);
   return (
     <Card title="14-day report">
       <Alert error={q.error} />

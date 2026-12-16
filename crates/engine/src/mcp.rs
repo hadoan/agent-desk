@@ -71,7 +71,7 @@ impl Company {
         }
         let fingerprint = digest(
             json!([
-                "mcp-echo",
+                Action::McpEcho.name(),
                 self.workspace,
                 v,
                 profile,
@@ -117,22 +117,22 @@ impl Desk {
         w: &str,
         mut state: Company,
         v: i64,
-        action: &str,
+        action: Action,
         a: &Args,
         time: i64,
     ) -> Answer {
         let profile = self.echo_profile(w).await?;
-        if action == "mcp-profile" {
+        if action == Action::McpProfile {
             return Ok(profile);
         }
-        if action == "mcp-preview" {
+        if action == Action::McpPreview {
             return state.echo_plan(&profile, v, a, time, time + 120);
         }
         let expires = required(a, "expires")?
             .parse::<i64>()
             .map_err(|_| "expiry required")?;
         let plan = state.echo_plan(&profile, v, a, time, expires)?;
-        if action != "mcp-echo"
+        if action != Action::McpEcho
             || get(a, "confirm") != "invoke-echo"
             || get(a, "fingerprint") != plan["fingerprint"]
         {
@@ -152,8 +152,15 @@ impl Desk {
             return Err("MCP receipt capacity reached".into());
         }
         state.tool_receipts.insert(id.clone(),json!({"at":time,"name":profile["name"],"tool":"echo","task":plan["task"],"agent":plan["agent"],"fingerprint":plan["fingerprint"],"outcome":"uncertain"}));
-        self.save(w, v, &mut state, "mcp-echo-authorized", "owner", time)
-            .await?;
+        self.save(
+            w,
+            v,
+            &mut state,
+            &format!("{}-authorized", action.name()),
+            "owner",
+            time,
+        )
+        .await?;
         // The version check also fences pause, revoked policy or ownership changes
         // while discovering the server. Never retry a potentially accepted call.
         let still_allowed = async {
@@ -180,7 +187,7 @@ impl Desk {
                     w,
                     v + 1,
                     &mut state,
-                    "mcp-echo-verified",
+                    &format!("{}-verified", action.name()),
                     "worker",
                     (self.clock)(),
                 )

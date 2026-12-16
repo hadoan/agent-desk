@@ -13,7 +13,7 @@ Commit e9121c5 integrated the shell, commands and independent modules. Git 2.38.
 | Area | Evidence state and result | Reproduction | Remaining acceptance work |
 |---|---|---|---|
 | P0 Windows host, contracts, migrations, CLI | implemented and verified · native debug and release launch, health ok, generated bindings | pnpm --dir apps/desktop exec tauri dev and scripts/smoke.ps1 | clean machine installation |
-| P1 request, dispatch, review | implemented and verified · restart, exclusive claim, manual import, duplicate key and stale fingerprint tests. Demo simulated | cargo test -p engine -p agentdesk-cli | migrate remaining string commands to typed action contracts, extend capability scopes to future live tools |
+| P1 request, dispatch, review | implemented and verified · restart, exclusive claim, manual import, duplicate key and stale fingerprint tests. Demo simulated | cargo test -p engine -p agentdesk-cli | typed action migration verified below, extend capability scopes to future live tools |
 | P2 desktop | implemented and verified · first run, Today, preview, approval and reopen. React interaction tests use simulated IPC | pnpm test and docs/screens | native high contrast and scaling matrix, full translation coverage and physical shortcut focus |
 | P3 knowledge | implemented and verified · folder hashing, same name across IDs, source drift, note isolation and review | cargo test -p engine | publisher authentication, semantic improvement tests, historical redaction and secure disposal |
 | P4 adapters | simulated · provider decoders and offline HTTP streams. Real import-free module and Windows AppContainer fixture execution, stdio echo and process cancellation verified. MCP authorization tested offline | cargo test -p adapters | live loopback generation unverified. No verified vendor CLI or authorized paid provider dispatch |
@@ -269,3 +269,9 @@ pwsh -NoProfile -File scripts/restricted.ps1 -Native -ForceExit -WaitForLease -C
 ~~~
 
 The phase and acceptance matrix above remains partial. Continue migrating the broader action protocol to closed types. Keep live provider and official CLI dispatch, live MCP and GitHub write verification separate from the local synthetic fixture evidence. Manual reconciliation records operator observations. Signing, redistribution review and publication remain owner decisions. The notice bundle is separate from the installer. No release was published.
+
+## Typed command migration · P1 / P2 / P4 / P9 · AD-02, AD-03, AD-12
+
+All 103 action names now resolve to Rust commands with generated TypeScript payloads. The 14 nested team operations share their schema across the desktop and authenticated service. IPC, CLI, broker, engine authorization and planning dispatch use typed keys. Version-one strings remain in serialized requests, historical events and existing domain field maps. See [the command guide](../commands.md). Typed replies are a separate concern.
+
+Verified the six contract tests including round trips and malformed fields, 13 planning tests, engine and server tests, live broker rejection and the CLI command_shapes_are_enforced_before_mutation regression. Strict workspace Clippy passed. Type checking, ESLint, 84 frontend tests and Vite build passed. React IPC was mocked. Run cargo test --locked -p contracts and cargo test --locked -p agentdesk-cli --test commands to repeat the focused checks.

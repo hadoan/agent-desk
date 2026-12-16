@@ -207,18 +207,22 @@ impl Company {
             .collect::<Vec<_>>();
         json!({"summary":format!("{} open tasks · {} decisions · {} scheduled starts enabled",d.tasks.iter().filter(|t|t.status!="done").count(),pending.len(),self.due.len()),"decision":pending.first().map_or(String::new(),|r|format!("Review {} from {}",r.task,r.agent)),"risks":d.runs.iter().filter(|r|r.status=="failed").map(|r|format!("{} failed for {}",r.task,r.agent)).collect::<Vec<_>>()})
     }
-    pub fn authorize(&self, actor: &str, a: &str, args: &Args) -> Answer<()> {
+    pub fn authorize(&self, actor: &str, a: Action, args: &Args) -> Answer<()> {
         let role = self.grants.get(actor).ok_or("membership revoked")?;
         check(
             self.agent(actor)?.kind == "human"
                 && match a {
-                    "tasks" => matches!(role.as_str(), "worker" | "reviewer"),
-                    "post_create" => role == "worker",
-                    "post_list" => matches!(role.as_str(), "release" | "marketing"),
-                    "post_confirm" => role == "release",
-                    "post_edit" | "post_decide" | "post_receipt" => role == "marketing",
-                    "claim" | "complete" => role == "worker" && get(args, "agent") == actor,
-                    "decide" | "reviews" => role == "reviewer",
+                    Action::Tasks => matches!(role.as_str(), "worker" | "reviewer"),
+                    Action::PostCreate => role == "worker",
+                    Action::PostList => matches!(role.as_str(), "release" | "marketing"),
+                    Action::PostConfirm => role == "release",
+                    Action::PostEdit | Action::PostDecide | Action::PostReceipt => {
+                        role == "marketing"
+                    }
+                    Action::Claim | Action::Complete => {
+                        role == "worker" && get(args, "agent") == actor
+                    }
+                    Action::Decide | Action::Reviews => role == "reviewer",
                     _ => false,
                 },
             "permission denied",
@@ -431,16 +435,16 @@ impl Company {
         self.data.runs.push(run);
         Ok(json!({"id":id}))
     }
-    pub fn apply(&mut self, action: &str, a: &Args, time: i64, actor: &str) -> Answer {
+    pub fn apply(&mut self, action: Action, a: &Args, time: i64, actor: &str) -> Answer {
         let id = get(a, "id");
         let who = get(a, "agent");
         let task = get(a, "task");
         let f = |k: &str| get(a, k).to_string();
         match action {
-            "init" | "restore" | "skill" => {}
-            "permission" => self.change_access(a)?,
-            "connect" => self.connect(a)?,
-            "disconnect" => {
+            Action::Init | Action::Restore | Action::Skill => {}
+            Action::Permission => self.change_access(a)?,
+            Action::Connect => self.connect(a)?,
+            Action::Disconnect => {
                 self.clear_slots(who);
                 self.connections.remove(required(a, "agent")?);
                 for r in &mut self.data.runs {
@@ -449,18 +453,21 @@ impl Company {
                     }
                 }
             }
-            "spend-config" | "spend-reserve" | "spend-release" | "spend-settle" => {
-                if (!who.is_empty() || action == "spend-reserve")
+            Action::SpendConfig
+            | Action::SpendReserve
+            | Action::SpendRelease
+            | Action::SpendSettle => {
+                if (!who.is_empty() || action == Action::SpendReserve)
                     && self.agent(who)?.kind != "agent"
                 {
                     return Err("select an active agent".into());
                 }
-                if action == "spend-reserve" && self.data.paused {
+                if action == Action::SpendReserve && self.data.paused {
                     return Err("workspace paused".into());
                 }
                 return self.ledger.apply(action, a, time);
             }
-            "grant" => {
+            Action::Grant => {
                 check(
                     self.agent(id)?.kind == "human"
                         && id != "owner"
@@ -482,12 +489,12 @@ impl Company {
                 }
                 self.grants.insert(id.into(), f("role"));
             }
-            "revoke" => {
+            Action::Revoke => {
                 self.grants.remove(id);
                 self.board.revoke(id);
                 self.invalidate_reviewer(id);
             }
-            "agent" => {
+            Action::Agent => {
                 check(
                     !id.is_empty()
                         && !matches!(id, "owner" | "shared" | "private")
@@ -555,7 +562,7 @@ impl Company {
                     self.data.agents.push(x)
                 }
             }
-            "task" => {
+            Action::Task => {
                 required(a, "id")?;
                 let owner = f("owner");
                 if !owner.is_empty() {
@@ -585,7 +592,7 @@ impl Company {
                     self.data.tasks.push(t)
                 }
             }
-            "claim" | "complete" | "release" | "handoff" => {
+            Action::Claim | Action::Complete | Action::Release | Action::Handoff => {
                 self.agent(who)?;
                 let t = self
                     .data
@@ -594,7 +601,7 @@ impl Company {
                     .find(|x| x.id == task)
                     .ok_or("unknown task")?;
                 match action {
-                    "claim" => {
+                    Action::Claim => {
                         check(
                             t.status == "open" && (t.owner.is_empty() || t.owner == who),
                             "already assigned",
@@ -602,7 +609,7 @@ impl Company {
                         t.owner = who.into();
                         t.status = "claimed".into()
                     }
-                    "handoff" => {
+                    Action::Handoff => {
                         check(
                             t.status != "done"
                                 && self.data.messages.iter().filter(|x| x.task == task).count()
@@ -622,7 +629,7 @@ impl Company {
                     }
                     _ => {
                         check(t.status == "claimed" && t.owner == who, "not claimant")?;
-                        if action == "complete" {
+                        if action == Action::Complete {
                             t.status = "done".into()
                         } else {
                             t.status = "open".into();
@@ -631,7 +638,7 @@ impl Company {
                     }
                 }
             }
-            "ack" => {
+            Action::Ack => {
                 self.data
                     .messages
                     .iter_mut()
@@ -639,13 +646,15 @@ impl Company {
                     .ok_or("unknown message")?
                     .ack = true
             }
-            "review-skill" | "restore-skill" => {
-                self.activate_skill(a, action == "restore-skill")?
+            Action::ReviewSkill | Action::RestoreSkill => {
+                self.activate_skill(a, action == Action::RestoreSkill)?
             }
-            "note" | "note-pin" | "note-propose" => return self.change_memory(action, a, time),
-            "pause-all" => self.data.paused = true,
-            "resume" => self.data.paused = false,
-            "emergency" => {
+            Action::Note | Action::NotePin | Action::NotePropose => {
+                return self.change_memory(action, a, time);
+            }
+            Action::PauseAll => self.data.paused = true,
+            Action::Resume => self.data.paused = false,
+            Action::Emergency => {
                 self.local_slots.clear();
                 self.slot_epoch = uid();
                 self.data.paused = true;
@@ -655,15 +664,17 @@ impl Company {
                     }
                 }
             }
-            "budget" => {
+            Action::Budget => {
                 self.data.limit = required(a, "limit")?
                     .parse::<u32>()
                     .ok()
                     .filter(|x| *x > 0)
                     .ok_or("invalid limit")?
             }
-            "preview" | "start" => return self.request(a, time, action == "preview"),
-            "schedule" | "unschedule" => {
+            Action::Preview | Action::Start => {
+                return self.request(a, time, action == Action::Preview);
+            }
+            Action::Schedule | Action::Unschedule => {
                 required(a, "id")?;
                 self.generation += 1;
                 self.data.schedules.retain(|x| x.id != id);
@@ -676,7 +687,7 @@ impl Company {
                         r.status = "cancelled".into()
                     }
                 }
-                if action == "schedule" {
+                if action == Action::Schedule {
                     self.agent(who)?;
                     let s = Schedule {
                         id: id.into(),
@@ -697,8 +708,10 @@ impl Company {
                     self.data.schedules.push(s)
                 }
             }
-            "cancel" | "edit" | "result" | "decide" | "receipt" => {
-                if action != "cancel" && (action != "decide" || get(a, "decision") == "approved") {
+            Action::Cancel | Action::Edit | Action::Result | Action::Decide | Action::Receipt => {
+                if action != Action::Cancel
+                    && (action != Action::Decide || get(a, "decision") == "approved")
+                {
                     let r = self
                         .data
                         .runs
@@ -714,20 +727,20 @@ impl Company {
                     .find(|r| r.id == id)
                     .ok_or("unknown run")?;
                 match action {
-                    "cancel" => {
+                    Action::Cancel => {
                         check(live(r), "already finished")?;
                         r.status = "cancelled".into()
                     }
-                    "edit" | "result" => {
+                    Action::Edit | Action::Result => {
                         check(
-                            if action == "result" {
+                            if action == Action::Result {
                                 r.status == "manual"
                             } else {
                                 r.status == "succeeded" && r.receipt.is_empty()
                             },
                             "not editable",
                         )?;
-                        if action == "edit" {
+                        if action == Action::Edit {
                             check(
                                 a.get("fingerprint").is_none_or(|x| *x == r.fingerprint),
                                 "stale draft",
@@ -741,7 +754,7 @@ impl Company {
                             time,
                         )
                     }
-                    "decide" => {
+                    Action::Decide => {
                         check(
                             r.decision == "pending"
                                 && time < r.expires
@@ -767,23 +780,32 @@ impl Company {
                     }
                 }
             }
-            "worker-start" => self.worker = Some(required(a, "id")?.into()),
-            "worker-stop" => self.worker = None,
-            a1 if a1.starts_with("flow_") => {
+            Action::WorkerStart => self.worker = Some(required(a, "id")?.into()),
+            Action::WorkerStop => self.worker = None,
+            Action::FlowCreate | Action::FlowAdvance | Action::FlowCancel => {
                 check(
                     actor == "owner" && self.workspace == self.board.workspace,
                     "owner required",
                 )?;
                 return self.board.apply_local(
-                    a1,
+                    action,
                     a,
                     &self.data,
                     time,
                     &workflow_access(&self.data, &self.policy, &self.bindings),
                 );
             }
-            a1 if a1.starts_with("post_") => {
-                return self.board.apply_as(a1, a, &self.data.agents, time, actor);
+            Action::PostList
+            | Action::PostCreate
+            | Action::PostConfirm
+            | Action::PostEdit
+            | Action::PostDecide
+            | Action::PostReceipt
+            | Action::PostMetrics
+            | Action::PostReport => {
+                return self
+                    .board
+                    .apply_as(action, a, &self.data.agents, time, actor);
             }
             _ => return Err("unknown action".into()),
         }

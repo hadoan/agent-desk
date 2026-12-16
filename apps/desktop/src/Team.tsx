@@ -1,8 +1,8 @@
 import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { Clock3, Server } from "lucide-react";
-import { call, values, type Args, type Post } from "./api";
+import { call, values, type Fields, type Post } from "./api";
 import { Locale, useText } from "./i18n";
-import type { Task, Run } from "./generated";
+import type { Task, Run, TeamOperation } from "./generated";
 import { Badge, Card, Field, Json, Empty } from "./ui";
 
 type Review = Pick<
@@ -31,19 +31,7 @@ type TeamPost = Pick<
   | "team"
 >;
 type Lease = { task: string; token: string; end: number };
-type Query = "tasks" | "reviews" | "post_list" | "health";
-type Command =
-  | "claim"
-  | "lease"
-  | "complete"
-  | "relinquish"
-  | "decide"
-  | "post_create"
-  | "post_confirm"
-  | "post_edit"
-  | "post_decide"
-  | "post_receipt";
-type Send = (action: Command, args: Args) => void;
+type Send = (command: TeamOperation) => void;
 type View =
   | { kind: "tasks"; rows: Task[] }
   | { kind: "reviews"; rows: Review[] }
@@ -169,7 +157,7 @@ function useTeamText() {
       : (copy[key]?.[language === "de" ? 0 : 1] ?? t(key));
 }
 
-function failure(error: unknown, operation: Query | Command) {
+function failure(error: unknown, operation: TeamOperation["operation"]) {
   // Never put raw transport messages, credentials, or lease values into the DOM.
   const text =
     typeof error === "string"
@@ -226,7 +214,8 @@ function Decision({
                 key={label}
                 className={i === 0 ? "primary" : ""}
                 onClick={() =>
-                  send(post ? "post_decide" : "decide", {
+                  send({
+                    operation: post ? "post_decide" : "decide",
                     id,
                     fingerprint,
                     decision: choices[i],
@@ -245,14 +234,12 @@ function Decision({
 
 function Write({
   children,
-  action,
+  command,
   send,
-  extra = {},
 }: {
   children: ReactNode;
-  action: Command;
+  command: (pick: Fields) => TeamOperation;
   send: Send;
-  extra?: Args;
 }) {
   const t = useTeamText();
   const [confirm, review] = useState(false);
@@ -268,7 +255,7 @@ function Write({
           return;
         }
         review(false);
-        send(action, { ...values(e.currentTarget), ...extra });
+        send(command(values(e.currentTarget)));
       }}
     >
       {children}
@@ -329,12 +316,26 @@ function Release({ post: p, send }: { post: TeamPost; send: Send }) {
         )}
       </div>
       {edit === "release" && (
-        <Write action="post_confirm" send={send} extra={revision}>
+        <Write
+          command={(pick) => ({
+            operation: "post_confirm",
+            ...revision,
+            ...pick("live"),
+          })}
+          send={send}
+        >
           <Field name="live" label="Live confirmation" required />
         </Write>
       )}
       {edit === "marketing" && (
-        <Write action="post_edit" send={send} extra={revision}>
+        <Write
+          command={(pick) => ({
+            operation: "post_edit",
+            ...revision,
+            ...pick("copy", "destination"),
+          })}
+          send={send}
+        >
           <Field name="copy" label="Copy" kind="area" value={p.copy} required />
           <Field
             name="destination"
@@ -349,9 +350,19 @@ function Release({ post: p, send }: { post: TeamPost; send: Send }) {
       )}
       {!edit && p.status === "approved" && p.expires * 1000 > Date.now() && (
         <Write
-          action="post_receipt"
+          command={(pick) => ({
+            operation: "post_receipt",
+            id: p.id,
+            fingerprint: p.fingerprint,
+            ...pick(
+              "receipt",
+              "prepared_minutes",
+              "review_minutes",
+              "corrections",
+              "qualified",
+            ),
+          })}
           send={send}
-          extra={{ id: p.id, fingerprint: p.fingerprint }}
         >
           <Field name="receipt" label="Receipt" required />
           <Field
@@ -397,11 +408,11 @@ function LeaseActions({ lease, send }: { lease: Lease; send: Send }) {
         <button
           className="primary"
           disabled={!done}
-          onClick={() => send("complete", args)}
+          onClick={() => send({ operation: "complete", ...args })}
         >
           {t("Complete")}
         </button>
-        <button onClick={() => send("relinquish", args)}>
+        <button onClick={() => send({ operation: "relinquish", ...args })}>
           {t("Relinquish lease")}
         </button>
       </div>
@@ -442,8 +453,9 @@ function Session({ workspace }: { workspace: string }) {
     return () => clearInterval(timer);
   }, [lease]);
 
-  async function request(operation: Query | Command, args: Args = {}) {
+  async function request(args: TeamOperation) {
     if (lock.current || !valid) return;
+    const { operation } = args;
     if (new TextEncoder().encode(JSON.stringify(args)).length > 8192) {
       fail("Request too large. Shorten the submission.");
       return;
@@ -457,12 +469,12 @@ function Session({ workspace }: { workspace: string }) {
       if (lease && start >= lease.end) throw Error("expired");
       const result = await call<unknown>(workspace, "team-call", {
         ...args,
-        operation,
         device,
       });
       if (!result || typeof result !== "object") throw Error("invalid");
       if (operation === "health") {
-        const { capabilities } = result as { capabilities: string[] };
+        if (!("capabilities" in result)) throw Error("invalid");
+        const { capabilities } = result;
         if (
           !Array.isArray(capabilities) ||
           capabilities.some((c) => typeof c !== "string")
@@ -495,13 +507,13 @@ function Session({ workspace }: { workspace: string }) {
         setView({ kind: operation, rows: result });
         notify("This is a server snapshot. Reload to check for changes.");
       } else if (operation === "lease") {
-        const { lease: token, expires_in: ttl } = result as {
-          lease: string;
-          expires_in: number;
-        };
+        if (!("lease" in result) || !("expires_in" in result))
+          throw Error("invalid");
+        const { lease: token, expires_in: ttl } = result;
         if (
           typeof token !== "string" ||
           !devicePattern.test(token) ||
+          typeof ttl !== "number" ||
           !Number.isInteger(ttl) ||
           ttl <= 0 ||
           ttl > 90 ||
@@ -574,16 +586,28 @@ function Session({ workspace }: { workspace: string }) {
         </small>
         {!lease && (
           <div className="actions">
-            <button disabled={!valid} onClick={() => request("health")}>
+            <button
+              disabled={!valid}
+              onClick={() => request({ operation: "health" })}
+            >
               {t("Check service")}
             </button>
-            <button disabled={!valid} onClick={() => request("tasks")}>
+            <button
+              disabled={!valid}
+              onClick={() => request({ operation: "tasks" })}
+            >
               {t("Load tasks")}
             </button>
-            <button disabled={!valid} onClick={() => request("reviews")}>
+            <button
+              disabled={!valid}
+              onClick={() => request({ operation: "reviews" })}
+            >
               {t("Load reviews")}
             </button>
-            <button disabled={!valid} onClick={() => request("post_list")}>
+            <button
+              disabled={!valid}
+              onClick={() => request({ operation: "post_list" })}
+            >
               {t("Release queue")}
             </button>
             <button
@@ -626,12 +650,16 @@ function Session({ workspace }: { workspace: string }) {
                 {t("Acceptance criteria")} · {a.criteria}
               </p>
               {a.status === "open" && (
-                <button onClick={() => request("claim", { task: a.id })}>
+                <button
+                  onClick={() => request({ operation: "claim", task: a.id })}
+                >
                   {t("Claim")}
                 </button>
               )}
               {a.status === "claimed" && (
-                <button onClick={() => request("lease", { task: a.id })}>
+                <button
+                  onClick={() => request({ operation: "lease", task: a.id })}
+                >
                   {t("Request lease")}
                 </button>
               )}
@@ -659,7 +687,13 @@ function Session({ workspace }: { workspace: string }) {
           </>
         )}
         {view?.kind === "create" && (
-          <Write action="post_create" send={request}>
+          <Write
+            command={(pick) => ({
+              operation: "post_create",
+              ...pick("title", "destination", "copy", "evidence"),
+            })}
+            send={request}
+          >
             <Field label="Title" name="title" required />
             <Field label="Destination" name="destination" required />
             <Field label="Copy" name="copy" kind="area" required />

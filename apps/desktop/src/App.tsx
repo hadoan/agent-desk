@@ -12,12 +12,13 @@ import {
   SquareUser,
   UsersRound,
 } from "lucide-react";
-import { call, useRead, type Args } from "./api";
+import { call, useRead, type CommandArgs } from "./api";
 import type { Agent } from "./generated";
 import { languages, Locale, useText, type Language } from "./i18n";
 import { Alert, Brand } from "./ui";
 import { Desk } from "./Desk";
 import { PreferencesProvider } from "./Preferences";
+type Seats = Record<string, string>;
 const templates = [
   ["demo", "Open demo", "Try a sample task with the offline simulator.", Play],
   ["blank", "Blank", "Start with just an owner.", FolderPlus],
@@ -43,7 +44,7 @@ function Setup({
 }) {
   const t = useText();
   const [template, pick] = useState("demo");
-  const [overrides, assign] = useState<Args>({});
+  const [overrides, assign] = useState<Seats>({});
   const [definition, edit] = useState("");
   const [name, setName] = useState("");
   const [busy, wait] = useState(false);
@@ -53,7 +54,7 @@ function Setup({
   async function create() {
     wait(true);
     setError(undefined);
-    const args: Args = definition.trim()
+    const args: CommandArgs<"init"> = definition.trim()
       ? { template: "personal", definition }
       : { template, seed: template === "demo" ? "true" : "false" };
     if (!definition.trim() && Object.keys(overrides).length)
@@ -162,13 +163,14 @@ function Seats({
   assign,
 }: {
   template: string;
-  overrides: Args;
-  assign: (next: Args) => void;
+  overrides: Seats;
+  assign: (next: Seats) => void;
 }) {
   const t = useText();
-  const roles = useRead<{ agents: Agent[] }>("", "template-preview", {
-    template,
-  });
+  const roles = useRead<{ agents: Agent[] }>("", [
+    "template-preview",
+    { template },
+  ]);
   return (
     <section className="card seats">
       <h2>{t("Who holds each role?")}</h2>
@@ -203,7 +205,7 @@ function Session({
   language: Language;
   setLanguage: (l: Language) => void;
 }) {
-  const spaces = useRead<string[]>("", "workspaces");
+  const spaces = useRead<string[]>("", ["workspaces", {}]);
   const [current, select] = useState<string>();
   const t = useText();
   const workspace = current ?? spaces.data?.[0];

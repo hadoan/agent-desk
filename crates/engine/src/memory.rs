@@ -1,5 +1,6 @@
 //! Note lifecycle and explicit, offline extractive summaries.
 use crate::{Answer, Args, Company, Note, digest, get, live, required};
+use contracts::Action;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -118,7 +119,7 @@ impl Company {
         Ok(())
     }
 
-    pub fn change_memory(&mut self, action: &str, a: &Args, time: i64) -> Answer {
+    pub fn change_memory(&mut self, action: Action, a: &Args, time: i64) -> Answer {
         let id = required(a, "id")?;
         let existing = self.data.notes.iter().position(|n| n.id == id);
         if existing.is_none()
@@ -127,7 +128,7 @@ impl Company {
             return Err("invalid note ID".into());
         }
         self.check_version(id, a)?;
-        if action == "note-pin" {
+        if action == Action::NotePin {
             let index = existing.ok_or("unknown note")?;
             required(a, "pinned")?;
             let pinned = pin(a)?;
@@ -142,7 +143,7 @@ impl Company {
         if !matches!(scope, "private" | "shared") && self.agent(scope)?.kind != "agent" {
             return Err("select a role in this workspace".into());
         }
-        let note = if action == "note-propose" {
+        let note = if action == Action::NotePropose {
             let summary = self.summary(a, time)?;
             if existing.is_some() || summary["digest"] != required(a, "digest")? {
                 return Err("preview changed or note ID already used".into());

@@ -177,7 +177,7 @@ impl Post {
     fn apply(
         &mut self,
         workspace: &str,
-        action: &str,
+        action: contracts::Action,
         args: &Args,
         now: i64,
         actor: &str,
@@ -189,20 +189,22 @@ impl Post {
         if let Some(team) = &self.team {
             if team.withdrawn
                 || team.submitted_by == actor
-                || (action != "post_confirm"
+                || (action != contracts::Action::PostConfirm
                     && (team.confirmed_by.is_empty() || team.confirmed_by == actor))
             {
                 return Err("independent release confirmation required".into());
             }
-            if matches!(action, "post_edit" | "post_confirm")
-                && required(args, "revision", 10)? != self.revision.to_string()
+            if matches!(
+                action,
+                contracts::Action::PostEdit | contracts::Action::PostConfirm
+            ) && required(args, "revision", 10)? != self.revision.to_string()
             {
                 return Err("stale revision".into());
             }
-            if action == "post_decide" && team.edited_by.is_empty() {
+            if action == contracts::Action::PostDecide && team.edited_by.is_empty() {
                 return Err("marketing must prepare the final copy".into());
             }
-            if action == "post_receipt"
+            if action == contracts::Action::PostReceipt
                 && !self.history.last().is_some_and(|d| {
                     d.actor == actor && d.revision == self.revision && d.status == Approved
                 })
@@ -210,7 +212,7 @@ impl Post {
                 return Err("receipt requires the approving reviewer".into());
             }
         }
-        if action == "post_metrics" {
+        if action == contracts::Action::PostMetrics {
             if actor != "owner"
                 || self.team.is_some()
                 || self.status != Delivered
@@ -263,12 +265,12 @@ impl Post {
             return Err("receipt already recorded".into());
         }
         match action {
-            "post_confirm" | "post_edit" => {
+            contracts::Action::PostConfirm | contracts::Action::PostEdit => {
                 if self.revision >= 64 {
                     return Err("revision limit reached".into());
                 }
                 let previous = self.snapshot();
-                if action == "post_confirm" {
+                if action == contracts::Action::PostConfirm {
                     self.live = required(args, "live", 2048)?.into();
                     if let Some(team) = &mut self.team {
                         team.confirmed_by = actor.into();
@@ -294,7 +296,7 @@ impl Post {
                     self.fingerprint = self.digest(workspace);
                 }
             }
-            "post_decide" if self.status == Pending => {
+            contracts::Action::PostDecide if self.status == Pending => {
                 self.check(workspace, now, args)?;
                 self.status = match required(args, "decision", 16)? {
                     "approve" => Approved,
@@ -311,7 +313,7 @@ impl Post {
                     status: self.status.clone(),
                 });
             }
-            "post_receipt" if self.status == Approved => {
+            contracts::Action::PostReceipt if self.status == Approved => {
                 self.check(workspace, now, args)?;
                 let receipt = required(args, "receipt", 1024)?.to_owned();
                 let metrics = (
@@ -418,7 +420,7 @@ impl Board {
 
     pub(crate) fn apply_post(
         &mut self,
-        action: &str,
+        action: contracts::Action,
         args: &Args,
         now: i64,
     ) -> Result<Value, String> {
@@ -427,7 +429,7 @@ impl Board {
 
     pub(crate) fn post_as(
         &mut self,
-        action: &str,
+        action: contracts::Action,
         args: &Args,
         now: i64,
         actor: &str,
@@ -435,10 +437,10 @@ impl Board {
         if self.workspace.is_empty() {
             return Err("missing workspace".into());
         }
-        if action == "post_list" {
+        if action == contracts::Action::PostList {
             return Ok(self.post_list());
         }
-        if action == "post_create" {
+        if action == contracts::Action::PostCreate {
             if self.posts.len() >= 256 {
                 return Err("outbox limit".into());
             }
@@ -454,11 +456,11 @@ impl Board {
             self.posts.push(post);
             return Ok(json!({"id":id}));
         }
-        if action == "post_report" && actor == "owner" {
+        if action == contracts::Action::PostReport && actor == "owner" {
             return Ok(self.pilot(now));
         }
         let id = required(args, "id", 64)?;
-        if action == "post_receipt"
+        if action == contracts::Action::PostReceipt
             && self
                 .posts
                 .iter()
@@ -569,44 +571,58 @@ mod tests {
         .collect::<Args>();
         assert!(
             board
-                .apply_as("post_create", &args, &members, 1, "marketing")
+                .apply_as(
+                    contracts::Action::PostCreate,
+                    &args,
+                    &members,
+                    1,
+                    "marketing"
+                )
                 .is_err()
         );
         board
-            .apply_as("post_create", &args, &members, 1, "dev-1")
+            .apply_as(contracts::Action::PostCreate, &args, &members, 1, "dev-1")
             .unwrap();
-        assert!(board.apply("post_confirm", &args, &members, 2).is_err());
         assert!(
             board
-                .apply_as("post_confirm", &args, &members, 2, "dev-1")
+                .apply(contracts::Action::PostConfirm, &args, &members, 2)
+                .is_err()
+        );
+        assert!(
+            board
+                .apply_as(contracts::Action::PostConfirm, &args, &members, 2, "dev-1")
                 .is_err()
         );
         board
-            .apply_as("post_confirm", &args, &members, 2, "cto")
+            .apply_as(contracts::Action::PostConfirm, &args, &members, 2, "cto")
             .unwrap();
         assert!(
             board
-                .apply_as("post_edit", &args, &members, 3, "cmo")
+                .apply_as(contracts::Action::PostEdit, &args, &members, 3, "cmo")
                 .is_err()
         );
         args.insert("revision".into(), "2".into());
         assert!(
             board
-                .apply_as("post_edit", &args, &members, 3, "cto")
+                .apply_as(contracts::Action::PostEdit, &args, &members, 3, "cto")
                 .is_err()
         );
         board
-            .apply_as("post_edit", &args, &members, 3, "cmo")
+            .apply_as(contracts::Action::PostEdit, &args, &members, 3, "cmo")
             .unwrap();
         args.insert("revision".into(), "3".into());
         args.insert("fingerprint".into(), board.posts[0].fingerprint.clone());
-        assert!(board.apply("post_decide", &args, &members, 4).is_err());
+        assert!(
+            board
+                .apply(contracts::Action::PostDecide, &args, &members, 4)
+                .is_err()
+        );
         board
-            .apply_as("post_decide", &args, &members, 4, "cmo")
+            .apply_as(contracts::Action::PostDecide, &args, &members, 4, "cmo")
             .unwrap();
         assert!(
             board
-                .apply_as("post_receipt", &args, &members, 5, "ceo")
+                .apply_as(contracts::Action::PostReceipt, &args, &members, 5, "ceo")
                 .is_err()
         );
         let mut restored: Board =
@@ -616,7 +632,7 @@ mod tests {
         board.revoke("cmo");
         assert!(
             board
-                .apply_as("post_receipt", &args, &members, 6, "cmo")
+                .apply_as(contracts::Action::PostReceipt, &args, &members, 6, "cmo")
                 .is_err()
         );
         assert_eq!(board.posts[0].status, PostStatus::Draft);
@@ -645,30 +661,43 @@ mod tests {
         .into_iter()
         .map(|(k, v)| (k.into(), v.into()))
         .collect::<Args>();
-        b.apply_post("post_create", &a, 1).unwrap();
-        assert!(b.apply_post("post_decide", &a, 2).is_err());
-        assert!(b.apply_post("post_receipt", &a, 3).is_err());
-        b.apply_post("post_confirm", &a, 4).unwrap();
+        b.apply_post(contracts::Action::PostCreate, &a, 1).unwrap();
+        assert!(b.apply_post(contracts::Action::PostDecide, &a, 2).is_err());
+        assert!(b.apply_post(contracts::Action::PostReceipt, &a, 3).is_err());
+        b.apply_post(contracts::Action::PostConfirm, &a, 4).unwrap();
         for field in ["copy", "destination"] {
             a.insert("fingerprint".into(), b.posts[0].fingerprint.clone());
-            assert!(b.apply_post("post_decide", &a, 4 + 2 * DAY + 100).is_err());
-            b.apply_post("post_decide", &a, 5).unwrap();
+            assert!(
+                b.apply_post(contracts::Action::PostDecide, &a, 4 + 2 * DAY + 100)
+                    .is_err()
+            );
+            b.apply_post(contracts::Action::PostDecide, &a, 5).unwrap();
             a.insert(field.into(), format!("Edited {field}"));
-            b.apply_post("post_edit", &a, 5).unwrap();
-            assert!(b.apply_post("post_receipt", &a, 5).is_err());
-            assert!(b.apply_post("post_decide", &a, 5).is_err());
+            b.apply_post(contracts::Action::PostEdit, &a, 5).unwrap();
+            assert!(b.apply_post(contracts::Action::PostReceipt, &a, 5).is_err());
+            assert!(b.apply_post(contracts::Action::PostDecide, &a, 5).is_err());
         }
         a.insert("fingerprint".into(), b.posts[0].fingerprint.clone());
-        b.apply_post("post_decide", &a, 6).unwrap();
+        b.apply_post(contracts::Action::PostDecide, &a, 6).unwrap();
         let mut restored = b.clone();
         restored.freeze();
-        assert!(restored.apply_post("post_receipt", &a, 7).is_err());
-        restored.apply_post("post_confirm", &a, 8).unwrap();
-        assert!(restored.apply_post("post_decide", &a, 9).is_err());
+        assert!(
+            restored
+                .apply_post(contracts::Action::PostReceipt, &a, 7)
+                .is_err()
+        );
+        restored
+            .apply_post(contracts::Action::PostConfirm, &a, 8)
+            .unwrap();
+        assert!(
+            restored
+                .apply_post(contracts::Action::PostDecide, &a, 9)
+                .is_err()
+        );
         assert_eq!(b.posts[0].revisions[1].copy, "New dispatch view");
-        b.apply_post("post_receipt", &a, 7).unwrap();
-        assert!(b.apply_post("post_receipt", &a, 7).is_err());
-        let report = b.apply_post("post_report", &a, 8).unwrap();
+        b.apply_post(contracts::Action::PostReceipt, &a, 7).unwrap();
+        assert!(b.apply_post(contracts::Action::PostReceipt, &a, 7).is_err());
+        let report = b.apply_post(contracts::Action::PostReport, &a, 8).unwrap();
         assert_eq!(report["current"]["qualified"], 3);
         assert!(report["previous"]["qualified"].is_null());
         assert!(report["current"]["corrections"].is_null());

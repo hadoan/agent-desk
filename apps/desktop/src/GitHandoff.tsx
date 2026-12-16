@@ -1,6 +1,6 @@
 import { useContext, useState } from "react";
 import { Field, Json } from "./ui";
-import { values, type Save } from "./api";
+import { type CommandArgs, values, type Save } from "./api";
 import { Locale, useText } from "./i18n";
 
 interface Target {
@@ -143,7 +143,13 @@ export function GitHandoff({
   const [pull, setPull] = useState("");
   const [board, setBoard] = useState("");
   const [approved, allow] = useState(false);
-  const send = (phase: string, args: Record<string, string> = {}) =>
+  const send = (
+    phase: string,
+    args: Omit<
+      CommandArgs<"git-handoff">,
+      "task" | "head" | "version" | "phase"
+    > = {},
+  ) =>
     void save("git-handoff", {
       task,
       head,
@@ -172,7 +178,16 @@ export function GitHandoff({
               className="fields"
               onSubmit={(e) => {
                 e.preventDefault();
-                send("pin", values(e.currentTarget));
+                send(
+                  "pin",
+                  values(e.currentTarget)(
+                    "account",
+                    "repository",
+                    "repository_id",
+                    "project",
+                    "project_id",
+                  ),
+                );
               }}
             >
               <Field name="account" label={t("Account login")} required />
@@ -257,7 +272,8 @@ export function GitHandoff({
                 onChange={() => allow(false)}
                 onSubmit={(e) => {
                   e.preventDefault();
-                  const fields = values(e.currentTarget);
+                  const pick = values(e.currentTarget);
+                  const fields = pick("head", "base");
                   const target = {
                     ...h.target,
                     head: fields.head,
@@ -272,7 +288,7 @@ export function GitHandoff({
                       pull === "draft"
                         ? [
                             {
-                              url: fields.url,
+                              url: pick("url").url,
                               open: true,
                               draft: true,
                               head: target.head,
@@ -285,7 +301,7 @@ export function GitHandoff({
                           private: true,
                           editable: true,
                           linked: board !== "no",
-                          items: board === "item" ? [fields.item] : [],
+                          items: board === "item" ? [pick("item").item] : [],
                         }
                       : null,
                   };

@@ -71,27 +71,26 @@ impl Desk {
         self.as_member(q, "owner").await
     }
     pub async fn as_member(&self, q: Request, actor: &str) -> Answer {
-        let Request {
-            workspace: w,
-            action: a,
-            mut args,
-        } = q;
-        if args.len() > 40
-            || args.iter().map(|(k, v)| k.len() + v.len()).sum::<usize>() > 131072
-            || a.len() > 48
-        {
-            return Err("request too large".into());
-        }
+        self.submit_member(q.try_into()?, actor).await
+    }
+    pub async fn submit(&self, q: CommandRequest) -> Answer {
+        self.submit_member(q, "owner").await
+    }
+    pub async fn submit_member(&self, q: CommandRequest, actor: &str) -> Answer {
+        let w = q.workspace;
+        let a = q.command.action();
+        let mut args = q.command.into_fields();
+        CommandRequest::check_size(&args)?;
         if actor == "owner" {
-            match a.as_str() {
-                "doctor" => {
+            match a {
+                Action::Doctor => {
                     return Ok(
                         json!({"version":env!("CARGO_PKG_VERSION"),"root":self.root,"schema":4,"native_cleanup":{"startup":self.startup_cleanup,"current":Self::cleanup_native(&self.root).await},"health":self.integrity().await?,"warning":"Optional providers disabled. Select Manual or Demo."}),
                     );
                 }
-                "workspaces" => return Ok(json!(self.spaces().await?)),
-                "catalog" => return Ok(adapters::runtime::catalog()),
-                "template-preview" => {
+                Action::Workspaces => return Ok(json!(self.spaces().await?)),
+                Action::Catalog => return Ok(adapters::runtime::catalog()),
+                Action::TemplatePreview => {
                     return Ok(json!(planning::template(required(&args, "template")?)?));
                 }
                 _ => {}
@@ -100,28 +99,27 @@ impl Desk {
         if !slug(&w) {
             return Err("select a valid workspace".into());
         }
-        if matches!(
-            a.as_str(),
-            "connect"
-                | "disconnect"
-                | "provider-models"
-                | "identify-cli"
-                | "supervised-preview"
-                | "supervise"
-                | "local-slot-preview"
-                | "local-slot-grant"
-                | "local-slot-revoke"
-                | "mcp-profile"
-                | "mcp-preview"
-                | "mcp-echo"
-                | "permission"
-        ) {
-            if actor != "owner" {
-                return Err("permission denied".into());
-            }
-            ProviderCommand::parse(&a, &args)?;
+        if actor != "owner"
+            && matches!(
+                a,
+                Action::Connect
+                    | Action::Disconnect
+                    | Action::ProviderModels
+                    | Action::IdentifyCli
+                    | Action::SupervisedPreview
+                    | Action::Supervise
+                    | Action::LocalSlotPreview
+                    | Action::LocalSlotGrant
+                    | Action::LocalSlotRevoke
+                    | Action::McpProfile
+                    | Action::McpPreview
+                    | Action::McpEcho
+                    | Action::Permission
+            )
+        {
+            return Err("permission denied".into());
         }
-        if a == "start" {
+        if a == Action::Start {
             let ctx = execution::Context {
                 workspace: &w,
                 actor,
@@ -132,24 +130,24 @@ impl Desk {
                 .await;
         }
         let mut record = self.load(&w).await?;
-        let (mut state, v) = match (record.take(), a.as_str()) {
-            (None, "init") if actor == "owner" => (Company::create(&w, &args)?, 0),
-            (Some(_), "init") => return Err("already exists".into()),
+        let (mut state, v) = match (record.take(), a) {
+            (None, Action::Init) if actor == "owner" => (Company::create(&w, &args)?, 0),
+            (Some(_), Action::Init) => return Err("already exists".into()),
             (Some(x), _) => x,
             _ => return Err("workspace not found".into()),
         };
         let time = (self.clock)();
         if actor != "owner" {
-            state.authorize(actor, &a, &args)?;
-            if a == "complete" && get(&args, "version") != v.to_string() {
+            state.authorize(actor, a, &args)?;
+            if a == Action::Complete && get(&args, "version") != v.to_string() {
                 return Err("stale version".into());
             }
-            if a == "tasks" && get(&args, "version") == "true" {
+            if a == Action::Tasks && get(&args, "version") == "true" {
                 return Ok(json!({"tasks":state.data.tasks,"version":v.to_string()}));
             }
         }
-        match a.as_str() {
-            "note-history" => {
+        match a {
+            Action::NoteHistory => {
                 let id = required(&args, "id")?;
                 return Ok(json!(
                     state
@@ -160,8 +158,8 @@ impl Desk {
                         .collect::<Vec<_>>()
                 ));
             }
-            "export-memory" => return state.export_memory(&args),
-            "memory-file" => {
+            Action::ExportMemory => return state.export_memory(&args),
+            Action::MemoryFile => {
                 if required(&args, "confirm")? != w {
                     return Err("confirm workspace before exporting".into());
                 }
@@ -190,8 +188,10 @@ impl Desk {
                 file.sync_all().await.map_err(err)?;
                 return Ok(json!({"path":path,"privacy":"Private plaintext, keep on this device"}));
             }
-            "note-summary" => return state.summary(&args, time),
-            "note-remove" | "note" if a == "note-remove" || get(&args, "status") == "deleted" => {
+            Action::NoteSummary => return state.summary(&args, time),
+            Action::NoteRemove | Action::Note
+                if a == Action::NoteRemove || get(&args, "status") == "deleted" =>
+            {
                 state.check_removal(&args)?;
                 let backup = self.backup(&w, &state).await?;
                 state.remove_note(&args)?;
@@ -199,14 +199,14 @@ impl Desk {
                     .await?;
                 return Ok(json!({"removed":required(&args,"id")?,"backup":backup}));
             }
-            "export-skill" => {
+            Action::ExportSkill => {
                 let s = state.revision(required(&args, "id")?)?;
                 return Ok(
                     json!({"version":1,"id":s.id,"source_digest":s.digest,"files":{"SKILL.md":s.text},"mode":"text-only"}),
                 );
             }
-            "skill-test" => return state.skill_test(&args),
-            "restore-skill" => {
+            Action::SkillTest => return state.skill_test(&args),
+            Action::RestoreSkill => {
                 let hash = required(&args, "digest")?;
                 let skill = state.selected_skill(&args)?;
                 if state.manifests.contains_key(hash) {
@@ -218,14 +218,14 @@ impl Desk {
                     return Err("unavailable legacy snapshot".into());
                 }
             }
-            "inspect" => {
+            Action::Inspect => {
                 let path = PathBuf::from(required(&args, "path")?);
                 return tokio::task::spawn_blocking(move || adapters::git::inspect(&path))
                     .await
                     .map_err(err)?;
             }
-            "backup" => return self.backup(&w, &state).await,
-            "restore" => {
+            Action::Backup => return self.backup(&w, &state).await,
+            Action::Restore => {
                 if get(&args, "confirm") != w {
                     return Err("confirm workspace slug".into());
                 }
@@ -234,56 +234,66 @@ impl Desk {
                 state = restored;
                 state.freeze();
             }
-            "activity-settings" | "activity-config" | "activity-clear" | "activity-export"
-            | "activity-recover"
+            Action::ActivitySettings
+            | Action::ActivityConfig
+            | Action::ActivityClear
+            | Action::ActivityExport
+            | Action::ActivityRecover
                 if actor == "owner" =>
             {
-                return self.activity(&w, v, &a, &args, time).await;
+                return self.activity(&w, v, a, &args, time).await;
             }
-            "history" => {
+            Action::History => {
                 return self
                     .history(&w, get(&args, "before").parse().unwrap_or(i64::MAX))
                     .await;
             }
-            "git-plan" | "git-checkout" | "git-stage" | "git-diff" | "git-commit"
-            | "git-reconcile" | "git-handoff"
+            Action::GitPlan
+            | Action::GitCheckout
+            | Action::GitStage
+            | Action::GitDiff
+            | Action::GitCommit
+            | Action::GitReconcile
+            | Action::GitHandoff
                 if actor == "owner" =>
             {
-                return self.engineering(&w, state, v, &a, &args, time).await;
+                return self.engineering(&w, state, v, a, &args, time).await;
             }
-            "spend-entry" => return state.ledger.entry(required(&args, "run")?),
-            "spend-view" => return Ok(state.ledger.view(time)),
-            "provider-models" => return connections::discover(&args).await,
-            "identify-cli" => {
+            Action::SpendEntry => return state.ledger.entry(required(&args, "run")?),
+            Action::SpendView => return Ok(state.ledger.view(time)),
+            Action::ProviderModels => return connections::discover(&args).await,
+            Action::IdentifyCli => {
                 return tokio::task::spawn_blocking(move || connections::identify(&args))
                     .await
                     .map_err(err)?;
             }
-            "mcp-profile" | "mcp-preview" | "mcp-echo" if actor == "owner" => {
-                return self.mcp(&w, state, v, &a, &args, time).await;
+            Action::McpProfile | Action::McpPreview | Action::McpEcho if actor == "owner" => {
+                return self.mcp(&w, state, v, a, &args, time).await;
             }
-            "local-slot-preview" => return state.slot_preview(&args, time),
-            "local-slot-grant" | "local-slot-revoke" if actor == "owner" => {
+            Action::LocalSlotPreview => return state.slot_preview(&args, time),
+            Action::LocalSlotGrant | Action::LocalSlotRevoke if actor == "owner" => {
                 state
-                    .slot_change(&args, time, a == "local-slot-revoke")
+                    .slot_change(&args, time, a == Action::LocalSlotRevoke)
                     .await?;
-                self.save(&w, v, &mut state, &a, actor, time).await?;
+                self.save(&w, v, &mut state, a.name(), actor, time).await?;
                 return Ok(json!({"updated":true}));
             }
-            "supervised-preview" => return state.preview_supervised(required(&args, "id")?, time),
-            "supervise" => return self.supervise(&w, state, v, &args, time).await,
-            "state" => {
+            Action::SupervisedPreview => {
+                return state.preview_supervised(required(&args, "id")?, time);
+            }
+            Action::Supervise => return self.supervise(&w, state, v, &args, time).await,
+            Action::State => {
                 let mut data = state.view()?;
                 data["events"] = self.activity_rows(&w, v.saturating_add(1), 250).await?;
                 data["spend"] = state.ledger.view(time);
                 return Ok(data);
             }
-            "team-call" if actor == "owner" => return self.team_call(args).await,
-            "post_list" => return Ok(state.board.post_list()),
-            "post_report" if actor == "owner" => return Ok(state.board.pilot(time)),
-            "worker-status" => return Ok(json!({"worker":state.worker})),
-            "tasks" => return Ok(json!(state.data.tasks)),
-            "reviews" => {
+            Action::TeamCall if actor == "owner" => return self.team_call(args).await,
+            Action::PostList => return Ok(state.board.post_list()),
+            Action::PostReport if actor == "owner" => return Ok(state.board.pilot(time)),
+            Action::WorkerStatus => return Ok(json!({"worker":state.worker})),
+            Action::Tasks => return Ok(json!(state.data.tasks)),
+            Action::Reviews => {
                 return Ok(json!(
                     state
                         .data
@@ -293,20 +303,20 @@ impl Desk {
                         .collect::<Vec<_>>()
                 ));
             }
-            "brief" => return Ok(state.brief()),
-            "export-template" => {
+            Action::Brief => return Ok(state.brief()),
+            Action::ExportTemplate => {
                 return Ok(json!(planning::export_template(
                     &state.data.agents,
                     &state.data.schedules
                 )?));
             }
-            "next" => {
+            Action::Next => {
                 return Ok(json!(planning::next(
                     state.schedule(required(&args, "id")?)?,
                     time
                 )?));
             }
-            "schedule-preview" => {
+            Action::SchedulePreview => {
                 let mut slots = vec![];
                 for s in &state.data.schedules {
                     for t in planning::preview(s, required(&args, "date")?)? {
@@ -316,20 +326,20 @@ impl Desk {
                 slots.sort_by_key(|x| x["utc"].as_i64());
                 return Ok(json!(slots));
             }
-            "skill" => {
+            Action::Skill => {
                 let fields = args.clone();
                 let package = tokio::task::spawn_blocking(move || knowledge::package(&fields))
                     .await
                     .map_err(err)??;
                 state.import_package(&args, package)?;
             }
-            "discover" => {
+            Action::Discover => {
                 let folder = PathBuf::from(required(&args, "path")?);
                 return tokio::task::spawn_blocking(move || adapters::skills::discover(&folder))
                     .await
                     .map_err(err)?;
             }
-            "archive-skill" => {
+            Action::ArchiveSkill => {
                 let s = state.revision(required(&args, "id")?)?;
                 if required(&args, "digest")? != s.digest {
                     return Err("reviewed revision changed".into());
@@ -349,17 +359,17 @@ impl Desk {
                     json!({"path":path,"privacy":"Unencrypted package, includes all selected assets"}),
                 );
             }
-            "preview" => {
+            Action::Preview => {
                 state.verify_source(&args)?;
             }
-            "claim" if actor != "owner" => {
+            Action::Claim if actor != "owner" => {
                 args.insert("agent".into(), actor.into());
             }
             _ => {}
         }
-        let result = state.apply(&a, &args, time, actor)?;
-        if a != "preview" {
-            self.save(&w, v, &mut state, &a, actor, time).await?;
+        let result = state.apply(a, &args, time, actor)?;
+        if a != Action::Preview {
+            self.save(&w, v, &mut state, a.name(), actor, time).await?;
         }
         Ok(result)
     }

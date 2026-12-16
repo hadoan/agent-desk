@@ -19,7 +19,7 @@ struct Frame<T> {
 }
 #[derive(Serialize, Deserialize)]
 enum Operation {
-    Call(Request),
+    Call(Box<CommandRequest>),
     Tick(String),
     TickAll,
     Register(String, String),
@@ -52,107 +52,107 @@ async fn write<T: Serialize>(
     io.write_u32(bytes.len() as u32).await.map_err(err)?;
     io.write_all(&bytes).await.map_err(err)
 }
-fn allowed(action: &str) -> bool {
+fn allowed(action: Action) -> bool {
     matches!(
         action,
-        "doctor"
-            | "workspaces"
-            | "catalog"
-            | "template-preview"
-            | "init"
-            | "state"
-            | "team-call"
-            | "history"
-            | "activity-settings"
-            | "activity-config"
-            | "activity-clear"
-            | "activity-export"
-            | "activity-recover"
-            | "tasks"
-            | "reviews"
-            | "start"
-            | "preview"
-            | "brief"
-            | "next"
-            | "schedule-preview"
-            | "inspect"
-            | "backup"
-            | "restore"
-            | "export-template"
-            | "skill"
-            | "discover"
-            | "archive-skill"
-            | "export-skill"
-            | "skill-test"
-            | "review-skill"
-            | "restore-skill"
-            | "note"
-            | "note-history"
-            | "note-summary"
-            | "note-propose"
-            | "note-pin"
-            | "note-remove"
-            | "export-memory"
-            | "memory-file"
-            | "agent"
-            | "task"
-            | "claim"
-            | "release"
-            | "complete"
-            | "handoff"
-            | "ack"
-            | "pause-all"
-            | "resume"
-            | "emergency"
-            | "budget"
-            | "schedule"
-            | "unschedule"
-            | "cancel"
-            | "edit"
-            | "result"
-            | "decide"
-            | "receipt"
-            | "grant"
-            | "permission"
-            | "git-plan"
-            | "git-checkout"
-            | "git-stage"
-            | "git-diff"
-            | "git-commit"
-            | "git-reconcile"
-            | "git-handoff"
-            | "spend-entry"
-            | "spend-view"
-            | "spend-config"
-            | "spend-reserve"
-            | "spend-settle"
-            | "spend-release"
-            | "connect"
-            | "disconnect"
-            | "identify-cli"
-            | "provider-models"
-            | "mcp-profile"
-            | "mcp-preview"
-            | "mcp-echo"
-            | "local-slot-preview"
-            | "local-slot-grant"
-            | "local-slot-revoke"
-            | "supervised-preview"
-            | "supervise"
-            | "post_list"
-            | "revoke"
-            | "worker-stop"
-            | "worker-status"
-            | "flow_create"
-            | "flow_cancel"
-            | "flow_advance"
-            | "post_create"
-            | "post_confirm"
-            | "post_edit"
-            | "post_decide"
-            | "post_receipt"
-            | "post_metrics"
-            | "post_report"
+        Action::Doctor
+            | Action::Workspaces
+            | Action::Catalog
+            | Action::TemplatePreview
+            | Action::Init
+            | Action::State
+            | Action::TeamCall
+            | Action::History
+            | Action::ActivitySettings
+            | Action::ActivityConfig
+            | Action::ActivityClear
+            | Action::ActivityExport
+            | Action::ActivityRecover
+            | Action::Tasks
+            | Action::Reviews
+            | Action::Start
+            | Action::Preview
+            | Action::Brief
+            | Action::Next
+            | Action::SchedulePreview
+            | Action::Inspect
+            | Action::Backup
+            | Action::Restore
+            | Action::ExportTemplate
+            | Action::Skill
+            | Action::Discover
+            | Action::ArchiveSkill
+            | Action::ExportSkill
+            | Action::SkillTest
+            | Action::ReviewSkill
+            | Action::RestoreSkill
+            | Action::Note
+            | Action::NoteHistory
+            | Action::NoteSummary
+            | Action::NotePropose
+            | Action::NotePin
+            | Action::NoteRemove
+            | Action::ExportMemory
+            | Action::MemoryFile
+            | Action::Agent
+            | Action::Task
+            | Action::Claim
+            | Action::Release
+            | Action::Complete
+            | Action::Handoff
+            | Action::Ack
+            | Action::PauseAll
+            | Action::Resume
+            | Action::Emergency
+            | Action::Budget
+            | Action::Schedule
+            | Action::Unschedule
+            | Action::Cancel
+            | Action::Edit
+            | Action::Result
+            | Action::Decide
+            | Action::Receipt
+            | Action::Grant
+            | Action::Permission
+            | Action::GitPlan
+            | Action::GitCheckout
+            | Action::GitStage
+            | Action::GitDiff
+            | Action::GitCommit
+            | Action::GitReconcile
+            | Action::GitHandoff
+            | Action::SpendEntry
+            | Action::SpendView
+            | Action::SpendConfig
+            | Action::SpendReserve
+            | Action::SpendSettle
+            | Action::SpendRelease
+            | Action::Connect
+            | Action::Disconnect
+            | Action::IdentifyCli
+            | Action::ProviderModels
+            | Action::McpProfile
+            | Action::McpPreview
+            | Action::McpEcho
+            | Action::LocalSlotPreview
+            | Action::LocalSlotGrant
+            | Action::LocalSlotRevoke
+            | Action::SupervisedPreview
+            | Action::Supervise
+            | Action::PostList
+            | Action::Revoke
+            | Action::WorkerStop
+            | Action::WorkerStatus
+            | Action::FlowCreate
+            | Action::FlowCancel
+            | Action::FlowAdvance
+            | Action::PostCreate
+            | Action::PostConfirm
+            | Action::PostEdit
+            | Action::PostDecide
+            | Action::PostReceipt
+            | Action::PostMetrics
+            | Action::PostReport
     )
 }
 fn lock(root: &std::path::Path, name: &str) -> Answer<Option<File>> {
@@ -170,10 +170,10 @@ fn lock(root: &std::path::Path, name: &str) -> Answer<Option<File>> {
 }
 async fn dispatch(d: &Desk, op: Operation) -> Answer {
     match op {
-        Operation::Call(q) if allowed(&q.action) => {
-            let status = q.action == "worker-status";
+        Operation::Call(q) if allowed(q.command.action()) => {
+            let status = q.command.action() == Action::WorkerStatus;
             let w = q.workspace.clone();
-            let mut result = d.call(q).await?;
+            let mut result = d.submit(*q).await?;
             if status {
                 if lock(&d.root, &format!("headless-{w}.local"))?.is_some() {
                     result["worker"] = Value::Null;
@@ -188,12 +188,8 @@ async fn dispatch(d: &Desk, op: Operation) -> Answer {
                 && slug(&w)
                 && lock(&d.root, &format!("headless-{w}.local"))?.is_none() =>
         {
-            d.call(Request {
-                workspace: w,
-                action: "worker-start".into(),
-                args: Args::from([("id".into(), id)]),
-            })
-            .await
+            d.submit(CommandRequest::new(w, DeskCommand::WorkerStart { id }))
+                .await
         }
         Operation::Tick(w) => d.tick(&w).await,
         Operation::TickAll => {
@@ -297,7 +293,7 @@ impl Local {
                 && let Some(file) = lock(&self.root, "broker.local")?
             {
                 if !self.persistent {
-                    if matches!(&op,Operation::Call(q) if q.action=="supervise") {
+                    if matches!(&op,Operation::Call(q) if q.command.action()==Action::Supervise) {
                         return Err(
                             "open desktop or start worker before supervised dispatch".into()
                         );
@@ -356,7 +352,10 @@ impl Local {
         Err("broker unavailable".into())
     }
     pub async fn call(&self, q: Request) -> Answer {
-        self.route(Operation::Call(q)).await
+        self.submit(q.try_into()?).await
+    }
+    pub async fn submit(&self, q: CommandRequest) -> Answer {
+        self.route(Operation::Call(Box::new(q))).await
     }
     pub async fn tick(&self, w: &str) -> Answer {
         self.route(Operation::Tick(w.into())).await
@@ -378,11 +377,7 @@ impl Local {
             .await?;
         loop {
             let status = self
-                .call(Request {
-                    workspace: w.into(),
-                    action: "worker-status".into(),
-                    args: Args::new(),
-                })
+                .submit(CommandRequest::new(w.into(), DeskCommand::WorkerStatus {}))
                 .await?;
             if status["worker"] != id {
                 return Ok(json!("stopped"));

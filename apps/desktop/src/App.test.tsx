@@ -11,7 +11,7 @@ import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { invoke } from "@tauri-apps/api/core";
 import { App } from "./App";
-import type { Request, Run } from "./generated";
+import type { Run } from "./generated";
 import type { Snapshot } from "./api";
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 // Native compilation may saturate the shared Windows runner during UI tests.
@@ -32,7 +32,7 @@ afterEach(() => {
   localStorage.clear();
 });
 function fixture(spaces: string[] = []) {
-  const requests: Request[] = [];
+  const requests: { workspace: string; action: string; args: object }[] = [];
   const s: Snapshot = {
     agents: [
       {
@@ -92,7 +92,22 @@ function fixture(spaces: string[] = []) {
   };
   vi.mocked(invoke).mockImplementation(async (cmd, params) => {
     expect(cmd).toBe("desk");
-    const r = params as Request;
+    if (
+      !params ||
+      !("workspace" in params) ||
+      typeof params.workspace !== "string" ||
+      !("action" in params) ||
+      typeof params.action !== "string" ||
+      !("args" in params) ||
+      !params.args ||
+      typeof params.args !== "object"
+    )
+      throw Error("missing envelope");
+    const r = {
+      workspace: params.workspace,
+      action: params.action,
+      args: params.args,
+    };
     requests.push(r);
     switch (r.action) {
       case "workspaces":
@@ -192,8 +207,10 @@ describe("desktop actions", () => {
     expect(document.activeElement).toBe(second);
     await user.click(dialog.getByRole("button", { name: "Save" }));
     const args = requests.find((r) => r.action === "flow_create")?.args;
-    expect(args?.name).toBe("Review");
-    expect(JSON.parse(args!.steps!)).toMatchObject([
+    expect(args).toMatchObject({ name: "Review" });
+    if (!args || !("steps" in args) || typeof args.steps !== "string")
+      throw Error("missing steps");
+    expect(JSON.parse(args.steps)).toMatchObject([
       { title: "Design", after: [] },
       { title: "Research", after: [] },
     ]);

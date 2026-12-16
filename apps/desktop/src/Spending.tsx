@@ -124,7 +124,14 @@ export function Spending({ s, save }: { s: Snapshot; save: Save }) {
         </small>
         <Submit
           save={save}
-          action="spend-config"
+          command={(pick) => [
+            "spend-config",
+            {
+              ...(scope ? { agent: scope } : {}),
+              ...(configured ? { currency } : pick("currency")),
+              ...pick("monthly", "per_run", "alert_percent"),
+            },
+          ]}
           confirm
           key={JSON.stringify([
             scope,
@@ -133,10 +140,6 @@ export function Spending({ s, save }: { s: Snapshot; save: Save }) {
             totals?.per_run,
             totals?.alert_percent,
           ])}
-          extra={{
-            ...(scope ? { agent: scope } : {}),
-            ...(configured ? { currency } : {}),
-          }}
         >
           {!configured && (
             <Field

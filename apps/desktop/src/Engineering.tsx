@@ -192,7 +192,10 @@ function Plan({
       aria-label={t("Preview ticket")}
       onSubmit={(e) => {
         e.preventDefault();
-        void save("git-plan", { ...values(e.currentTarget), task });
+        void save("git-plan", {
+          ...values(e.currentTarget)("path", "parent", "issue", "tests"),
+          task,
+        });
       }}
     >
       <small className="wide">
@@ -366,7 +369,7 @@ function Stage({ ticket, save, workspace }: TicketProps) {
         if (!verified || !valid || busy) return;
         attest(false);
         void save("git-stage", {
-          ...values(e.currentTarget),
+          ...values(e.currentTarget)("evidence"),
           file: paths.join("\n"),
           task: ticket.task,
         });
@@ -666,11 +669,11 @@ export function Engineering({ s, workspace, save }: Props) {
   const choices = s.tasks.filter((a) => claimed(a) || byTask.has(a.id));
   const task = choices.find((a) => a.id === id);
   const ticket = task ? byTask.get(task.id) : undefined;
-  const submit: Save = async (action, args) => {
+  const submit: Save = async (...command) => {
     if (busy) return;
     wait(true);
     try {
-      await save(action, args);
+      await save(...command);
     } finally {
       wait(false);
     }

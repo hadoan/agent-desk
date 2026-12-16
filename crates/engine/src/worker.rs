@@ -141,7 +141,7 @@ impl Desk {
                 ]);
                 action = if c.verify_source(&args).is_ok()
                     && c.replay(&args)?.is_none()
-                    && let Ok(started) = c.apply("start", &args, time, "scheduler")
+                    && let Ok(started) = c.apply(contracts::Action::Start, &args, time, "scheduler")
                 {
                     if let Some(Ok(mut dispatch)) = slot {
                         dispatch.id = started["id"].as_str().ok_or("missing run")?.to_owned();
@@ -255,11 +255,10 @@ impl Desk {
     }
     pub async fn worker(&self, w: &str) -> Answer {
         let id = uid();
-        self.call(Request {
-            workspace: w.into(),
-            action: "worker-start".into(),
-            args: Args::from([("id".into(), id.clone())]),
-        })
+        self.submit(CommandRequest::new(
+            w.into(),
+            DeskCommand::WorkerStart { id: id.clone() },
+        ))
         .await?;
         while self
             .load(w)

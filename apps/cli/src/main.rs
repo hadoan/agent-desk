@@ -1,5 +1,5 @@
 use clap::{Parser, Subcommand};
-use contracts::{Fault, Request};
+use contracts::{Action as Key, CommandRequest, Fault};
 use engine::{Answer, Args, Local};
 use serde_json::{Value, json};
 
@@ -108,40 +108,40 @@ async fn execute(c: Cli) -> Answer {
     let mut fields = Args::new();
     let mut projection = "";
     let a = match c.command {
-        Doctor => "doctor",
-        Workspaces => "workspaces",
-        Brief => "brief",
-        PauseAll => "pause-all",
-        Resume => "resume",
-        Emergency => "emergency",
-        Backup => "backup",
+        Doctor => Key::Doctor,
+        Workspaces => Key::Workspaces,
+        Brief => Key::Brief,
+        PauseAll => Key::PauseAll,
+        Resume => Key::Resume,
+        Emergency => Key::Emergency,
+        Backup => Key::Backup,
         Demo(self::Demo::Init { template }) => {
             fields.insert("template".into(), template);
-            "init"
+            Key::Init
         }
         Schedule(self::Schedule::Preview { date }) => {
             fields.insert("date".into(), date);
-            "schedule-preview"
+            Key::SchedulePreview
         }
         Agent(_) => {
             projection = "agents";
-            "state"
+            Key::State
         }
         Skill(_) => {
             projection = "skills";
-            "state"
+            Key::State
         }
         Logs => {
             projection = "events";
-            "state"
+            Key::State
         }
         Inbox(_) => {
             projection = "inbox";
-            "state"
+            Key::State
         }
         Run(self::Run::Preview { agent, task }) => {
             fields.extend([("agent".into(), agent), ("task".into(), task)]);
-            "preview"
+            Key::Preview
         }
         Run(self::Run::Start {
             agent,
@@ -155,46 +155,56 @@ async fn execute(c: Cli) -> Answer {
                 ("runtime".into(), runtime),
                 ("key".into(), key),
             ]);
-            "start"
+            Key::Start
         }
         Run(self::Run::Cancel { id }) => {
             fields.insert("id".into(), id);
-            "cancel"
+            Key::Cancel
         }
         Worker(self::Worker::Once) => return d.tick(&w).await,
         Worker(self::Worker::Start) => return d.worker(&w).await,
-        Worker(self::Worker::Stop) => "worker-stop",
-        Worker(self::Worker::Status) => "worker-status",
+        Worker(self::Worker::Stop) => Key::WorkerStop,
+        Worker(self::Worker::Status) => Key::WorkerStatus,
         Action {
             action,
             stdin,
             fields: input,
         } => {
+            let action = action.parse()?;
+            if matches!(
+                action,
+                Key::WorkerStart
+                    | Key::Quit
+                    | Key::DesktopSettings
+                    | Key::DesktopStartup
+                    | Key::DesktopShortcut
+            ) {
+                return Err("unsupported CLI action".into());
+            }
             if stdin {
                 use std::io::Read;
-                fields = serde_json::from_reader(std::io::stdin().take(131073))
-                    .map_err(|_| "expected JSON string map")?
+                let mut bytes = Vec::new();
+                std::io::stdin()
+                    .take(131073)
+                    .read_to_end(&mut bytes)
+                    .map_err(|_| "stdin unavailable")?;
+                if bytes.len() > 131072 {
+                    return Err("request too large".into());
+                }
+                fields = serde_json::from_slice::<contracts::CommandFields>(&bytes)
+                    .map_err(|_| "expected distinct JSON string fields")?
+                    .0;
             }
             for item in input {
                 let (k, v) = item.split_once('=').ok_or("expected FIELD=VALUE")?;
-                fields.insert(k.into(), v.into());
+                if fields.insert(k.into(), v.into()).is_some() {
+                    return Err("duplicate field".into());
+                }
             }
-            return d
-                .call(Request {
-                    workspace: w,
-                    action,
-                    args: fields,
-                })
-                .await;
+            action
         }
     };
-    let v = d
-        .call(Request {
-            workspace: w,
-            action: a.into(),
-            args: fields,
-        })
-        .await?;
+    let v = d.submit(CommandRequest::parse(w, a, fields)?).await?;
     Ok(match projection {
         "" => v,
         "inbox" => {

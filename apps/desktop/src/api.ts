@@ -1,7 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useQuery } from "@tanstack/react-query";
-import type { ProviderCommand, Skill, State } from "./generated";
-export type Args = Record<string, string>;
+import type { DeskCommand, Skill, State } from "./generated";
 export interface Step {
   failures?: string[];
   when: string;
@@ -122,7 +121,7 @@ export type Snapshot = State & {
     tokens?: number | null;
     skill_digest: string;
   }[];
-  grants?: Args;
+  grants?: Record<string, string>;
   board: { flows: Flow[]; posts: Post[] };
 };
 export type Start = { utc: number; local: string; brief: boolean };
@@ -142,41 +141,61 @@ export type Adapter = {
   mode: string;
   detail: string;
 };
-export function call<T>(workspace: string, action: string, args: Args = {}) {
-  return invoke<T>("desk", { workspace, action, args });
-}
-type CommandTuple<T> = T extends ProviderCommand
-  ? [T["action"], T["args"]]
+// Distribute over the generated union so an action and its arguments always
+// travel together, including through save wrappers and deferred query calls.
+type CommandTuple<T> = T extends DeskCommand
+  ? [action: T["action"], args: T["args"]]
   : never;
-export function callProvider<T>(
-  workspace: string,
-  ...[action, args]: CommandTuple<ProviderCommand>
-) {
-  return call<T>(workspace, action, args);
+export type Command = CommandTuple<DeskCommand>;
+export type CommandArgs<A extends DeskCommand["action"]> = Extract<
+  DeskCommand,
+  { action: A }
+>["args"];
+export function call<T>(workspace: string, ...[action, args]: Command) {
+  return invoke<T>("desk", { workspace, action, args });
 }
 export function useRead<T>(
   workspace: string,
-  action: string,
-  args: Args = {},
+  command: Command,
   interval: number | false = false,
   background = false,
 ) {
   return useQuery({
-    queryKey: [workspace, action, args],
-    queryFn: () => call<T>(workspace, action, args),
+    queryKey: [workspace, ...command],
+    queryFn: () => call<T>(workspace, ...command),
     refetchInterval: interval,
     refetchIntervalInBackground: background,
     retry: false,
   });
 }
-export type Save = (action: string, args?: Args) => Promise<void>;
+export type Save = (...command: Command) => Promise<void>;
 export const stamp = (n: number) =>
   new Date(n * 1000).toLocaleString(document.documentElement.lang, {
     dateStyle: "medium",
     timeStyle: "short",
   });
-export const values = (form: HTMLFormElement) =>
-  Object.fromEntries(new FormData(form)) as Args;
+function hasText<K extends string>(
+  fields: Record<string, FormDataEntryValue | null>,
+  names: K[],
+): fields is Record<K, string> {
+  return names.every((name) => typeof fields[name] === "string");
+}
+// Send only declared controls. An absent input, duplicate, or file must never
+// silently become a command argument.
+export function values(form: HTMLFormElement) {
+  const data = new FormData(form);
+  return <K extends string>(...names: K[]): Record<K, string> => {
+    const fields = Object.fromEntries(
+      names.map((name) => {
+        const entries = data.getAll(name);
+        return [name, entries.length === 1 ? entries[0] : null] as const;
+      }),
+    );
+    if (!hasText(fields, names)) throw new Error("Invalid form fields");
+    return fields;
+  };
+}
+export type Fields = ReturnType<typeof values>;
 export function problem(error: unknown) {
   return typeof error === "string"
     ? error

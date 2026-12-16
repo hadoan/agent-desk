@@ -5,9 +5,11 @@ use axum::{
     http::{HeaderMap, StatusCode, header},
     routing::{get, post},
 };
-use contracts::Request;
+use contracts::{
+    CommandRequest, DeskCommand,
+    team::{HttpFields, MAX_BODY, TeamOperation},
+};
 use engine::Desk;
-use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
@@ -25,27 +27,6 @@ fn fail(code: StatusCode, message: &str) -> Failure {
         code,
         Json(json!({"version":1,"code":message,"correlation":Uuid::new_v4().to_string()})),
     )
-}
-
-#[derive(Default, Deserialize)]
-#[serde(deny_unknown_fields, default)]
-struct Input {
-    task: String,
-    id: String,
-    decision: String,
-    fingerprint: String,
-    lease: String,
-    title: String,
-    copy: String,
-    destination: String,
-    evidence: String,
-    live: String,
-    revision: String,
-    receipt: String,
-    qualified: String,
-    prepared_minutes: String,
-    review_minutes: String,
-    corrections: String,
 }
 
 struct Lease {
@@ -97,22 +78,10 @@ impl Service {
         .ok_or_else(denied)
     }
 
-    async fn query(
-        &self,
-        d: &Enrollment,
-        action: &str,
-        fields: &[(&str, &str)],
-    ) -> Result<Value, Failure> {
-        let q = Request {
-            action: action.into(),
-            workspace: d.workspace.clone(),
-            args: fields
-                .iter()
-                .map(|(k, v)| (k.to_string(), v.to_string()))
-                .collect(),
-        };
+    async fn query(&self, d: &Enrollment, command: DeskCommand) -> Result<Value, Failure> {
+        let q = CommandRequest::new(d.workspace.clone(), command);
         self.desk
-            .as_member(q, &d.actor)
+            .submit_member(q, &d.actor)
             .await
             .map_err(|e| match e.as_str() {
                 "membership revoked" | "permission denied" | "inactive or unknown member" => {
@@ -123,7 +92,14 @@ impl Service {
     }
 
     async fn lease(&self, d: &Enrollment, task: &str) -> Result<Value, Failure> {
-        let current = self.query(d, "tasks", &[("version", "true")]).await?;
+        let current = self
+            .query(
+                d,
+                DeskCommand::Tasks {
+                    version: Some("true".into()),
+                },
+            )
+            .await?;
         let conflict = || fail(StatusCode::CONFLICT, "claim_required");
         if !current["tasks"].as_array().is_some_and(|rows| {
             rows.iter()
@@ -160,20 +136,26 @@ impl Service {
         Ok(json!({"lease":token,"expires_in":TTL.as_secs()}))
     }
 
-    async fn consume(&self, d: &Enrollment, input: Input, finish: bool) -> Result<Value, Failure> {
+    async fn consume(
+        &self,
+        d: &Enrollment,
+        task: String,
+        lease: String,
+        finish: bool,
+    ) -> Result<Value, Failure> {
         let stale = || fail(StatusCode::CONFLICT, "stale_lease");
         let version = {
             let mut leases = self.leases.lock().await;
-            let l = leases.get(&input.lease).ok_or_else(stale)?;
+            let l = leases.get(&lease).ok_or_else(stale)?;
             if !l.valid()
                 || l.actor != d.actor
                 || l.workspace != d.workspace
                 || l.device != d.device
-                || l.task != input.task
+                || l.task != task
             {
                 return Err(stale());
             }
-            leases.remove(&input.lease).ok_or_else(stale)?.version
+            leases.remove(&lease).ok_or_else(stale)?.version
         };
         if !finish {
             return Ok(json!({"revoked":true}));
@@ -182,12 +164,11 @@ impl Service {
         // On uncertainty re-read tasks before requesting another lease.
         self.query(
             d,
-            "complete",
-            &[
-                ("task", &input.task),
-                ("agent", &d.actor),
-                ("version", &version),
-            ],
+            DeskCommand::Complete {
+                task,
+                agent: d.actor.clone(),
+                version: Some(version),
+            },
         )
         .await
     }
@@ -197,87 +178,137 @@ async fn dispatch(
     State(service): State<Arc<Service>>,
     Path(action): Path<String>,
     headers: HeaderMap,
-    Json(input): Json<Input>,
+    payload: Result<Json<HttpFields>, axum::extract::rejection::JsonRejection>,
 ) -> Result<([(header::HeaderName, &'static str); 1], Json<Value>), Failure> {
     if headers.contains_key(header::ORIGIN) {
         return Err(fail(StatusCode::FORBIDDEN, "browser_disabled"));
     }
+    let Json(fields) = payload.map_err(|e| fail(e.status(), "invalid_body"))?;
+    let input = fields.operation(&action).map_err(|why| {
+        if why == "Unsupported team operation" {
+            fail(StatusCode::NOT_FOUND, "unknown_action")
+        } else {
+            fail(StatusCode::UNPROCESSABLE_ENTITY, "invalid_fields")
+        }
+    })?;
     let d = service.authenticate(&headers).await?;
-    let result = match action.as_str() {
-        "tasks" | "post_list" => service.query(&d, &action, &[]).await?,
-        "post_create" => {
+    let result = match input {
+        TeamOperation::Health {} => return Err(fail(StatusCode::METHOD_NOT_ALLOWED, "use_get")),
+        TeamOperation::Tasks {} => {
+            service
+                .query(&d, DeskCommand::Tasks { version: None })
+                .await?
+        }
+        TeamOperation::PostList {} => service.query(&d, DeskCommand::PostList {}).await?,
+        TeamOperation::PostCreate {
+            title,
+            copy,
+            destination,
+            evidence,
+        } => {
             service
                 .query(
                     &d,
-                    &action,
-                    &[
-                        ("title", &input.title),
-                        ("evidence", &input.evidence),
-                        ("copy", &input.copy),
-                        ("destination", &input.destination),
-                    ],
+                    DeskCommand::PostCreate {
+                        title,
+                        copy,
+                        destination,
+                        evidence,
+                    },
                 )
                 .await?
         }
-        "post_confirm" => {
+        TeamOperation::PostConfirm { id, revision, live } => {
             service
                 .query(
                     &d,
-                    &action,
-                    &[
-                        ("id", &input.id),
-                        ("revision", &input.revision),
-                        ("live", &input.live),
-                    ],
+                    DeskCommand::PostConfirm {
+                        id,
+                        live,
+                        revision: Some(revision),
+                    },
                 )
                 .await?
         }
-        "post_edit" => {
+        TeamOperation::PostEdit {
+            id,
+            revision,
+            copy,
+            destination,
+        } => {
             service
                 .query(
                     &d,
-                    &action,
-                    &[
-                        ("id", &input.id),
-                        ("revision", &input.revision),
-                        ("copy", &input.copy),
-                        ("destination", &input.destination),
-                    ],
+                    DeskCommand::PostEdit {
+                        id,
+                        copy,
+                        destination,
+                        revision: Some(revision),
+                        fingerprint: None,
+                    },
                 )
                 .await?
         }
-        "decide" | "post_decide" => {
+        TeamOperation::PostDecide {
+            id,
+            decision,
+            fingerprint,
+        } => {
             service
                 .query(
                     &d,
-                    &action,
-                    &[
-                        ("id", &input.id),
-                        ("decision", &input.decision),
-                        ("fingerprint", &input.fingerprint),
-                    ],
+                    DeskCommand::PostDecide {
+                        id,
+                        decision,
+                        fingerprint,
+                        revision: None,
+                    },
                 )
                 .await?
         }
-        "post_receipt" => {
+        TeamOperation::PostReceipt {
+            id,
+            fingerprint,
+            receipt,
+            qualified,
+            prepared_minutes,
+            review_minutes,
+            corrections,
+        } => {
             service
                 .query(
                     &d,
-                    &action,
-                    &[
-                        ("id", &input.id),
-                        ("receipt", &input.receipt),
-                        ("fingerprint", &input.fingerprint),
-                        ("qualified", &input.qualified),
-                        ("prepared_minutes", &input.prepared_minutes),
-                        ("review_minutes", &input.review_minutes),
-                        ("corrections", &input.corrections),
-                    ],
+                    DeskCommand::PostReceipt {
+                        id,
+                        fingerprint,
+                        receipt,
+                        qualified,
+                        prepared_minutes,
+                        review_minutes,
+                        corrections,
+                        revision: None,
+                    },
                 )
                 .await?
         }
-        "reviews" => {
-            let mut rows = service.query(&d, &action, &[]).await?;
+        TeamOperation::Decide {
+            id,
+            decision,
+            fingerprint,
+        } => {
+            service
+                .query(
+                    &d,
+                    DeskCommand::Decide {
+                        id,
+                        decision,
+                        fingerprint,
+                    },
+                )
+                .await?
+        }
+        TeamOperation::Reviews {} => {
+            let mut rows = service.query(&d, DeskCommand::Reviews {}).await?;
             if let Some(reviews) = rows.as_array_mut() {
                 for review in reviews {
                     if let Some(fields) = review.as_object_mut() {
@@ -298,14 +329,22 @@ async fn dispatch(
             }
             rows
         }
-        "claim" => {
+        TeamOperation::Claim { task } => {
             service
-                .query(&d, "claim", &[("agent", &d.actor), ("task", &input.task)])
+                .query(
+                    &d,
+                    DeskCommand::Claim {
+                        task,
+                        agent: d.actor.clone(),
+                    },
+                )
                 .await?
         }
-        "lease" => service.lease(&d, &input.task).await?,
-        "complete" | "relinquish" => service.consume(&d, input, action == "complete").await?,
-        _ => return Err(fail(StatusCode::NOT_FOUND, "unknown_action")),
+        TeamOperation::Lease { task } => service.lease(&d, &task).await?,
+        TeamOperation::Complete { task, lease } => service.consume(&d, task, lease, true).await?,
+        TeamOperation::Relinquish { task, lease } => {
+            service.consume(&d, task, lease, false).await?
+        }
     };
     Ok((
         [(header::CACHE_CONTROL, "no-store")],
@@ -334,13 +373,59 @@ pub fn router(desk: Desk, rows: Vec<Enrollment>) -> Result<Router, String> {
     Ok(Router::new()
         .route("/v1/health", get(health))
         .route("/v1/{action}", post(dispatch))
-        .layer(DefaultBodyLimit::max(8192))
+        .layer(DefaultBodyLimit::max(MAX_BODY))
         .with_state(service))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn malformed_envelopes_never_reach_member_dispatch() {
+        let token = Uuid::new_v4().to_string();
+        let enrollment = crate::auth::enroll("trial", "worker", &token).unwrap();
+        let credential = format!("{}.{token}", enrollment.device);
+        let root = std::env::temp_dir().join(Uuid::new_v4().to_string());
+        std::fs::create_dir(&root).unwrap();
+        let desk = Desk::at(root.clone(), || 1).await.unwrap();
+        let app = router(desk, vec![enrollment]).unwrap();
+        let tcp = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = tcp.local_addr().unwrap();
+        let server = tokio::spawn(async move { axum::serve(tcp, app).await.unwrap() });
+        let client = reqwest::Client::builder()
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(Duration::from_secs(5))
+            .build()
+            .unwrap();
+        for (operation, raw) in [
+            ("claim", r#"{"task":"example","task":"other"}"#),
+            ("tasks", r#"{"version":"true"}"#),
+            ("complete", r#"{"task":"example","agent":"worker"}"#),
+            ("post_confirm", r#"{"id":"post-1","live":"ok"}"#),
+            ("reviews", r#"{"decision":"approve"}"#),
+            (
+                "post_receipt",
+                r#"{"id":"p","receipt":"x","fingerprint":"f","qualified":null}"#,
+            ),
+        ] {
+            let reply = client
+                .post(format!("http://{addr}/v1/{operation}"))
+                .bearer_auth(&credential)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(raw)
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(reply.status(), StatusCode::UNPROCESSABLE_ENTITY);
+            assert_eq!(reply.json::<Value>().await.unwrap()["version"], 1);
+        }
+        server.abort();
+        let _ = server.await;
+        drop(client);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
     #[test]
     fn expired_device_cannot_report() {
         let mut l = Lease {

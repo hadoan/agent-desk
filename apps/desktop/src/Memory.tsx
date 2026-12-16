@@ -63,9 +63,11 @@ function ScopeTools({
             <p>{preview.source}</p>
             <Submit
               save={save}
-              action="note-propose"
+              command={(pick) => [
+                "note-propose",
+                { scope, digest: preview.digest, ...pick("id") },
+              ]}
               label="Save proposal"
-              extra={{ scope, digest: preview.digest }}
             >
               <Field name="id" label="New note ID" required />
             </Submit>
@@ -83,9 +85,11 @@ function ScopeTools({
         </p>
         <Submit
           save={save}
-          action="memory-file"
+          command={(pick) => [
+            "memory-file",
+            { scope, confirm: workspace, ...pick("format") },
+          ]}
           label="Export"
-          extra={{ scope, confirm: workspace }}
           confirm
         >
           <Field
@@ -137,7 +141,26 @@ export function MemoryEditor({ record: n, workspace, s, save }: Props) {
           "Keep credentials and customer records out of notes. Only active role and shared notes can enter a run.",
         )}
       </p>
-      <Submit action="note" save={save} extra={{ version }}>
+      <Submit
+        command={(pick) => [
+          "note",
+          {
+            version,
+            ...pick(
+              "id",
+              "scope",
+              "source",
+              "confidence",
+              "status",
+              "pinned",
+              "text",
+              "review_date",
+              "retention_days",
+            ),
+          },
+        ]}
+        save={save}
+      >
         <Field label="ID" name="id" required value={n?.id} locked={!!n} />
         <Field
           name="scope"
@@ -208,11 +231,13 @@ export function MemoryEditor({ record: n, workspace, s, save }: Props) {
               )}
             </p>
             <Submit
-              action="note-remove"
+              command={(pick) => [
+                "note-remove",
+                { id: n.id, version, ...pick("confirm") },
+              ]}
               label="Remove note"
               save={save}
               confirm
-              extra={{ id: n.id, version }}
             >
               <Field name="confirm" label="Type the note ID" required />
             </Submit>

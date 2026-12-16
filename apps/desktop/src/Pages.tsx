@@ -109,11 +109,11 @@ function Settings({
   save: Save;
 }) {
   const t = useText();
-  const health = useRead<{ version: string; root: string }>(
-    workspace,
+  const health = useRead<{ version: string; root: string }>(workspace, [
     "doctor",
-  );
-  const catalog = useRead<Adapter[]>(workspace, "catalog");
+    {},
+  ]);
+  const catalog = useRead<Adapter[]>(workspace, ["catalog", {}]);
   const sections = [
     ["device", "Device"],
     ["team", "Team"],
@@ -175,7 +175,7 @@ function Settings({
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
-                  void save("budget", values(e.currentTarget));
+                  void save("budget", values(e.currentTarget)("limit"));
                 }}
               >
                 <Field
@@ -223,7 +223,9 @@ function Settings({
                 {t("Backups contain workspace data. Store them privately.")}
               </p>
               <div className="actions">
-                <button onClick={() => save("backup")}>{t("Backup")}</button>
+                <button onClick={() => save("backup", {})}>
+                  {t("Backup")}
+                </button>
                 <button
                   className="danger"
                   onClick={() => open({ kind: "emergency" })}
@@ -233,7 +235,7 @@ function Settings({
               </div>
             </Card>
             <Card title="Workspace">
-              <button onClick={() => save("export-template")}>
+              <button onClick={() => save("export-template", {})}>
                 {t("Export template")}
               </button>
               <details>
@@ -244,7 +246,7 @@ function Settings({
                   )}
                 </p>
                 <Submit
-                  action="restore"
+                  command={(pick) => ["restore", pick("id", "confirm")]}
                   save={save}
                   label="Restore backup"
                   confirm
@@ -266,7 +268,7 @@ function Settings({
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
-                  void save("inspect", values(e.currentTarget));
+                  void save("inspect", values(e.currentTarget)("path"));
                 }}
               >
                 <Field name="path" label="Repository folder" required />
@@ -703,7 +705,11 @@ export function Pages({
       {page === "Schedules" && (
         <details>
           <summary>{t("Preview")}</summary>
-          <Submit action="schedule-preview" label="Preview" save={save}>
+          <Submit
+            command={(pick) => ["schedule-preview", pick("date")]}
+            label="Preview"
+            save={save}
+          >
             <Field label="Date" name="date" kind="date" required />
           </Submit>
         </details>

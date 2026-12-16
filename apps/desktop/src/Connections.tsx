@@ -1,5 +1,5 @@
 import { useContext, useEffect, useRef, useState } from "react";
-import { callProvider, type Save, type Snapshot } from "./api";
+import { call, type Save, type Snapshot } from "./api";
 import { Card, Field, Json, Alert } from "./ui";
 import { Submit } from "./Editor";
 import { Mcp } from "./Mcp";
@@ -79,7 +79,7 @@ function Configure({
     fail(undefined);
     set(undefined);
     try {
-      const result = await callProvider<{ models: string[] }>(
+      const result = await call<{ models: string[] }>(
         workspace,
         "provider-models",
         { provider, confirm: provider },
@@ -117,18 +117,21 @@ function Configure({
             </>
           )}
           <Submit
-            action="connect"
+            command={(pick) => [
+              "connect",
+              {
+                ...pick("agent", "model"),
+                provider,
+                confirm: native
+                  ? "pin-native"
+                  : isolated
+                    ? "pin-local"
+                    : "unknown-destination",
+              },
+            ]}
             confirm
             save={save}
             label="Review connection"
-            extra={{
-              provider,
-              confirm: native
-                ? "pin-native"
-                : isolated
-                  ? "pin-local"
-                  : "unknown-destination",
-            }}
           >
             <label>
               {t("Agent")} *
@@ -258,11 +261,10 @@ export function Connections({ s, workspace, save }: Props) {
               )}
             </p>
             <Submit
-              action="disconnect"
+              command={() => ["disconnect", { agent }]}
               save={save}
               label="Disconnect"
               confirm
-              extra={{ agent }}
             />
           </details>
         </div>
@@ -276,7 +278,11 @@ export function Connections({ s, workspace, save }: Props) {
             "Checks the selected executable. Vendor CLI jobs still require manual handoff.",
           )}
         </small>
-        <Submit action="identify-cli" save={save} label="Preview">
+        <Submit
+          command={(pick) => ["identify-cli", pick("provider", "path")]}
+          save={save}
+          label="Preview"
+        >
           <Field
             name="provider"
             label="Runtime"
@@ -411,13 +417,9 @@ function SlotAuthorization({
     fail(undefined);
     set(undefined);
     try {
-      const plan = await callProvider<SlotPreview>(
-        workspace,
-        "local-slot-preview",
-        {
-          id,
-        },
-      );
+      const plan = await call<SlotPreview>(workspace, "local-slot-preview", {
+        id,
+      });
       if (
         plan.agent !== agent ||
         plan.task !== task ||
@@ -446,7 +448,7 @@ function SlotAuthorization({
       wait(false);
     }
   }
-  const grant: Save = async (action, args) => {
+  const grant: Save = async (...command) => {
     if (busy || !preview) return;
     set(undefined);
     if (Date.now() >= expiry) {
@@ -455,7 +457,7 @@ function SlotAuthorization({
     }
     wait(true);
     try {
-      await save(action, args);
+      await save(...command);
     } catch (e) {
       fail(e);
     } finally {
@@ -488,17 +490,19 @@ function SlotAuthorization({
           <ModulePicker key={preview.fingerprint} pin={preview.model}>
             {(module) => (
               <Submit
-                action="local-slot-grant"
+                command={() => [
+                  "local-slot-grant",
+                  {
+                    id,
+                    module,
+                    fingerprint: preview.fingerprint,
+                    expires: preview.expires,
+                    confirm: "allow-next-slot",
+                  },
+                ]}
                 label="Allow next start only"
                 save={grant}
                 confirm
-                extra={{
-                  id,
-                  module,
-                  fingerprint: preview.fingerprint,
-                  expires: preview.expires,
-                  confirm: "allow-next-slot",
-                }}
               />
             )}
           </ModulePicker>
@@ -621,13 +625,9 @@ function Approval({
     fail(undefined);
     set(undefined);
     try {
-      const plan = await callProvider<DraftPreview>(
-        workspace,
-        "supervised-preview",
-        {
-          id: r.id,
-        },
-      );
+      const plan = await call<DraftPreview>(workspace, "supervised-preview", {
+        id: r.id,
+      });
       if (
         plan.provider !== provider ||
         plan.model !== model ||
@@ -653,7 +653,7 @@ function Approval({
       wait(false);
     }
   }
-  const send: Save = async (action, args) => {
+  const send: Save = async (...command) => {
     if (!preview || busy) return;
     set(undefined);
     if (Number(preview.expires) * 1000 <= Date.now()) {
@@ -662,7 +662,7 @@ function Approval({
     }
     wait(true);
     try {
-      await save(action, args);
+      await save(...command);
     } catch (e) {
       fail(e);
     } finally {
@@ -674,17 +674,19 @@ function Approval({
   const decision = (module?: string) =>
     preview && (
       <Submit
-        action="supervise"
+        command={() => [
+          "supervise",
+          {
+            id: r.id,
+            fingerprint: preview.fingerprint,
+            expires: preview.expires,
+            confirm: "send-once",
+            ...(module ? { module } : {}),
+          },
+        ]}
         save={send}
         confirm
         label={native || wasm ? "Run once locally" : "Send once"}
-        extra={{
-          id: r.id,
-          fingerprint: preview.fingerprint,
-          expires: preview.expires,
-          confirm: "send-once",
-          ...(module ? { module } : {}),
-        }}
       />
     );
   return (

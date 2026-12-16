@@ -1,7 +1,7 @@
 import { useContext, useState } from "react";
 import { Keyboard, Power } from "lucide-react";
 import { Locale, useText } from "./i18n";
-import { call, type Args } from "./api";
+import { call, type Command } from "./api";
 
 type Settings = {
   shortcut: string;
@@ -78,19 +78,21 @@ export function WindowsControls() {
   const [error, fail] = useState("");
   const [busy, wait] = useState(false);
   async function request(
-    action: "desktop-settings" | "desktop-shortcut" | "desktop-startup",
-    args: Args = {},
+    ...command: Extract<
+      Command,
+      ["desktop-settings" | "desktop-shortcut" | "desktop-startup", unknown]
+    >
   ) {
     if (busy) return;
     wait(true);
     fail("");
     notify("");
     try {
-      const updated = await call<Settings>("", action, args);
+      const updated = await call<Settings>("", ...command);
       if (!updated || !shortcuts.includes(updated.shortcut)) throw new Error();
       set(updated);
       select(updated.shortcut);
-      if (action !== "desktop-settings")
+      if (command[0] !== "desktop-settings")
         notify(updated.cancelled ? "Nothing changed" : "Saved");
     } catch (e) {
       fail(
@@ -111,7 +113,7 @@ export function WindowsControls() {
   return (
     <details
       onToggle={(e) => {
-        if (e.currentTarget.open) void request("desktop-settings");
+        if (e.currentTarget.open) void request("desktop-settings", {});
       }}
     >
       <summary>{t("Windows controls")}</summary>
@@ -213,7 +215,7 @@ export function WindowsControls() {
         {message && <p role="status">{t(message)}</p>}
         {error && <p role="alert">{t(error)}</p>}
         {error && !settings && (
-          <button onClick={() => request("desktop-settings")}>
+          <button onClick={() => request("desktop-settings", {})}>
             {t("Retry")}
           </button>
         )}

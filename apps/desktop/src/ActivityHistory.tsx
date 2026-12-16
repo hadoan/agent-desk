@@ -26,11 +26,14 @@ export function ActivityHistory({ workspace, save, matches, event }: Props) {
   const before = stack.at(-1);
   const history = useRead<Row[]>(
     workspace,
-    "history",
-    before ? { before } : {},
+    ["history", before ? { before } : {}],
     20000,
   );
-  const settings = useRead<Settings>(workspace, "activity-settings", {}, 20000);
+  const settings = useRead<Settings>(
+    workspace,
+    ["activity-settings", {}],
+    20000,
+  );
   const rows = history.data ?? [];
   const visible = rows.filter(matches);
   const policy = settings.data;
@@ -48,9 +51,15 @@ export function ActivityHistory({ workspace, save, matches, event }: Props) {
             </p>
             <Submit
               save={save}
-              action="activity-config"
+              command={(pick) => [
+                "activity-config",
+                {
+                  confirm: workspace,
+                  version: policy.version,
+                  ...pick("days", "entries"),
+                },
+              ]}
               confirm
-              extra={{ confirm: workspace, version: policy.version }}
             >
               <Field
                 label="Days to show"
@@ -76,10 +85,12 @@ export function ActivityHistory({ workspace, save, matches, event }: Props) {
             </p>
             <Submit
               save={save}
-              action="activity-export"
+              command={() => [
+                "activity-export",
+                { confirm: workspace, version: policy.version },
+              ]}
               label="Export history"
               confirm
-              extra={{ confirm: workspace, version: policy.version }}
             />
             <details>
               <summary>{t("Clear visible history")}</summary>
@@ -90,9 +101,11 @@ export function ActivityHistory({ workspace, save, matches, event }: Props) {
               </p>
               <Submit
                 save={save}
-                action="activity-clear"
+                command={(pick) => [
+                  "activity-clear",
+                  { version: policy.version, ...pick("confirm") },
+                ]}
                 label="Clear visible history"
-                extra={{ version: policy.version }}
                 confirm
               >
                 <Field label="Workspace ID" name="confirm" required />
@@ -101,10 +114,12 @@ export function ActivityHistory({ workspace, save, matches, event }: Props) {
             {policy.cleared_through !== "0" && (
               <Submit
                 save={save}
-                action="activity-recover"
+                command={() => [
+                  "activity-recover",
+                  { confirm: workspace, version: policy.version },
+                ]}
                 label="Recover history"
                 confirm
-                extra={{ confirm: workspace, version: policy.version }}
               />
             )}
           </div>

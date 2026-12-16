@@ -2,6 +2,7 @@
 //! Mutations join the caller's versioned workspace save. A reservation is an
 //! accounting hold only. It never authorizes or invokes a provider.
 use crate::{Answer, Args, get, required};
+use contracts::Action;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -223,27 +224,27 @@ impl Ledger {
         Ok(entry.receipt(run, &self.currency))
     }
 
-    pub fn apply(&mut self, action: &str, args: &Args, time: i64) -> Answer {
+    pub fn apply(&mut self, action: Action, args: &Args, time: i64) -> Answer {
         let fields: &[&str] = match action {
-            "spend-config" => &["currency", "monthly", "per_run", "alert_percent", "agent"],
-            "spend-reserve" => &["run", "agent", "currency", "bound"],
-            "spend-settle" => &["run", "currency", "actual"],
-            "spend-release" => &["run", "reason"],
-            "spend-entry" => &["run"],
-            "spend-view" => &[],
+            Action::SpendConfig => &["currency", "monthly", "per_run", "alert_percent", "agent"],
+            Action::SpendReserve => &["run", "agent", "currency", "bound"],
+            Action::SpendSettle => &["run", "currency", "actual"],
+            Action::SpendRelease => &["run", "reason"],
+            Action::SpendEntry => &["run"],
+            Action::SpendView => &[],
             _ => return Err("unknown spend action".into()),
         };
         if args.keys().any(|k| !fields.contains(&k.as_str())) {
             return Err("unsupported spend fields".into());
         }
         match action {
-            "spend-config" => {
+            Action::SpendConfig => {
                 month(time)?;
                 self.configure(args)?;
                 Ok(self.view(time))
             }
-            "spend-reserve" => self.reserve(args, &month(time)?),
-            "spend-settle" => {
+            Action::SpendReserve => self.reserve(args, &month(time)?),
+            Action::SpendSettle => {
                 self.require_currency(args)?;
                 let charge = match get(args, "actual") {
                     "unknown" => Charge::Unknown,
@@ -251,11 +252,11 @@ impl Ledger {
                 };
                 self.update(args, charge)
             }
-            "spend-release" => {
+            Action::SpendRelease => {
                 let reason = identifier(args, "reason")?;
                 self.update(args, Charge::Released(reason.into()))
             }
-            "spend-entry" => self.entry(required(args, "run")?),
+            Action::SpendEntry => self.entry(required(args, "run")?),
             _ => Ok(self.view(time)),
         }
     }
@@ -346,7 +347,7 @@ mod tests {
     fn configured() -> Ledger {
         let mut ledger = Ledger::default();
         ledger
-            .apply("spend-config", &policy("100", "80"), 0)
+            .apply(Action::SpendConfig, &policy("100", "80"), 0)
             .unwrap();
         ledger
     }
@@ -356,36 +357,36 @@ mod tests {
         let mut ledger = configured();
         let mut role = policy("60", "40");
         role.insert("agent".into(), "cpo".into());
-        ledger.apply("spend-config", &role, 0).unwrap();
+        ledger.apply(Action::SpendConfig, &role, 0).unwrap();
         assert!(
             ledger
-                .apply("spend-reserve", &hold("a", "cpo", "41"), 0)
+                .apply(Action::SpendReserve, &hold("a", "cpo", "41"), 0)
                 .is_err()
         );
         ledger
-            .apply("spend-reserve", &hold("a", "cpo", "40"), 0)
+            .apply(Action::SpendReserve, &hold("a", "cpo", "40"), 0)
             .unwrap();
         assert!(
             ledger
-                .apply("spend-reserve", &hold("b", "cpo", "21"), 0)
+                .apply(Action::SpendReserve, &hold("b", "cpo", "21"), 0)
                 .is_err()
         );
         ledger
-            .apply("spend-reserve", &hold("b", "cpo", "20"), 0)
+            .apply(Action::SpendReserve, &hold("b", "cpo", "20"), 0)
             .unwrap();
         assert_eq!(ledger.view(0)["roles"]["cpo"]["paused"], true);
         assert_eq!(ledger.view(0)["workspace"]["alert"], false);
         ledger
-            .apply("spend-reserve", &hold("c", "cto", "20"), 0)
+            .apply(Action::SpendReserve, &hold("c", "cto", "20"), 0)
             .unwrap();
         assert_eq!(ledger.view(0)["workspace"]["alert"], true);
         assert!(
             ledger
-                .apply("spend-reserve", &hold("d", "cto", "21"), 0)
+                .apply(Action::SpendReserve, &hold("d", "cto", "21"), 0)
                 .is_err()
         );
         ledger
-            .apply("spend-reserve", &hold("d", "cto", "20"), 0)
+            .apply(Action::SpendReserve, &hold("d", "cto", "20"), 0)
             .unwrap();
         assert_eq!(ledger.view(0)["paused"], true);
     }
@@ -394,23 +395,23 @@ mod tests {
     fn unknown_liability_survives_restart_rollover_and_replay() {
         let mut ledger = configured();
         let reservation = hold("a", "cto", "80");
-        let first = ledger.apply("spend-reserve", &reservation, 0).unwrap();
+        let first = ledger.apply(Action::SpendReserve, &reservation, 0).unwrap();
         assert_eq!(
-            ledger.apply("spend-reserve", &reservation, 0).unwrap(),
+            ledger.apply(Action::SpendReserve, &reservation, 0).unwrap(),
             first
         );
         assert!(
             ledger
-                .apply("spend-reserve", &hold("a", "cpo", "80"), 0)
+                .apply(Action::SpendReserve, &hold("a", "cpo", "80"), 0)
                 .is_err()
         );
         assert!(
             ledger
-                .apply("spend-reserve", &hold("a", "cto", "30"), 0)
+                .apply(Action::SpendReserve, &hold("a", "cto", "30"), 0)
                 .is_err()
         );
         ledger
-            .apply("spend-settle", &bill("a", "unknown"), 0)
+            .apply(Action::SpendSettle, &bill("a", "unknown"), 0)
             .unwrap();
         let mut restored: Ledger =
             serde_json::from_slice(&serde_json::to_vec(&ledger).unwrap()).unwrap();
@@ -421,32 +422,32 @@ mod tests {
         assert!(
             restored
                 .apply(
-                    "spend-release",
+                    Action::SpendRelease,
                     &fields(&[("run", "a"), ("reason", "unused")]),
                     FEBRUARY
                 )
                 .is_err()
         );
         let known = restored
-            .apply("spend-settle", &bill("a", "30"), FEBRUARY)
+            .apply(Action::SpendSettle, &bill("a", "30"), FEBRUARY)
             .unwrap();
         assert_eq!(
             known,
             restored
-                .apply("spend-settle", &bill("a", "30"), FEBRUARY)
+                .apply(Action::SpendSettle, &bill("a", "30"), FEBRUARY)
                 .unwrap()
         );
         assert_eq!(restored.view(0)["workspace"]["spent"], "30");
         assert_eq!(restored.view(FEBRUARY)["workspace"]["remaining"], "100");
         assert_eq!(
             restored
-                .apply("spend-reserve", &reservation, FEBRUARY)
+                .apply(Action::SpendReserve, &reservation, FEBRUARY)
                 .unwrap()["status"],
             "settled"
         );
         assert!(
             restored
-                .apply("spend-settle", &bill("a", "20"), FEBRUARY)
+                .apply(Action::SpendSettle, &bill("a", "20"), FEBRUARY)
                 .is_err()
         );
     }
@@ -455,13 +456,20 @@ mod tests {
     fn unused_release_is_terminal_and_idempotent() {
         let mut ledger = configured();
         ledger
-            .apply("spend-reserve", &hold("a", "cto", "70"), 0)
+            .apply(Action::SpendReserve, &hold("a", "cto", "70"), 0)
             .unwrap();
         let release = fields(&[("run", "a"), ("reason", "unused")]);
-        let result = ledger.apply("spend-release", &release, 0).unwrap();
-        assert_eq!(ledger.apply("spend-release", &release, 0).unwrap(), result);
+        let result = ledger.apply(Action::SpendRelease, &release, 0).unwrap();
+        assert_eq!(
+            ledger.apply(Action::SpendRelease, &release, 0).unwrap(),
+            result
+        );
         assert_eq!(ledger.view(0)["workspace"]["held"], "0");
-        assert!(ledger.apply("spend-settle", &bill("a", "30"), 0).is_err());
+        assert!(
+            ledger
+                .apply(Action::SpendSettle, &bill("a", "30"), 0)
+                .is_err()
+        );
     }
 
     #[test]
@@ -469,30 +477,32 @@ mod tests {
         let mut ledger = Ledger::default();
         assert!(
             ledger
-                .apply("spend-reserve", &hold("a", "cto", "20"), 0)
+                .apply(Action::SpendReserve, &hold("a", "cto", "20"), 0)
                 .is_err()
         );
         ledger
-            .apply("spend-config", &policy("100", "80"), 0)
+            .apply(Action::SpendConfig, &policy("100", "80"), 0)
             .unwrap();
         for invalid in ["0", "-1", "unknown", "2.25", "81", "18446744073709551616"] {
             assert!(
                 ledger
-                    .apply("spend-reserve", &hold("a", "cto", invalid), 0)
+                    .apply(Action::SpendReserve, &hold("a", "cto", invalid), 0)
                     .is_err()
             );
         }
         let mut foreign = hold("a", "cto", "20");
         foreign.insert("currency".into(), "USD".into());
-        assert!(ledger.apply("spend-reserve", &foreign, 0).is_err());
+        assert!(ledger.apply(Action::SpendReserve, &foreign, 0).is_err());
         ledger
-            .apply("spend-reserve", &hold("a", "cto", "20"), 0)
+            .apply(Action::SpendReserve, &hold("a", "cto", "20"), 0)
             .unwrap();
-        ledger.apply("spend-settle", &bill("a", "21"), 0).unwrap();
+        ledger
+            .apply(Action::SpendSettle, &bill("a", "21"), 0)
+            .unwrap();
         assert_eq!(ledger.view(0)["workspace"]["spent"], "21");
         assert!(
             ledger
-                .apply("spend-reserve", &hold("b", "cto", "1"), 0)
+                .apply(Action::SpendReserve, &hold("b", "cto", "1"), 0)
                 .is_err()
         );
         assert_eq!(ledger.view(FEBRUARY)["paused"], false);
@@ -504,23 +514,26 @@ mod tests {
         let desk = crate::Desk::at(root.path().to_owned(), || 12345)
             .await
             .unwrap();
-        let request = |action: &str, args: Args| contracts::Request {
+        let request = |action: Action, args: Args| contracts::Request {
             workspace: "trial".into(),
-            action: action.into(),
+            action: action.name().into(),
             args,
         };
-        desk.call(request("init", fields(&[("template", "solo")])))
+        desk.call(request(Action::Init, fields(&[("template", "solo")])))
             .await
             .unwrap();
-        desk.call(request("spend-config", policy("100", "80")))
+        desk.call(request(Action::SpendConfig, policy("100", "80")))
             .await
             .unwrap();
         let (first, second) = tokio::join!(
-            desk.call(request("spend-reserve", hold("one", "cto", "70"))),
-            desk.call(request("spend-reserve", hold("two", "cpo", "70")))
+            desk.call(request(Action::SpendReserve, hold("one", "cto", "70"))),
+            desk.call(request(Action::SpendReserve, hold("two", "cpo", "70")))
         );
         assert_ne!(first.is_ok(), second.is_ok());
-        let view = desk.call(request("spend-view", Args::new())).await.unwrap();
+        let view = desk
+            .call(request(Action::SpendView, Args::new()))
+            .await
+            .unwrap();
         assert_eq!(view["workspace"]["held"], "70");
     }
 }

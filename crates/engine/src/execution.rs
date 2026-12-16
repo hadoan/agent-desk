@@ -38,7 +38,7 @@ impl RequestRun<'_> {
             return Ok(value);
         }
         state.verify_source(fields)?;
-        let receipt = state.apply("start", fields, ctx.now, ctx.actor)?;
+        let receipt = state.apply(contracts::Action::Start, fields, ctx.now, ctx.actor)?;
         if let Err(conflict) = store.enqueue(&ctx, &mut state, v).await {
             let (newer, _) = store.read(ctx.workspace).await?;
             return newer.replay(fields)?.ok_or(conflict);

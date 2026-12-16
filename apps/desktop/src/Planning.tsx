@@ -209,7 +209,7 @@ export function Workflow({
         onSubmit={(e) => {
           e.preventDefault();
           void save("flow_create", {
-            ...values(e.currentTarget),
+            ...values(e.currentTarget)("name"),
             steps: JSON.stringify(steps),
           });
         }}
@@ -493,7 +493,7 @@ export function Workflow({
                   void save("flow_advance", {
                     id: f.id,
                     step: a.id,
-                    evidence: values(e.currentTarget).evidence,
+                    evidence: values(e.currentTarget)("evidence").evidence,
                     decision: button.value,
                     revision: String(f.revision),
                   });
@@ -518,10 +518,12 @@ export function Workflow({
       ))}
       {f.status === "active" && (
         <Submit
-          action="flow_cancel"
+          command={() => [
+            "flow_cancel",
+            { id: f.id, revision: String(f.revision) },
+          ]}
           save={save}
           label="Cancel"
-          extra={{ id: f.id, revision: String(f.revision) }}
           confirm
         />
       )}
@@ -538,7 +540,13 @@ export function Publication({
   const t = useText();
   if (!p)
     return (
-      <Submit action="post_create" save={save}>
+      <Submit
+        command={(pick) => [
+          "post_create",
+          pick("title", "destination", "evidence", "copy"),
+        ]}
+        save={save}
+      >
         <Field name="title" label="Title" required />
         <Field name="destination" label="Destination" required />
         <Field name="evidence" label="Evidence" required />
@@ -613,7 +621,13 @@ export function Publication({
           <details>
             <summary>{t("Edit")}</summary>
             <p>{t("Saving edits requires a new review.")}</p>
-            <Submit action="post_edit" save={save} extra={{ id, fingerprint }}>
+            <Submit
+              command={(pick) => [
+                "post_edit",
+                { id, fingerprint, ...pick("copy", "destination") },
+              ]}
+              save={save}
+            >
               <Field
                 name="copy"
                 label="Copy"
@@ -632,9 +646,8 @@ export function Publication({
           <details open={!p.live}>
             <summary>{t("Live confirmation")}</summary>
             <Submit
-              action="post_confirm"
+              command={(pick) => ["post_confirm", { id, ...pick("live") }]}
               save={save}
-              extra={{ id }}
               label="Confirm"
             >
               <Field name="live" label="Live confirmation" required />
@@ -661,9 +674,21 @@ export function Publication({
       )}
       {!p.team && p.status === "approved" && p.expires * 1000 > Date.now() && (
         <Submit
-          action="post_receipt"
+          command={(pick) => [
+            "post_receipt",
+            {
+              id,
+              fingerprint,
+              ...pick(
+                "receipt",
+                "prepared_minutes",
+                "review_minutes",
+                "corrections",
+                "qualified",
+              ),
+            },
+          ]}
           save={save}
-          extra={{ id, fingerprint }}
           label="Record receipt"
         >
           <Field name="receipt" label="Receipt" required />
@@ -672,7 +697,9 @@ export function Publication({
       )}
       {p.receipt && (
         <>
-          <p>{t("Receipt")} · {p.receipt}</p>
+          <p>
+            {t("Receipt")} · {p.receipt}
+          </p>
           <DeliveryMetrics record={p} save={save} />
         </>
       )}

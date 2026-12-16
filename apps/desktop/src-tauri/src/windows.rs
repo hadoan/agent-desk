@@ -3,8 +3,9 @@
 mod shortcut;
 mod startup;
 
+use contracts::DeskCommand;
 use serde_json::{Value, json};
-use std::{collections::BTreeMap, path::PathBuf, sync::Mutex};
+use std::{path::PathBuf, sync::Mutex};
 use tauri::{AppHandle, Manager, WebviewWindow};
 
 type Result<T> = std::result::Result<T, &'static str>;
@@ -45,20 +46,17 @@ enum Request<'a> {
     Startup(bool, &'a str),
 }
 
-fn parse<'a>(action: &str, args: &'a BTreeMap<String, String>) -> Result<Request<'a>> {
-    match action {
-        "desktop-settings" if args.is_empty() => Ok(Request::Read),
-        "desktop-shortcut" if args.len() == 1 => {
-            Ok(Request::Shortcut(args.get("key").ok_or(INVALID)?))
-        }
-        "desktop-startup" if args.len() == 2 => {
-            let enabled = match args.get("enabled").map(String::as_str) {
-                Some("true") => true,
-                Some("false") => false,
+fn parse(command: &DeskCommand) -> Result<Request<'_>> {
+    match command {
+        DeskCommand::DesktopSettings {} => Ok(Request::Read),
+        DeskCommand::DesktopShortcut { key } => Ok(Request::Shortcut(key)),
+        DeskCommand::DesktopStartup { enabled, language } => {
+            let enabled = match enabled.as_str() {
+                "true" => true,
+                "false" => false,
                 _ => return Err(INVALID),
             };
-            let language = args.get("language").ok_or(INVALID)?.as_str();
-            if !matches!(language, "en" | "de" | "vi") {
+            if !matches!(language.as_str(), "en" | "de" | "vi") {
                 return Err(INVALID);
             }
             Ok(Request::Startup(enabled, language))
@@ -67,10 +65,10 @@ fn parse<'a>(action: &str, args: &'a BTreeMap<String, String>) -> Result<Request
     }
 }
 
-fn execute(window: &WebviewWindow, action: &str, args: &BTreeMap<String, String>) -> Result<Value> {
+fn execute(window: &WebviewWindow, command: &DeskCommand) -> Result<Value> {
     let state = window.state::<Preferences>();
     let mut cancelled = false;
-    match parse(action, args)? {
+    match parse(command)? {
         Request::Read => (),
         Request::Shortcut(key) => state
             .shortcut
@@ -90,10 +88,9 @@ fn execute(window: &WebviewWindow, action: &str, args: &BTreeMap<String, String>
 
 pub(super) fn handle(
     window: &WebviewWindow,
-    action: &str,
-    args: &BTreeMap<String, String>,
+    command: &DeskCommand,
 ) -> std::result::Result<Value, String> {
-    execute(window, action, args).map_err(String::from)
+    execute(window, command).map_err(String::from)
 }
 
 #[cfg(test)]
@@ -101,19 +98,16 @@ mod tests {
     use super::*;
     #[test]
     fn desktop_commands_reject_parameters_outside_the_allowlist() {
-        let mut args = BTreeMap::from([
-            ("enabled".into(), "true".into()),
-            ("language".into(), "vi".into()),
-        ]);
+        let startup = |enabled: &str, language: &str| DeskCommand::DesktopStartup {
+            enabled: enabled.into(),
+            language: language.into(),
+        };
         assert!(matches!(
-            parse("desktop-startup", &args),
+            parse(&startup("true", "vi")),
             Ok(Request::Startup(true, "vi"))
         ));
-        args.insert("path".into(), "other".into());
-        assert!(parse("desktop-startup", &args).is_err());
-        assert!(parse("desktop-shortcut", &args).is_err());
-        assert!(parse("desktop-settings", &args).is_err());
-        assert!(parse("desktop-startup", &BTreeMap::new()).is_err());
-        assert!(parse("desktop-exec", &BTreeMap::new()).is_err());
+        assert!(parse(&startup("yes", "vi")).is_err());
+        assert!(parse(&startup("true", "other")).is_err());
+        assert!(parse(&DeskCommand::Quit {}).is_err());
     }
 }

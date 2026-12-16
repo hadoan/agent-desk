@@ -423,7 +423,7 @@ impl Board {
     /// before entering this method. Ignore any actor supplied in user fields.
     pub fn apply_as(
         &mut self,
-        action: &str,
+        action: contracts::Action,
         args: &Args,
         agents: &[Agent],
         now: i64,
@@ -437,12 +437,12 @@ impl Board {
             .any(|a| a.id == actor && a.kind == "human" && a.status == "active")
             || !matches!(
                 action,
-                "post_list"
-                    | "post_create"
-                    | "post_confirm"
-                    | "post_edit"
-                    | "post_decide"
-                    | "post_receipt"
+                contracts::Action::PostList
+                    | contracts::Action::PostCreate
+                    | contracts::Action::PostConfirm
+                    | contracts::Action::PostEdit
+                    | contracts::Action::PostDecide
+                    | contracts::Action::PostReceipt
             )
         {
             return Err("permission denied".into());
@@ -454,7 +454,7 @@ impl Board {
     /// one transaction. A chart entry cannot act as a verified principal.
     pub fn apply(
         &mut self,
-        action: &str,
+        action: contracts::Action,
         args: &Args,
         agents: &[Agent],
         now: i64,
@@ -464,7 +464,7 @@ impl Board {
 
     pub fn apply_local(
         &mut self,
-        action: &str,
+        action: contracts::Action,
         args: &Args,
         state: &State,
         now: i64,
@@ -477,7 +477,8 @@ impl Board {
             now,
             allowed,
         };
-        if action != "flow_cancel" && (state.paused || !(allowed)("owner", "", "")) {
+        if action != contracts::Action::FlowCancel && (state.paused || !(allowed)("owner", "", ""))
+        {
             return Err("workflow paused or approval denied".into());
         }
         self.dispatch(action, args, &state.agents, now, Some(&ctx))
@@ -501,14 +502,14 @@ impl Board {
     }
     fn dispatch(
         &mut self,
-        action: &str,
+        action: contracts::Action,
         args: &Args,
         agents: &[Agent],
         now: i64,
         ctx: Option<&Context<'_>>,
     ) -> Result<Value, String> {
         match action {
-            "flow_create" => {
+            contracts::Action::FlowCreate => {
                 if self.flows.len() >= 256 {
                     return Err("workflow limit".into());
                 }
@@ -524,7 +525,7 @@ impl Board {
                 self.flows.push(flow);
                 Ok(json!({"id":id,"revision":1}))
             }
-            "flow_advance" | "flow_cancel" => {
+            contracts::Action::FlowAdvance | contracts::Action::FlowCancel => {
                 let id = required(args, "id", 64)?;
                 let f = self
                     .flows
@@ -536,7 +537,7 @@ impl Board {
                 {
                     return Err("stale workflow".into());
                 }
-                if action == "flow_cancel" {
+                if action == contracts::Action::FlowCancel {
                     f.status = FlowStatus::Cancelled;
                 } else {
                     if f.automated() {
@@ -576,7 +577,7 @@ mod tests {
             ("evidence".into(), "verified draft".into()),
         ]);
         b.apply(
-            "flow_advance",
+            contracts::Action::FlowAdvance,
             &args,
             &template("solo").unwrap().agents,
             1000,
@@ -588,8 +589,13 @@ mod tests {
             ("name".into(), "Brief".into()),
             ("steps".into(), STEPS.into()),
         ]);
-        b.apply("flow_create", &a, &template("solo").unwrap().agents, 1)
-            .unwrap();
+        b.apply(
+            contracts::Action::FlowCreate,
+            &a,
+            &template("solo").unwrap().agents,
+            1,
+        )
+        .unwrap();
         b
     }
     #[test]
@@ -689,11 +695,17 @@ mod local_evidence {
     fn only_observed_changes_can_progress_and_gate_survives_restart() {
         let mut b = Board::default();
         let mut s = state();
-        b.apply_local("flow_create", &create(), &s, 1, &allow)
+        b.apply_local(contracts::Action::FlowCreate, &create(), &s, 1, &allow)
             .unwrap();
         assert!(
-            b.apply_local("flow_advance", &args("work", "done", 1), &s, 2, &allow)
-                .is_err()
+            b.apply_local(
+                contracts::Action::FlowAdvance,
+                &args("work", "done", 1),
+                &s,
+                2,
+                &allow
+            )
+            .is_err()
         );
         s.paused = true;
         s.tasks[0].status = "done".into();
@@ -717,30 +729,47 @@ mod local_evidence {
         );
         let confirm = args("decision", "approve", 3);
         assert!(
-            b.apply_local("flow_advance", &confirm, &s, 500, &allow)
+            b.apply_local(contracts::Action::FlowAdvance, &confirm, &s, 500, &allow)
                 .is_err()
         );
         assert!(
-            b.apply_local("flow_advance", &confirm, &s, 7, &|actor, _, _| actor
-                != "cpo")
-                .is_err()
+            b.apply_local(
+                contracts::Action::FlowAdvance,
+                &confirm,
+                &s,
+                7,
+                &|actor, _, _| actor != "cpo"
+            )
+            .is_err()
         );
         let mut changed = s.clone();
         changed.runs[0].destination = "different".into();
         assert!(
-            b.apply_local("flow_advance", &confirm, &changed, 7, &allow)
-                .is_err()
+            b.apply_local(
+                contracts::Action::FlowAdvance,
+                &confirm,
+                &changed,
+                7,
+                &allow
+            )
+            .is_err()
         );
         changed = s.clone();
         changed.runs[0].text = "edited".into();
         assert!(
-            b.apply_local("flow_advance", &confirm, &changed, 7, &allow)
-                .is_err()
+            b.apply_local(
+                contracts::Action::FlowAdvance,
+                &confirm,
+                &changed,
+                7,
+                &allow
+            )
+            .is_err()
         );
         let mut rejected = b.clone();
         rejected
             .apply_local(
-                "flow_advance",
+                contracts::Action::FlowAdvance,
                 &args("decision", "reject", 3),
                 &s,
                 8,
@@ -748,12 +777,12 @@ mod local_evidence {
             )
             .unwrap();
         assert_eq!(rejected.flows[0].steps[4].status, StepStatus::Skipped);
-        b.apply_local("flow_advance", &confirm, &s, 8, &allow)
+        b.apply_local(contracts::Action::FlowAdvance, &confirm, &s, 8, &allow)
             .unwrap();
         assert_eq!(b.flows[0].status, FlowStatus::Completed);
         assert_eq!(b.flows[0].steps[4].updated, 8);
         assert!(
-            b.apply_local("flow_advance", &confirm, &s, 9, &allow)
+            b.apply_local(contracts::Action::FlowAdvance, &confirm, &s, 9, &allow)
                 .is_err()
         );
         b.settle(&changed, 10, &allow);
@@ -768,12 +797,12 @@ mod local_evidence {
         steps[2]["gate"] = json!(true);
         invalid.insert("steps".into(), steps.to_string());
         assert!(
-            b.apply_local("flow_create", &invalid, &s, 1, &allow)
+            b.apply_local(contracts::Action::FlowCreate, &invalid, &s, 1, &allow)
                 .is_err()
         );
         s.tasks[0].owner = "cto".into();
         assert!(
-            b.apply_local("flow_create", &create(), &s, 2, &allow)
+            b.apply_local(contracts::Action::FlowCreate, &create(), &s, 2, &allow)
                 .is_err()
         );
         assert!(b.flows.is_empty());
