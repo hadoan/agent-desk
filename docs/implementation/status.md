@@ -2,7 +2,7 @@
 
 Local delivery · main · Windows x64 · 2026-12-16. The scope was ALL. This ledger distinguishes working subsets from incomplete acceptance criteria. No live integrations, company checkouts or external writes were used. All examples and tests use synthetic data.
 
-See [current build evidence and remaining work](#windows-upgrade-candidate) at the end. Older builds are historical.
+See [current build evidence and remaining work](#large-workspace-release) at the end. Older builds are historical.
 
 ## First verified slice
 
@@ -14,7 +14,7 @@ Commit e9121c5 integrated the shell, commands and independent modules. Git 2.38.
 |---|---|---|---|
 | P0 Windows host, contracts, migrations, CLI | implemented and verified · native debug and release launch, health ok, generated request, reply and error bindings | pnpm --dir apps/desktop exec tauri dev and scripts/smoke.ps1 | clean machine installation |
 | P1 request, dispatch, review | implemented and verified · restart, exclusive claim, manual import, duplicate key and stale fingerprint tests. Demo simulated | cargo test -p engine -p agentdesk-cli | extend capability scopes to future live tools |
-| P2 desktop | implemented and verified · first run, Today, preview, approval, reopen, native publisher proof and safe error reference. German and Vietnamese task flows use simulated IPC | pnpm test and docs/screens | Windows system contrast and DPI matrix, full translation coverage and physical shortcut focus |
+| P2 desktop | implemented and verified · first run, Today, preview, approval, reopen, native publisher proof and safe error reference. The native Work page displayed 50 of 10,003 tasks. German and Vietnamese task flows use simulated IPC | pnpm test and docs/screens | Windows system contrast and DPI matrix, full translation coverage and physical shortcut focus |
 | P3 knowledge | implemented and verified · folder hashing, same name across IDs, source drift, note isolation, pinned offline publisher proof, archive swap rejection and review | cargo test -p engine | managed trust and revocation, semantic improvement tests, redaction beyond notes and skill examples, secure disposal |
 | P4 adapters | simulated · provider decoders and offline HTTP streams. Real import-free module and Windows AppContainer fixture execution, stdio echo and process cancellation verified. MCP authorization tested offline | cargo test -p adapters | live loopback generation unverified. No verified vendor CLI or authorized paid provider dispatch |
 | P5 worker and calendar | implemented and verified · SQLite version fencing, DST, overnight, recovery and run-count ceiling | cargo test -p planning -p engine -p agentdesk-cli | actual sign-in test, automatic billing reconciliation and live tool runners |
@@ -22,7 +22,7 @@ Commit e9121c5 integrated the shell, commands and independent modules. Git 2.38.
 | P7 engineering | implemented and verified · local metadata and temporary Git delivery test. Real adapter against a synthetic loopback registry and gh stand-in | cargo test -p adapters --test tickets | local write workflow and manual PR and Project reconciliation verified. Remote automation and push remain gated |
 | P8 templates | implemented and verified · preset roundtrip, disabled starts, release confirmation, edits, synthetic receipt | cargo test -p planning and docs/planning.md | owner attests facts locally. Distinct verified team reviewers tested. 17 methods and two-window pilot reporting verified with synthetic data. Real pilot results unavailable |
 | P9 shared authority | implemented and verified · two authenticated loopback clients, revocation and expiry | cargo test -p agentdesk-team-server | Synthetic workspace-scoped Windows session enrollment passed. Remote access blocked. Remote deployment and separate device tool runners pending |
-| P10 release | implemented and verified · local unsigned x64 NSIS produced, native close and single-instance restore. Cross-release CLI and extracted application continuity passed. Guest lifecycle blocked | pwsh -File scripts/verify.ps1 -Package | disposable install, relaunch, upgrade and removal, redistribution review, longer streaming and sleep trials |
+| P10 release | implemented and verified · local unsigned x64 NSIS produced, native close and single-instance restore. Cross-release CLI and extracted application continuity passed. Guest lifecycle deferred | pwsh -File scripts/verify.ps1 -Package | disposable install, relaunch, upgrade and removal, redistribution review, longer streaming and sleep trials |
 
 ## Regression evidence
 
@@ -40,8 +40,8 @@ Commit e9121c5 integrated the shell, commands and independent modules. Git 2.38.
 | AD-10 | implemented and verified · bounded WebAssembly execution, concurrent monthly run count, cancelled command tree, late answer fencing. Concurrent monetary holds and preservation through restore verified. Paid dispatch gated |
 | AD-11 | implemented and verified · isolated restore, migration v1 and activity redelivery. Verified v1 upgrade, workflow restore and resume, grant reset, reauthorization, denial retention, clock rollback and no repeated slot. Future versions untested |
 | AD-12 | implemented and verified · server integration uses actual loopback HTTP, two claimants and authenticated reviewer. Expiry unit test, offline refusal and workspace-scoped Windows Credential Manager enrollment and negative authorization over pinned TLS passed |
-| AD-13 | implemented and verified · native startup and close, second launch restored original process, NSIS built. In-app Quit verified. 0.1.0 and 0.1.1 unpacked applications verified. Tray menu Quit and installed lifecycle blocked pending guest |
-| AD-14 | implemented and verified · tracked path review and synthetic screenshots. Initial release path scan found compiler home path. Rebuild and scan with scripts/package.ps1 before distribution. Direct release artifact scan passed. Source notices and schema-validated CycloneDX reports generated. Final redistribution review pending |
+| AD-13 | implemented and verified · native startup and close, second launch restored original process, NSIS built. In-app Quit verified. 0.1.0 and 0.1.1 unpacked applications verified. Tray menu Quit and installed lifecycle deferred |
+| AD-14 | implemented and verified · tracked path review and synthetic screenshots. Initial release path scan found compiler home path. Rebuild and scan with scripts/package.ps1 before distribution. Direct release artifact scan and automated Git index review passed. Source notices and schema-validated CycloneDX reports generated. Final redistribution review pending |
 
 ## Native observations
 
@@ -439,3 +439,38 @@ powershell.exe -NoProfile -File C:\AgentDeskTrial\release-test.ps1 -RunInSandbox
 ~~~
 
 Record actual HKCU registration, installed first launch, relaunch, in-place upgrade, tray Quit, removal and preserved data evidence before closing AD-13. Until then these checks are unverified. External providers, customer pilots, remote team deployment, reboot, sign-in, secondary translation coverage, large workspace pagination and distribution review remain open as described above.
+
+## Large workspace release
+
+2026-12-16 on local main. Unsigned Windows x64 0.1.2 at a6c1a24. The Windows Sandbox lifecycle trial is **deferred by request**. The preserved two-release kit described above still contains 0.1.0 and 0.1.1. Do not use it as evidence of installing 0.1.2.
+
+**P0, P2, AD-02 and AD-04 implemented and verified within the following scope.** Owner-only state pagination (0eafc48, 7043c76, f1145d5, 4ecc184) adds versioned continuations, cached projections and conditional refresh. Original unpaged callers retain their response shape. A workspace, size, month or generation mismatch invalidates continuation. Activity remains a separate time-dependent window. Interrupted reads cannot replace the last complete view with partial data. See [the command examples](../commands.md#paged-workspace-reads).
+
+The desktop (8274ec5, a2f0efd, cdfc5ee) limits primary lists, board, chart, search, decision and pilot histories to 50 visible records per page. Long selectors support filtering while preserving a selected ID. Settings loads on demand (c0f5f55). German and Vietnamese coverage now includes more permissions, spending and engineering controls (3053664). See [the navigation guide](../guide.md#navigate-large-workspaces).
+
+**Native Windows evidence.** A synthetic isolated SQLite workspace contained 10,003 tasks in a 19,331,839-byte snapshot. The extracted 0.1.2 desktop displayed 10,003 open tasks, six Today rows and 50 Work rows on page 1 of 201. Its live authenticated broker served 101 CLI pages. A full ordered comparison matched all 10,003 expected IDs, including the final three. Maximum observed CLI output was 194,194 bytes. The unchanged poll returned 994 bytes. This observation preceded the final rebuild correcting a Settings loading-label character. The desktop received manual input during testing and was left open on the isolated data root. Quit that instance before launching another build. No customer data was used.
+
+**Limits.** The stored company is still one SQLite snapshot. The engine rebuilds a redacted projection on changes and retains one in memory. Desktop search, cross-links, approval logic and counts still use an assembled in-memory workspace. Pagination limits transfer per request and rendered rows. It does not provide constant memory use or indexed server-side search. Individual rows exceeding the 8 MiB data budget are rejected. The unpaged CLI remains subject to the 16 MiB broker limit. No new schema migration is required.
+
+**P10 and AD-14.** The [Git index review](../source-review.md) (a9d1e5a) checked 243 entries with three additional local identifiers and passed 19 fixtures. All four artifacts passed the direct scan. NSIS payload inspection passed. The two real CLI versions preserved the same pending decision and retry receipt in a temporary directory. Both CycloneDX reports validated locally with 416 source packages and four release artifacts. The installer remains unsigned and was never run.
+
+| 0.1.2 artifact | SHA-256 |
+| --- | --- |
+| Agent Desk_0.1.2_x64-setup.exe | 0216F3835CF6C88701EC186B01BEAE61ACC558F9E9B0F9E841851919D9E8F5A2 |
+| Desktop inside NSIS | AD0BEF7133BBC553C432E90AB472F01D3AE5A45CE2588F78C54855B2C1735BB9 |
+| Standalone desktop | AD0693C82E690DBC56DBB427A1E72A8A9AF7819E5FD9C2207D30976FFAA6CA17 |
+| CLI | 0404FE35DD3C2A83CBDC3D666EDC563C80EE7DF71F277E3DEA3C7F4D3EE42422 |
+| Team server | A17CA081DC9C50481BE1EBBA1F57D64A1C5CC1E5EC71412EE5864E8AE6722474 |
+
+~~~powershell
+cargo test --locked -p engine --test pages
+pwsh -NoProfile -File scripts/verify.ps1
+pwsh -NoProfile -File scripts/replies.ps1 -Cli .\target\release\agentdesk.exe
+pwsh -NoProfile -File scripts/release-test.ps1 -RehearseCli -BaselineRoot .\target\baseline-0.1.1
+pwsh -NoProfile -File scripts/artifacts.ps1
+node scripts/sbom.mjs
+~~~
+
+**Final verification.** scripts/verify.ps1 exited 0 with 137 Rust tests and 136 frontend tests across 19 files, strict formatting and lint, generated contract drift checks, TypeScript, Vite, Windows broker restart and continuation, three calendar dates, both restricted runtimes, forced exit and native cleanup. The two opt-in Windows tests passed separately for transient shortcut collision and session credential isolation. All 17 versioned CLI checks passed on debug and release builds. The engine regression fixture reconstructs 2,203 tasks across the broker size limit. Frontend fixtures cover 10,049 mixed records, page clamping, keyboard navigation, 2,000 options, filter safety and workspace cancellation.
+
+**Remaining ALL work.** Keep the installer trial deferred. Native assistive technology, DPI, physical reboot, sign-in and notification checks remain open. The next local engineering improvement is indexed workspace search and incremental page loading for very large frequently changing snapshots. Continue to treat provider fixtures, GitHub stand-ins and pilot simulations as synthetic. Live providers, remote integrations, customer pilots, remote teams, signing and publication have no new authorization. The owner decisions on license, repository ownership, signing and security contact and the redistribution review remain open.
