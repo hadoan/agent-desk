@@ -1,3 +1,5 @@
+mod search;
+
 use super::*;
 use contracts::Message;
 
