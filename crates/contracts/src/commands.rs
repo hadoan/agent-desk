@@ -162,8 +162,11 @@ commands! {
     Claim "claim" [task, agent] [];
     Complete "complete" [task, agent] [version];
     Decide "decide" [id, fingerprint, decision] [];
-    Skill "skill" [id] [text, path, archive, repo, revision, subdir, run, base, input, expected, expected_digest];
+    Skill "skill" [id] [text, path, archive, repo, revision, subdir, run, base, input, expected, expected_digest, manifest, public_key];
     VerifyPublisher "verify-publisher" [archive, manifest, public_key] [];
+    PublisherKeys "publisher-keys" [] [];
+    TrustPublisher "trust-publisher" [archive, manifest, public_key, publisher, fingerprint, revision, confirm] [];
+    RevokePublisher "revoke-publisher" [fingerprint, revision, confirm] [];
     Discover "discover" [path] [];
     ArchiveSkill "archive-skill" [id, digest, parent] [];
     ExportSkill "export-skill" [id] [];

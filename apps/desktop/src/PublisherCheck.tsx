@@ -1,15 +1,20 @@
 import { useContext, useRef, useState } from "react";
-import { call, values, type Save } from "./api";
+import { call, entries, values, type CommandArgs, type Save } from "./api";
 import type { Responses } from "./generated";
 import { Locale, useText } from "./i18n";
 import { Alert } from "./ui";
 
 type Proof = Responses["verify-publisher"];
+type Checked = {
+  kind: "verified";
+  proof: Proof;
+  source: CommandArgs<"verify-publisher">;
+};
 type Result =
   | { kind: "checking" }
   | { kind: "failed"; error: unknown }
   | { kind: "invalid"; reason: keyof typeof translations }
-  | { kind: "verified"; proof: Proof; archive: string };
+  | Checked;
 
 const translations = {
   "Check publisher signature offline": [
@@ -150,7 +155,7 @@ export function PublisherCheck({
         });
         return;
       }
-      set({ kind: "verified", proof, archive: args.archive });
+      set({ kind: "verified", proof, source: args });
     } catch (error) {
       if (revision.current === request) set({ kind: "failed", error });
     }
@@ -245,7 +250,7 @@ export function PublisherCheck({
               invalidate();
               void save("skill", {
                 id,
-                archive: result.archive,
+                ...result.source,
                 expected_digest: result.proof.digest,
               });
             }}
@@ -260,6 +265,185 @@ export function PublisherCheck({
           </form>
         </section>
       )}
+      <PublisherControls
+        workspace={workspace}
+        save={save}
+        checked={result?.kind === "verified" ? result : undefined}
+      />
     </details>
+  );
+}
+
+function PublisherControls({
+  workspace,
+  save,
+  checked,
+}: {
+  workspace: string;
+  save: Save;
+  checked?: Checked;
+}) {
+  const t = useText();
+  const [policy, setPolicy] = useState<Responses["publisher-keys"]>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>();
+  async function load() {
+    if (busy) return;
+    setBusy(true);
+    setPolicy(undefined);
+    setError(undefined);
+    try {
+      setPolicy(await call(workspace, "publisher-keys", {}));
+    } catch (reason) {
+      setError(reason);
+    } finally {
+      setBusy(false);
+    }
+  }
+  const fingerprint = checked?.proof.key_fingerprint;
+  const trusted =
+    policy &&
+    checked &&
+    policy.trusted[checked.proof.publisher] === fingerprint;
+  const revoked = policy && fingerprint && policy.revoked.includes(fingerprint);
+  return (
+    <section>
+      <h3>{t("Publisher keys")}</h3>
+      <p>
+        {t(
+          "After the first trust or revocation, every archive import in this workspace requires a signed release from a trusted key.",
+        )}
+      </p>
+      <button type="button" disabled={busy} onClick={() => void load()}>
+        {t("Load publisher keys")}
+      </button>
+      <Alert error={error} />
+      {policy && (
+        <>
+          <h4>{t("Trusted publishers")}</h4>
+          {Object.keys(policy.trusted).length === 0 && (
+            <p>{t("No entries yet")}</p>
+          )}
+          {entries(policy.trusted).map(([name, key]) => (
+            <p key={name}>
+              <bdi>{name}</bdi> · <code>{key}</code>
+            </p>
+          ))}
+          <h4>{t("Revoked fingerprints")}</h4>
+          {policy.revoked.length === 0 && <p>{t("No entries yet")}</p>}
+          {policy.revoked.map((key) => (
+            <p key={key}>
+              <code>{key}</code>
+            </p>
+          ))}
+          {revoked && (
+            <p role="alert">{t("This key was revoked in this workspace.")}</p>
+          )}
+          {checked && !trusted && !revoked && (
+            <form
+              className="fields"
+              autoComplete="off"
+              key={JSON.stringify([
+                checked.proof.publisher,
+                fingerprint,
+                policy.revision,
+              ])}
+              onSubmit={(event) => {
+                event.preventDefault();
+                const fields = values(event.currentTarget)(
+                  "confirm",
+                  "fingerprint",
+                );
+                if (
+                  fields.confirm !== workspace ||
+                  fields.fingerprint !== fingerprint
+                )
+                  return;
+                void save("trust-publisher", {
+                  ...checked.source,
+                  ...fields,
+                  publisher: checked.proof.publisher,
+                  revision: String(policy.revision),
+                });
+              }}
+            >
+              <p className="wide">
+                {t(
+                  "Independently verify the publisher and retype the exact key fingerprint before trusting it.",
+                )}
+              </p>
+              <label className="wide">
+                {t("Confirm trusted fingerprint")}
+                <input
+                  required
+                  name="fingerprint"
+                  pattern={fingerprint}
+                  spellCheck={false}
+                />
+              </label>
+              <label>
+                {t("Workspace ID")} · {workspace}
+                <input
+                  required
+                  name="confirm"
+                  pattern={workspace}
+                  spellCheck={false}
+                />
+              </label>
+              <button>{t("Trust publisher")}</button>
+            </form>
+          )}
+          <details>
+            <summary>{t("Revoke a publisher key")}</summary>
+            <p className="warn">
+              {t(
+                "Revocation permanently blocks this fingerprint here. Existing skill reviews and assignments remain active. Review them separately.",
+              )}
+            </p>
+            <form
+              className="fields"
+              autoComplete="off"
+              key={policy.revision}
+              onSubmit={(event) => {
+                event.preventDefault();
+                const fields = values(event.currentTarget)(
+                  "confirm",
+                  "fingerprint",
+                );
+                if (
+                  fields.confirm !== workspace ||
+                  !hex.test(fields.fingerprint)
+                )
+                  return;
+                void save("revoke-publisher", {
+                  ...fields,
+                  revision: String(policy.revision),
+                });
+              }}
+            >
+              <label className="wide">
+                {t("Fingerprint to revoke")}
+                <input
+                  required
+                  name="fingerprint"
+                  pattern="[0-9a-f]{64}"
+                  spellCheck={false}
+                />
+              </label>
+              <label>
+                {t("Workspace ID")} · {workspace}
+                <input
+                  required
+                  name="confirm"
+                  pattern={workspace}
+                  spellCheck={false}
+                />
+              </label>
+              <button className="danger">{t("Revoke key permanently")}</button>
+            </form>
+          </details>
+        </>
+      )}
+    </section>
   );
 }

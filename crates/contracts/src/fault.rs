@@ -173,6 +173,7 @@ impl From<&str> for Fault {
             | "credential detected in skill export"
             | "device credential unavailable"
             | "invalid bearer credential" => InvalidCredential,
+            "invalid publisher proof" => InvalidPublisher,
             "workspace paused" => Paused,
             "Shortcut already in use" => ShortcutConflict,
             "claim task first" | "not claimant" => ClaimRequired,

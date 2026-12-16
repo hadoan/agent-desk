@@ -8,6 +8,49 @@ Keep the digest with the review. Compare it with the actual package digest again
 
 The verifier uses [ring’s Ed25519 verification interface](https://docs.rs/ring/0.17.14/ring/signature/static.ED25519.html). The signed message layout below is specific to Agent Desk.
 
+## Workspace publisher keys
+
+Each workspace has its own local list of trusted publishers and revoked fingerprints. Only the owner can inspect or change it. **The first trust or revocation permanently enables signed archive imports only.** Every subsequent `.adskill` import requires the expected digest, detached manifest and public key for a trusted publisher. Until then, ordinary unsigned archive imports remain available. Local Markdown, folders and Git sources have separate review paths and carry no publisher proof.
+
+In the Skills editor, open **Check publisher signature offline** and select **Load publisher keys**. To trust a publisher, [verify the release](skills.md#verify-an-archive-before-import), compare the publisher name and key through an independent channel, then enter the exact lowercase SHA-256 fingerprint and workspace slug. Choose **Trust publisher**. Verification alone can inspect a previously unknown signer. Import checks the signature again against the actual package and enforces the current workspace policy.
+
+To block a key, open **Revoke a publisher key**, enter its fingerprint and the workspace slug, then choose **Revoke key permanently**. You can revoke a key before receiving an archive. This removes its trust entry and blocks verification and import under any publisher name. Each publisher can use one key and each key can represent one publisher. To rotate keys, revoke the old fingerprint first, then verify and trust the replacement.
+
+Both operations are audited. If another change intervenes, reload the list and review it again. Restoring a workspace backup preserves the destination's current policy. Existing skills, assignments, approvals and run evidence stay intact. Review affected skills and assignments separately. Keep clients updated together. The local policy cannot protect against older binaries, direct database replacement or a publisher signing an older release. There is no remote key directory or revocation feed.
+
+### CLI
+
+Use the variables from the [verification example](skills.md#verify-an-archive-before-import). The list shows a revision number, a map from publisher names to trusted fingerprints and an array of revoked fingerprints.
+
+~~~powershell
+$keys = & $cli --workspace sample action publisher-keys | ConvertFrom-Json
+if ($LASTEXITCODE) {throw 'Could not load publisher keys'}
+$keys
+~~~
+
+After checking the proof and list, confirm a new trust entry with the fingerprint and workspace slug.
+
+~~~powershell
+@{
+    archive=$archive; manifest=$manifest; public_key=$key
+    publisher=$proof.publisher; revision=[string]$keys.revision
+    fingerprint=(Read-Host 'Independently checked fingerprint')
+    confirm=(Read-Host 'Workspace slug')
+} | ConvertTo-Json -Compress | & $cli --workspace sample action trust-publisher --stdin
+if ($LASTEXITCODE) {throw 'Trust change failed'}
+~~~
+
+For permanent revocation, reload and inspect the list first. This operation requires no archive or manifest.
+
+~~~powershell
+@{
+    revision=[string]$keys.revision
+    fingerprint=(Read-Host 'Fingerprint to revoke permanently')
+    confirm=(Read-Host 'Workspace slug')
+} | ConvertTo-Json -Compress | & $cli --workspace sample action revoke-publisher --stdin
+if ($LASTEXITCODE) {throw 'Revocation failed'}
+~~~
+
 ## Detached manifest v1
 
 The manifest is one UTF-8 JSON object of at most 2,048 bytes including whitespace. All six fields are required exactly once. Unknown fields, nested credentials, embedded public keys and trailing data are rejected. The separate public key is exactly 64 lowercase hex characters encoding the raw 32-byte Ed25519 key.

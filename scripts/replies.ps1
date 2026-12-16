@@ -52,7 +52,20 @@ if($proof.digest -cne $manifest.digest -or $proof.publisher -cne $manifest.publi
 }
 $check.manifest=$check.manifest.Replace('demo-press','private-marker')
 Invoke-ReplyCheck verify-publisher $check invalid_publisher
-$null=Invoke-ReplyCheck skill @{id='checked';archive=$file.path;expected_digest=$proof.digest}
+$check.manifest=$manifest | ConvertTo-Json -Compress
+$policy=Invoke-ReplyCheck publisher-keys
+if($policy.revision -ne 0){throw 'Unexpected trust policy in a fresh workspace'}
+$trust=$check+@{publisher=$proof.publisher;confirm='replies';revision='0';fingerprint=$proof.key_fingerprint}
+$null=Invoke-ReplyCheck trust-publisher $trust
+Invoke-ReplyCheck skill @{id='unsigned';archive=$file.path;expected_digest=$proof.digest} denied
+$signed=$check+@{id='checked';expected_digest=$proof.digest}
+$null=Invoke-ReplyCheck skill $signed
+$null=Invoke-ReplyCheck revoke-publisher @{fingerprint=$proof.key_fingerprint;revision='1';confirm='replies'}
+Invoke-ReplyCheck verify-publisher $check denied
+$signed.id='after-revocation'
+Invoke-ReplyCheck skill $signed denied
+$policy=Invoke-ReplyCheck publisher-keys
+if($policy.revision -ne 2 -or $policy.revoked.Count -ne 1 -or $policy.revoked[0] -cne $proof.key_fingerprint){throw 'Missing revocation'}
 $state=Invoke-ReplyCheck state
 if($state.skills.Count -ne 2 -or $state.skills[1].reviewed -or $state.skills[1].digest -cne $proof.digest -or $state.runs.Count){
     throw 'Verification must not grant approval or start work'

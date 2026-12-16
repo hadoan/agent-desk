@@ -36,6 +36,21 @@ export function useText() {
 const dictionary: Record<string, string[]> = Object.fromEntries(
   `
 Today|Heute|Hôm nay
+Publisher keys|Herausgeberschlüssel|Khóa nhà phát hành
+After the first trust or revocation, every archive import in this workspace requires a signed release from a trusted key.|Nach der ersten Freigabe oder dem ersten Widerruf erfordert jeder Archivimport in diesem Arbeitsbereich eine Signatur mit einem vertrauenswürdigen Schlüssel.|Sau lần đầu tin cậy hoặc thu hồi khóa, mọi tệp lưu trữ nhập vào không gian này phải có chữ ký từ khóa được tin cậy.
+Load publisher keys|Herausgeberschlüssel laden|Tải khóa nhà phát hành
+Trusted publishers|Vertrauenswürdige Herausgeber|Nhà phát hành được tin cậy
+Revoked fingerprints|Widerrufene Fingerabdrücke|Dấu vân tay đã thu hồi
+This key was revoked in this workspace.|Dieser Schlüssel wurde in diesem Arbeitsbereich widerrufen.|Khóa này đã bị thu hồi trong không gian này.
+Independently verify the publisher and retype the exact key fingerprint before trusting it.|Prüfen Sie den Herausgeber unabhängig und geben Sie vor der Freigabe den genauen Schlüsselfingerabdruck ein.|Xác minh nhà phát hành qua nguồn độc lập và nhập lại chính xác dấu vân tay của khóa trước khi tin cậy.
+Confirm trusted fingerprint|Vertrauenswürdigen Fingerabdruck bestätigen|Xác nhận dấu vân tay đáng tin cậy
+Trust publisher|Herausgeber vertrauen|Tin cậy nhà phát hành
+Revoke a publisher key|Herausgeberschlüssel widerrufen|Thu hồi khóa nhà phát hành
+Revocation permanently blocks this fingerprint here. Existing skill reviews and assignments remain active. Review them separately.|Der Widerruf sperrt diesen Fingerabdruck hier dauerhaft. Bisherige Freigaben und Zuweisungen bleiben aktiv. Prüfen Sie diese separat.|Việc thu hồi chặn vĩnh viễn dấu vân tay này tại đây. Các kỹ năng đã duyệt và phân công vẫn có hiệu lực. Hãy xem xét riêng.
+Fingerprint to revoke|Zu widerrufender Fingerabdruck|Dấu vân tay cần thu hồi
+Revoke key permanently|Schlüssel dauerhaft widerrufen|Thu hồi khóa vĩnh viễn
+trust-publisher|Herausgeberschlüssel freigegeben|Đã tin cậy khóa nhà phát hành
+revoke-publisher|Herausgeberschlüssel widerrufen|Đã thu hồi khóa nhà phát hành
 Publisher verification failed. Check the archive, manifest and independently trusted public key.|Die Herausgeberprüfung ist fehlgeschlagen. Prüfen Sie das Archiv, das Manifest und den öffentlichen Schlüssel, dessen Vertrauenswürdigkeit Sie unabhängig bestätigt haben.|Không xác minh được nhà phát hành. Hãy kiểm tra tệp lưu trữ, tệp kê khai và khóa công khai đã được xác nhận là đáng tin cậy qua một nguồn độc lập.
 Ctrl K|Strg K|Ctrl K
 JSON|JSON-Vorlage|Mẫu JSON

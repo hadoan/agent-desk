@@ -1,4 +1,5 @@
 mod migrations;
+mod publishers;
 mod records;
 mod task;
 use super::*;

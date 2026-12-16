@@ -2,7 +2,7 @@
 
 Local delivery · main · Windows x64 · 2026-12-16. The scope was ALL. This ledger distinguishes working subsets from incomplete acceptance criteria. Application tests use synthetic data without live company integrations or company checkouts. Repository publication is recorded separately below.
 
-See [current build evidence and remaining work](#incremental-run-release) at the end. Older builds are historical.
+See [current build evidence and remaining work](#scheduled-runs-and-workflows-release) at the end. Older builds are historical.
 
 ## First verified slice
 
@@ -1205,3 +1205,14 @@ pwsh -NoProfile -File scripts/workload.ps1 -Desktop -Cli .\target\release\agentd
 **Resume here.** Keep the Windows Sandbox installer lifecycle deferred per owner instruction. The P0–P10 and AD tables remain the acceptance record. This release covers manual owner enqueue, ordinary offline worker steps and owner or authorized reviewer decisions. Remaining local persistence work includes scheduled enqueue, cancellation, draft edits and workflows. Measure them separately. Keep workflows, due-note settlement, authority changes, uncertain provider effects and skill invalidation atomic. Manifest count checks and knowledge and policy inputs still scale with workspace size.
 
 Physical Windows checks remain for OS notifications, contrast themes, DPI, screen readers, tray-menu Quit, global shortcut focus, separate logins, sign-in, sleep, reboot and power interruption. Managed trust and revocation, secure disposal, semantic skill evaluation, full translation coverage, live tool runners and automatic billing reconciliation remain open. No vendor process was invoked. PATH discovery found Codex and Claude launchers and GitHub CLI. Gemini, Ollama and LM Studio launchers were absent from PATH. Availability and login were not inferred. Real provider, remote team, Git and MCP operations and business pilot outcomes require their environments and authorization. Keep external access off by default. Apache-2.0 is proposed. Redistribution review, signing, security contact and website deployment remain owner decisions. The previously reported GitHub Actions account limit was not retested.
+
+## Scheduled runs and workflows release
+
+Local 0.1.17 candidate on Windows x64, 2026-12-16. Schema 12 remains current. Back up before upgrading all processes together. Older clients do not enforce the new workspace publisher policy.
+
+- d140d5c scopes draft edits, manual results, receipts and cancellation. The run and a cancelled attempt commit together.
+- 3db2a84 advances ordinary schedules in one transaction. Explicit and generated tasks, denied slots, the 299 and 300 second boundary, recurring schedules, capacity, restart and audit rollback passed.
+- d282ab0 binds workflow creation, rule settlement and operator decisions to the current tasks, dependency state, approvals and authority. The nine transition tests passed against inline and normalized storage. A failed audit rolls back the changed evidence and task or run.
+- Workspace publisher policy covers verified imports, key pinning, alias and replacement rejection, revocation, stale changes and restore. The first trust or revoke operation opts the workspace into signed archives permanently. Existing reviews, current assignments and historical evidence are unchanged. See [workspace publisher keys](../publishers.md#workspace-publisher-keys).
+
+Run `cargo test --locked -p engine --test transitions --test run_writes --test run_search --test publisher` and `pnpm test`. Complete release verification and measurements before distributing artifacts. Keep the installer guest lifecycle deferred.

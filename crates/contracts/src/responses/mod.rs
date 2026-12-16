@@ -328,6 +328,9 @@ replies! {
     Decide => Ack,
     Skill => Ack,
     VerifyPublisher => PublisherProof,
+    PublisherKeys => PublisherKeys,
+    TrustPublisher => Ack,
+    RevokePublisher => Ack,
     Discover => Vec<SkillDiscovery>,
     ArchiveSkill => FileExport,
     ExportSkill => SkillExport,
@@ -380,6 +383,7 @@ replies! {
 pub(super) fn declarations() -> String {
     [
         PublisherProof::decl(),
+        PublisherKeys::decl(),
         Ack::decl(),
         Receipt::decl(),
         Backup::decl(),
@@ -520,4 +524,12 @@ pub struct PublisherProof {
     pub name: String,
     pub digest: String,
     pub key_fingerprint: String,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct PublisherKeys {
+    pub revision: u32,
+    pub trusted: BTreeMap<String, String>,
+    pub revoked: Vec<String>,
 }

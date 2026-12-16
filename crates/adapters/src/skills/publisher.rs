@@ -1,6 +1,6 @@
 //! Detached publisher proof for a validated skill package. A successful
 //! check does not import content, authorize tools or review a revision.
-use super::{decode, encode, from_archive};
+use super::{Package, decode, encode, from_archive};
 use ring::signature::{ED25519, UnparsedPublicKey};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -85,6 +85,30 @@ fn message(digest: &[u8; 32], manifest: &Manifest) -> Vec<u8> {
 /// archive and manifest. Before later use, match the selected package digest
 /// against the receipt again. This function never stores a trust decision.
 pub fn verify(archive: &Path, manifest: &str, public_key: &str) -> Result<Verified, String> {
+    let claim = verify_manifest(manifest, public_key)?;
+    match_package(claim, &from_archive(archive)?)
+}
+
+/// Verify the exact in-memory package selected for import. Never reopen the
+/// archive between verifying its signed digest and accepting its bytes.
+pub fn verify_package(
+    package: &Package,
+    manifest: &str,
+    public_key: &str,
+) -> Result<Verified, String> {
+    let claim = verify_manifest(manifest, public_key)?;
+    package.validate()?;
+    match_package(claim, package)
+}
+
+fn match_package(claim: Verified, package: &Package) -> Result<Verified, String> {
+    if package.name != claim.name || package.digest != claim.digest {
+        return Err("signed release does not match the selected package".into());
+    }
+    Ok(claim)
+}
+
+fn verify_manifest(manifest: &str, public_key: &str) -> Result<Verified, String> {
     if manifest.len() > MAX_MANIFEST || !manifest.trim_start().starts_with('{') {
         return Err("expected a publisher JSON object of at most 2048 bytes".into());
     }
@@ -105,10 +129,6 @@ pub fn verify(archive: &Path, manifest: &str, public_key: &str) -> Result<Verifi
         .verify(&message(&digest, &m), &signature)
         .map_err(|_| "publisher signature does not match the pinned key and release")?;
 
-    let package = from_archive(archive)?;
-    if package.name != m.name || package.digest != m.digest {
-        return Err("signed release does not match the selected package".into());
-    }
     Ok(Verified {
         publisher: m.publisher,
         version: m.version,

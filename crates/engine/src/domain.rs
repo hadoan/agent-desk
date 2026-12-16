@@ -38,6 +38,8 @@ pub struct Company {
     #[serde(skip)]
     pub pending_packages: Vec<adapters::skills::Package>,
     pub policy: access::Policy,
+    #[serde(skip_serializing_if = "crate::publishers::unmanaged")]
+    pub publisher_keys: contracts::responses::PublisherKeys,
     pub bindings: Args,
     pub reviewed_skills: BTreeMap<String, std::collections::BTreeSet<String>>,
     pub skill_checks: Vec<crate::skill_review::Check>,
@@ -293,6 +295,9 @@ impl Company {
     }
     pub fn retain_controls(&mut self, current: Self) -> Answer<()> {
         self.policy.reconcile_restore(current.policy)?;
+        // A backup may predate a key revocation or contain a different
+        // operator's trust decisions. Always keep the local policy.
+        self.publisher_keys = current.publisher_keys;
         self.slot_epoch = uid();
         // The live workspace is authoritative for accounting. Restoring
         // earlier tasks does not undo costs or outstanding reservations.

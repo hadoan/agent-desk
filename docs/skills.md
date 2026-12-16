@@ -4,7 +4,9 @@ A skill is a set of instructions and optional supporting files. Review each revi
 
 ## Verify an archive before import
 
-In the Skills editor open **Check publisher signature offline**. Supply the local archive path, its detached manifest and an Ed25519 public key you have verified independently. Check the returned publisher, version, digest and fingerprint. **Import verified copy for review** checks the package digest again and leaves the new revision unapproved. If the file changed, verify it again. A normal archive import does not claim publisher verification. See [the publisher protocol](publishers.md) for a test vector and trust limits.
+In the Skills editor open **Check publisher signature offline**. Supply the local archive path, its detached manifest and an Ed25519 public key you have verified independently. Check the returned publisher, version, digest and fingerprint. **Import verified copy for review** rechecks the signature and digest against the package being imported and leaves the new revision unapproved. If the file changed, verify it again.
+
+Workspaces accept unsigned archives until an owner first trusts or revokes a key. After that, every archive import requires a signed release from a trusted publisher. See [publisher keys](publishers.md#workspace-publisher-keys) for enrollment, revocation and trust limits.
 
 The CLI supports the same check. Use a disposable workspace or select a workspace you own. The following example reads local public material only. Review the proof before running the separate import.
 
@@ -20,7 +22,7 @@ $proof
 
 ~~~powershell
 if (!$proof.digest) {throw 'Verify the archive first'}
-@{archive=$archive; id='sample-skill'; expected_digest=$proof.digest} | ConvertTo-Json -Compress | & $cli --workspace sample action skill --stdin
+@{archive=$archive; id='sample-skill'; expected_digest=$proof.digest; manifest=$manifest; public_key=$key} | ConvertTo-Json -Compress | & $cli --workspace sample action skill --stdin
 if ($LASTEXITCODE) {throw 'Import failed'}
 ~~~
 

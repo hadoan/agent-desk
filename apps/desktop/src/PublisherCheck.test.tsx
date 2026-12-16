@@ -98,6 +98,8 @@ it("keeps proof separate from import and binds the later import to the archive a
   expect(save).toHaveBeenCalledExactlyOnceWith("skill", {
     id: "release",
     archive,
+    manifest,
+    public_key: key,
     expected_digest: proof.digest,
   });
   expect(screen.queryByRole("status")).toBeNull();
@@ -115,6 +117,71 @@ it("rejects uppercase or short keys and checks UTF-8 bytes before IPC", () => {
   verify();
   expect(screen.getByRole("alert").textContent).toContain("UTF-8");
   expect(ipc).not.toHaveBeenCalled();
+});
+it("binds a workspace pin to the current proof, policy revision and typed confirmation", async () => {
+  const { verify, save, update } = fixture();
+  ipc.mockResolvedValueOnce(proof);
+  verify();
+  await screen.findByRole("status");
+  ipc.mockResolvedValueOnce({ revision: 3, trusted: {}, revoked: [] });
+  fireEvent.click(screen.getByRole("button", { name: "Load publisher keys" }));
+  const pin = await screen.findByLabelText("Confirm trusted fingerprint");
+  const confirm = screen.getAllByLabelText("Workspace ID · north")[0];
+  const button = screen.getByRole("button", { name: "Trust publisher" });
+  change(pin, proof.key_fingerprint);
+  change(confirm, "other");
+  fireEvent.click(button);
+  expect(save).not.toHaveBeenCalled();
+  change(confirm, "north");
+  change(pin, key);
+  fireEvent.click(button);
+  expect(save).not.toHaveBeenCalled();
+  change(pin, proof.key_fingerprint);
+  fireEvent.click(button);
+  expect(save).toHaveBeenCalledExactlyOnceWith("trust-publisher", {
+    archive,
+    manifest,
+    public_key: key,
+    publisher: proof.publisher,
+    fingerprint: proof.key_fingerprint,
+    revision: "3",
+    confirm: "north",
+  });
+  update("south");
+  expect(screen.queryByText("Trusted publishers")).toBeNull();
+  expect(screen.queryByDisplayValue(proof.key_fingerprint)).toBeNull();
+});
+
+it("can explicitly revoke a lost key without the original archive", async () => {
+  const { save, update } = fixture();
+  ipc.mockResolvedValueOnce({
+    revision: 1,
+    trusted: { "demo-press": proof.key_fingerprint },
+    revoked: [],
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Load publisher keys" }));
+  await screen.findByText("demo-press");
+  expect(ipc).toHaveBeenCalledExactlyOnceWith("desk", {
+    workspace: "north",
+    action: "publisher-keys",
+    args: {},
+  });
+  fireEvent.click(screen.getByText("Revoke a publisher key"));
+  const button = screen.getByRole("button", { name: "Revoke key permanently" });
+  fireEvent.click(button);
+  expect(save).not.toHaveBeenCalled();
+  change(screen.getByLabelText("Workspace ID · north"), "north");
+  change(screen.getByLabelText("Fingerprint to revoke"), proof.key_fingerprint);
+  fireEvent.click(button);
+  expect(save).toHaveBeenCalledExactlyOnceWith("revoke-publisher", {
+    fingerprint: proof.key_fingerprint,
+    revision: "1",
+    confirm: "north",
+  });
+  update("north", "de");
+  expect(screen.getByText("Schlüssel dauerhaft widerrufen")).toBeTruthy();
+  update("north", "vi");
+  expect(screen.getByText("Thu hồi khóa vĩnh viễn")).toBeTruthy();
 });
 it.each(["path", "json", "pin"] as const)(
   "discards the proof when the %s field changes",

@@ -10,6 +10,7 @@ mod knowledge;
 mod mcp;
 mod memory;
 mod pages;
+mod publishers;
 mod selection;
 mod skill_review;
 mod spend;
@@ -77,10 +78,7 @@ impl Desk {
     }
     pub async fn as_member(&self, q: Request, actor: &str) -> Answer {
         let request: CommandRequest = q.try_into()?;
-        if matches!(
-            request.command.action(),
-            Action::TeamCall | Action::VerifyPublisher
-        ) {
+        if request.command.action() == Action::TeamCall {
             let reply = self
                 .submit_member(request, actor)
                 .await
@@ -106,10 +104,7 @@ impl Desk {
     }
     pub async fn submit_member(&self, q: CommandRequest, actor: &str) -> Result<Reply, Fault> {
         let expected = Self::expected(&q, actor);
-        if matches!(
-            q.command.action(),
-            Action::TeamCall | Action::VerifyPublisher
-        ) {
+        if q.command.action() == Action::TeamCall {
             if actor != "owner" {
                 return Err(Fault::new(FaultCode::Denied));
             }
@@ -118,35 +113,6 @@ impl Desk {
             }
             if self.load(&q.workspace).await?.is_none() {
                 return Err(Fault::new(FaultCode::NotFound));
-            }
-            if let DeskCommand::VerifyPublisher {
-                archive,
-                manifest,
-                public_key,
-            } = q.command
-            {
-                if archive.len() > 32768 || manifest.len() > 2048 || public_key.len() != 64 {
-                    return Err(Fault::new(FaultCode::InvalidPublisher));
-                }
-                let proof = tokio::task::spawn_blocking(move || {
-                    adapters::skills::publisher::verify(
-                        std::path::Path::new(&archive),
-                        &manifest,
-                        &public_key,
-                    )
-                })
-                .await
-                .map_err(|_| Fault::new(FaultCode::ActionFailed))?
-                .map_err(|_| Fault::new(FaultCode::InvalidPublisher))?;
-                return Ok(Reply::VerifyPublisher(Box::new(
-                    responses::PublisherProof {
-                        publisher: proof.publisher,
-                        version: proof.version,
-                        name: proof.name,
-                        digest: proof.digest,
-                        key_fingerprint: proof.key_fingerprint,
-                    },
-                )));
             }
             let args = q.command.into_fields();
             CommandRequest::check_size(&args)?;
@@ -177,6 +143,18 @@ impl Desk {
         }
         if !slug(&w) {
             return Err("select a valid workspace".into());
+        }
+        if matches!(
+            a,
+            Action::VerifyPublisher
+                | Action::PublisherKeys
+                | Action::TrustPublisher
+                | Action::RevokePublisher
+        ) {
+            if actor != "owner" {
+                return Err("permission denied".into());
+            }
+            return self.publisher_action(&w, a, args).await;
         }
         if actor != "owner"
             && matches!(
@@ -491,9 +469,14 @@ impl Desk {
             }
             Action::Skill => {
                 let fields = args.clone();
-                let package = tokio::task::spawn_blocking(move || knowledge::package(&fields))
-                    .await
-                    .map_err(err)??;
+                let keys = state.publisher_keys.clone();
+                let package = tokio::task::spawn_blocking(move || {
+                    let package = knowledge::package(&fields)?;
+                    publishers::check_import(&keys, &fields, &package)?;
+                    Ok::<_, String>(package)
+                })
+                .await
+                .map_err(err)??;
                 state.import_package(&args, package)?;
             }
             Action::Discover => {
