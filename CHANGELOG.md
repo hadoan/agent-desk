@@ -1,3 +1,9 @@
+# Local candidate 0.1.13
+
+- Index typed tasks, runs and messages after owner-view masking. Cold global search creates JSON maps only for selected history rows.
+- Acknowledge one handoff in eligible normalized workspaces and update its cached search entry. Keep unread-first ordering, Unicode matching and selected review evidence.
+- Keep schema 10, the complete snapshot format and command contracts unchanged.
+
 # Local candidate 0.1.12
 
 - Load one unread preview for Today. Count every unread handoff for the Inbox badge and keep reviews ahead of messages.
