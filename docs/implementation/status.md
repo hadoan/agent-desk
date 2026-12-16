@@ -2,7 +2,7 @@
 
 Local delivery · main · Windows x64 · 2026-12-16. The scope was ALL. This ledger distinguishes working subsets from incomplete acceptance criteria. Application tests use synthetic data without live company integrations or company checkouts. Repository publication is recorded separately below.
 
-See [current build evidence and remaining work](#activity-and-run-evidence-release) at the end. Older builds are historical.
+See [current build evidence and remaining work](#ledger-and-search-release) at the end. Older builds are historical.
 
 ## First verified slice
 
@@ -12,9 +12,9 @@ Commit e9121c5 integrated the shell, commands and independent modules. Git 2.38.
 
 | Area | Evidence state and result | Reproduction | Remaining acceptance work |
 |---|---|---|---|
-| P0 Windows host, contracts, migrations, CLI | implemented and verified · native debug and release launch, schema 8 migration and health, generated request, reply and error bindings | pnpm --dir apps/desktop exec tauri dev and scripts/smoke.ps1 | clean machine installation |
+| P0 Windows host, contracts, migrations, CLI | implemented and verified · native debug and release launch, schema 9 migration and health, generated request, reply and error bindings | pnpm --dir apps/desktop exec tauri dev and scripts/smoke.ps1 | clean machine installation |
 | P1 request, dispatch, review | implemented and verified · restart, exclusive claim, manual import, duplicate key and stale fingerprint tests. Demo simulated | cargo test -p engine -p agentdesk-cli | extend capability scopes to future live tools |
-| P2 desktop | implemented and verified · first run, Today, preview, approval, reopen, native publisher proof and safe error reference. The 0.1.2 native Work page displayed 50 of 10,003 tasks. 0.1.5 native checks covered pagination, claims, board, indexed search, draft retention and Settings refresh in an isolated WebView. 0.1.7 verified native dependency counts, late-page retention and open task updates. 0.1.8 verified native reviews, handoffs, archived search and German and Vietnamese dashboard dates. 0.1.9 verified native Activity paging, filtered and global search and review pinning from a queued job. Other localized task flows use simulated IPC | pnpm test and docs/screens | Windows system contrast and DPI matrix, full translation coverage and physical shortcut focus |
+| P2 desktop | implemented and verified · first run, Today, preview, approval, reopen, native publisher proof and safe error reference. The 0.1.2 native Work page displayed 50 of 10,003 tasks. 0.1.5 native checks covered pagination, claims, board, indexed search, draft retention and Settings refresh in an isolated WebView. 0.1.7 verified native dependency counts, late-page retention and open task updates. 0.1.8 verified native reviews, handoffs, archived search and German and Vietnamese dashboard dates. 0.1.9 verified native Activity paging, filtered and global search and review pinning from a queued job. 0.1.10 verified native filtering, review evidence and Unicode search with a large ledger. Other localized task flows use simulated IPC | pnpm test and docs/screens | Windows system contrast and DPI matrix, full translation coverage and physical shortcut focus |
 | P3 knowledge | implemented and verified · folder hashing, same name across IDs, source drift, note isolation, pinned offline publisher proof, archive swap rejection and review | cargo test -p engine | managed trust and revocation, semantic improvement tests, redaction beyond notes and skill examples, secure disposal |
 | P4 adapters | simulated · provider decoders and offline HTTP streams. Real import-free module and Windows AppContainer fixture execution, stdio echo and process cancellation verified. MCP authorization tested offline | cargo test -p adapters | live loopback generation unverified. No verified vendor CLI or authorized paid provider dispatch |
 | P5 worker and calendar | implemented and verified · SQLite version fencing, DST, overnight, recovery and run-count ceiling | cargo test -p planning -p engine -p agentdesk-cli | actual sign-in test, automatic billing reconciliation and live tool runners |
@@ -29,7 +29,7 @@ Commit e9121c5 integrated the shell, commands and independent modules. Git 2.38.
 | ID | Evidence and limits |
 |---|---|
 | AD-01 | implemented and verified · created workspace and draft with native Tauri. No provider configured. No packet capture |
-| AD-02 | implemented and verified · CLI read desktop-created pending draft and shared worker rules. Shared Windows broker verified by live PID and access checks, including indexed search, incremental reads, record lookup, single-row task edits, multipart Settings, stale generation refusal and native cross-client refresh including open task details, review counts, message acknowledgements, run evidence and stale review refusal |
+| AD-02 | implemented and verified · CLI read desktop-created pending draft and shared worker rules. Shared Windows broker verified by live PID and access checks, including indexed search, incremental reads, record lookup, single-row task edits, multipart Settings, stale generation refusal and native cross-client refresh including open task details, review counts, message acknowledgements, run evidence, stale review refusal and deferred search evidence |
 | AD-03 | implemented and verified · role-only principal denied and authenticated reviewer checked |
 | AD-04 | implemented and verified · two slugs, private notes and delayed mocked workspace switches across settings, activity, search, files and tools. Cross-workspace row isolation survived backup and restore. Foreign window tokens were rejected and private note markers excluded from indexed results. Windows session credential and certificate isolation verified across local slugs. Separate OS logins untested |
 | AD-05 | simulated · demo-cli and demo-local fixtures, no real model |
@@ -37,10 +37,10 @@ Commit e9121c5 integrated the shell, commands and independent modules. Git 2.38.
 | AD-07 | implemented and verified · normal and Berlin DST dates each give 22 starts and one brief. Competing ticks, backlog skip and restart exercised with injected clock. Forced Windows worker exit and actual 105-second lease expiry verified. Physical power loss pending |
 | AD-08 | simulated · two roles, real local Git bare remote, dirty checkout preserved, failed check refused and ambiguous draft reconciled once per branch over synthetic HTTP |
 | AD-09 | simulated · release gate, copy changes and manual publication receipt tested. No external send |
-| AD-10 | implemented and verified · bounded WebAssembly execution, concurrent monthly run count, cancelled command tree, late answer fencing. Concurrent monetary holds and preservation through restore verified. Paid dispatch gated |
-| AD-11 | implemented and verified · isolated restore, migration v1 and activity redelivery. Verified v1 upgrade, workflow restore and resume, grant reset, reauthorization, denial retention, clock rollback and no repeated slot. Schema 5 promotion, rollback on audit failure, row restore and return to inline storage passed. Schema 6 backfill preserved revision and response parity. Schema 7 and 8 preserved revisions and response parity. Pending reviews and receipts survived CLI upgrades through 0.1.9 |
+| AD-10 | implemented and verified · bounded WebAssembly execution, concurrent monthly run count, cancelled command tree, late answer fencing. Concurrent monetary holds and preservation through restore verified. Large ledger and full reader agree across monthly boundaries, outstanding liabilities, inherited limits and wide totals. Paid dispatch gated |
+| AD-11 | implemented and verified · isolated restore, migration v1 and activity redelivery. Verified v1 upgrade, workflow restore and resume, grant reset, reauthorization, denial retention, clock rollback and no repeated slot. Schema 5 promotion, rollback on audit failure, row restore and return to inline storage passed. Schema 6 backfill preserved revision and response parity. Schemas 7 through 9 preserved revisions and response parity. Pending reviews and receipts survived CLI upgrades through 0.1.10 |
 | AD-12 | implemented and verified · server integration uses actual loopback HTTP, two claimants and authenticated reviewer. Expiry unit test, offline refusal and workspace-scoped Windows Credential Manager enrollment and negative authorization over pinned TLS passed |
-| AD-13 | implemented and verified · native startup and close, second launch restored original process, NSIS built. In-app Quit verified. 0.1.0 and 0.1.1 unpacked applications verified. Tray menu Quit and installed lifecycle deferred. Native indexed screens and reduced Settings passed in a separate test instance. 0.1.9 passed standalone interactive refresh, 24 offline jobs, tray close, single-instance restore and in-app Quit. Physical DPI and OS contrast remain open |
+| AD-13 | implemented and verified · native startup and close, second launch restored original process, NSIS built. In-app Quit verified. 0.1.0 and 0.1.1 unpacked applications verified. Tray menu Quit and installed lifecycle deferred. Native indexed screens and reduced Settings passed in a separate test instance. 0.1.10 passed standalone interactive refresh, 24 offline jobs, tray close, single-instance restore and in-app Quit. Physical DPI and OS contrast remain open |
 | AD-14 | implemented and verified · tracked path review and synthetic screenshots. Initial release path scan found compiler home path. Rebuild and scan with scripts/package.ps1 before distribution. Direct release artifact scan and automated Git index review passed. Source notices and schema-validated CycloneDX reports generated. Final redistribution review pending |
 
 ## Native observations
@@ -794,4 +794,68 @@ pwsh -NoProfile -File scripts/restricted.ps1 -Native -ForceExit -WaitForLease -C
 pwsh -NoProfile -File scripts/workload.ps1 -Desktop -Cli .\target\release\agentdesk.exe -Rounds 3
 ~~~
 
-**Resume here.** Keep the Windows Sandbox installer lifecycle deferred per owner instruction. Further performance work can measure and reduce the first filtered Activity and search reads, which currently build a complete projection. Preserve literal Unicode matches, redaction, ordering and complete review evidence. Spending aggregation and large actionable sets still scale with workspace data. The P0–P10 and AD tables list remaining acceptance work. Full translation, tray-menu Quit, physical display scaling and shortcut focus, Windows forced colors, screen readers, separate logins, sign-in, sleep, reboot and power interruption remain open. Live provider and remote team, Git and MCP operations and business pilot outcomes require the appropriate environments and authorization. Keep external access disabled by default. Apache-2.0 is proposed. Redistribution review, licensing, security contact, signing and site deployment remain owner decisions. The previously reported GitHub Actions account limit was not changed or retested.
+**Historical follow-up.** Keep the Windows Sandbox installer lifecycle deferred per owner instruction. Further performance work can measure and reduce the first filtered Activity and search reads, which currently build a complete projection. Preserve literal Unicode matches, redaction, ordering and complete review evidence. Spending aggregation and large actionable sets still scale with workspace data. The P0–P10 and AD tables list remaining acceptance work. Full translation, tray-menu Quit, physical display scaling and shortcut focus, Windows forced colors, screen readers, separate logins, sign-in, sleep, reboot and power interruption remain open. Live provider and remote team, Git and MCP operations and business pilot outcomes require the appropriate environments and authorization. Keep external access disabled by default. Apache-2.0 is proposed. Redistribution review, licensing, security contact, signing and site deployment remain owner decisions. The previously reported GitHub Actions account limit was not changed or retested.
+
+## Ledger and search release
+
+2026-12-16 · Windows x64 · 0.1.10 · local main. Continued from d94f6c6. The P0–P10 and AD-01–14 tables above remain the ALL acceptance matrix. This batch used synthetic fixtures and local builds. No business data, user workspaces, installer execution, live providers or remote writes.
+
+**Milestones.** c9f4388 added the 40,000-entry reference benchmark. 9fed357 established spending parity and monthly rollover tests. 0938d79 reduced spending reads on Activity, individual runs and other owner windows. 7e31f18 added scoped search projections and deferred evidence reads. d05909d packaged the candidate and documented its upgrade and native checks.
+
+**Upgrade and design.** Follow [the upgrade instructions](../guide.md#upgrade-an-existing-desk-to-0110) before opening existing data. Back up with the old CLI, quit all clients of the directory, retain a copy while closed, upgrade all binaries together and check `doctor` for schema 9 and healthy storage. Roll back with a pre-upgrade copy. No new dependencies, backup fields or IPC changes.
+
+[ADR 11](../architecture.md#adr-11--ledger-and-search-reads) records the ledger indexes and search cache boundaries. Owner projections use the same UTC month as the generation token. Every open liability counts, even from an older month. Only that month's settled amounts affect current spend. The detail also reads configured limits or one historical record establishing an agent's inherited limits. A primary-key match prevents overlap from counting twice. SQL only selects the records. Rust computes exact totals. In a storage regression with 4,098 entries, Activity read two, and a historical-only agent's detail read three. An actual backup retained all 4,098 entries. Full commands, writes and backups continue to read the complete ledger.
+
+Filtered Activity reads runs as search input. Global search reads the searchable collections and skill metadata. A filtered page fetches only the relevant attempts and transmissions, checking the generation in the evidence transaction and again before returning. Tests cover cold and complete replies, historical versus absent agents, wide totals exceeding u64, old holds, breaches, settlement and month changes without a write. Additional tests cover two-part responses with two large drafts and a matching skill, order of linked evidence, Unicode folding, credential masking, deleted notes, mismatched continuation keys and cache scope. All 15 engine window integration tests passed.
+
+**Large-ledger comparison.** Intel Core i7-12700K, 32 GiB, Windows release CLI. The synthetic archive contained 10,000 runs, 11,003 attempts, 9,999 transmissions, 10,000 handoffs and 40,000 ledger entries from 32,291,552 source JSON bytes. Each view used one discarded warmup per executable and six alternating measurements per version. Each request started a fresh process with warm OS file caches, no resident broker and no existing engine projection. This final comparison ran after the builds and desktop workloads had exited. The figures include process startup and reply serialization. They exclude migration and WebView rendering.
+
+| Median elapsed | 0.1.9 | 0.1.10 | Reduction |
+| --- | ---: | ---: | ---: |
+| Activity page 1 | 331.3 ms | 79.7 ms | 76% |
+| Activity page 200 | 315.7 ms | 71.5 ms | 77% |
+| Pending run, configured role | 317.3 ms | 64.7 ms | 80% |
+| Run with historical-only role | 322.0 ms | 62.4 ms | 81% |
+| Run without a spending role | 317.8 ms | 59.7 ms | 81% |
+| Today | 319.7 ms | 77.4 ms | 76% |
+| Filtered Activity | 1065.7 ms | 482.2 ms | 55% |
+| Global search | 1053.3 ms | 643.9 ms | 39% |
+
+All fields matched across the eight views. The workspace revision was unchanged after migration and the reads. The first health check including migration took 522.6 ms and the second 387.5 ms. Timings varied under parallel compilation. These comparisons apply to the stated archive with predominantly historical charges. The older 10,003-task and dashboard checks, both Activity archive comparisons, the post-benchmark edit and incremental persistence checks passed. The single edited task changed one record, retained an 851-byte header and wrote 37,112 WAL bytes.
+
+**Native Windows checks.** A synthetic schema 8 archive was created in an isolated temporary Unicode data directory with spaces. The standalone release desktop migrated it to schema 9. The CLI confirmed it was using the same broker PID. On this launch during the verification build the window title was observed after 1,218 ms, the broker after 2,116 ms and a CLI overview after 2,425 ms. These are separate from WebView readiness.
+
+- Activity displayed 1–50 of 10,000 and the second attempt for T-1000. Page 200 started at T-0050 and ended at T-0001. The pending R-00003 had a failed attempt and a successful one, the bound brief skill, transmission and original decision fingerprint. All transmissions were local fixture data.
+- The broker reported 11 known and 10 held minor units with one unknown charge. The CPO had 11 known and 7 held. The SEO agent with historical entries alone inherited an effective remaining limit of 479. The email agent without ledger history or a configured limit had no role entry.
+- During review the CLI changed the text to include Straße and changed the destination. The open panel kept the previous fingerprint. An old-fingerprint decision returned `refresh_required` without changing the pending decision or revision. Filtering Activity for STRASSE found the amended draft. Reopening showed the new text, destination and fingerprint while both attempts and the skill remained present.
+- Global search for archiveprobe returned the historical handoff and matching run with attempt 2. Through the same broker, filtered Activity contained only that run with one matching attempt. Exact detail included both attempts. Polling Today and repeating the filter preserved the version and counts. In-app Quit exited the test host.
+- The three-round desktop workload produced 23 drafts from 24 jobs with one cancellation and 120 events in 46.653 seconds with concurrent test and log reads. Observed the window title after 1,567 ms and the broker after 1,904 ms. Close hid the window. A second launch restored the same PID and window and did not open a second data directory. Review counts advanced from 1 to 7, 14 and 23. Cancellation took 173 ms. Across 140 log samples and 24 distinct counts the longest read took 563 ms. Peak sampled host private memory was 13,488,128 bytes excluding WebView processes. Open data files grew from 270,336 to 4,767,656 bytes. In-app Quit exited the test host.
+
+**Release checks.** Full verification exited 0 with 181 Rust tests and 164 frontend tests across 22 files. Windows shortcut collision and session credential enrollment passed separately. Formatting, frozen dependencies, Clippy, generated bindings, TypeScript, lint, production build, DST checks, 22 CLI checks, restricted WebAssembly and native runtimes, forced exit and cleanup passed. The release CLI independently waited for the worker lease to expire without replay. The 0.1.9 to 0.1.10 CLI upgrade preserved a pending review and its receipt. Artifact inspection and validation of the 416-component source and four-component release inventories passed. Source review passed 19 fixtures and 270 index entries. All seven machine-name substring matches were confined to the approved repository URL.
+
+| Unsigned local artifact under target/release | SHA-256 |
+| --- | --- |
+| agentdesk-desktop.exe | `56209FF9D70058DF48E73076E3306B81FE1A120B376E0055AC921530AD7B2EF7` |
+| bundle/nsis/Agent Desk_0.1.10_x64-setup.exe | `7343918F5A93B6F946B796363FE0B511ACFBDBD32D06AFC8D1D6F3EB2276434A` |
+| Desktop inside the installer | `00B053499A2D1EC1930195B94D6E69E06E115FAFC219719F1EABE078C04E64B9` |
+| agentdesk.exe | `3722415C0B5B774A4775DB08D2DFA21B0660ED0CC4205DFBDA413E84CE50B68C` |
+| agentdesk-team-server.exe | `1AF6A7FB7D93E8C400A1F0E872E37FE753E8291B7A0EB04CDA38B70781C6FC2D` |
+
+**Reproduce on Windows.** Preserve trusted baselines in ignored target/baseline-0.1.3, target/baseline-0.1.6, target/baseline-0.1.7, target/baseline-0.1.8 and target/baseline-0.1.9 directories. See [the large ledger trial](../desktop.md#activity-with-a-large-spending-ledger). Quit the production desktop before the temporary workload and use Quit afterward.
+
+~~~powershell
+pwsh -NoProfile -File scripts/verify.ps1
+pwsh -NoProfile -File scripts/package.ps1
+pwsh -NoProfile -File scripts/release-test.ps1 -Inspect
+pwsh -NoProfile -File scripts/release-test.ps1 -RehearseCli -BaselineRoot target/baseline-0.1.9
+python -B -u scripts/large_ledger.py
+python -B -u scripts/activity.py
+python -B -u scripts/activity.py --retry-heavy
+python -B -u scripts/history.py
+python -B -u scripts/cold.py
+python -B -u scripts/incremental.py
+pwsh -NoProfile -File scripts/restricted.ps1 -Native -ForceExit -WaitForLease -Cli .\target\release\agentdesk.exe
+pwsh -NoProfile -File scripts/workload.ps1 -Desktop -Cli .\target\release\agentdesk.exe -Rounds 3
+~~~
+
+**Resume here.** Keep the Windows Sandbox installer lifecycle deferred per owner instruction. For further local performance work, measure Inbox hydration with long acknowledged handoff histories, then narrow reads while preserving the ordered pending decisions, archived handoffs and selected evidence. Global search still reads all searchable values on its first use. Current charges and record validation still scale with workspace data. The P0–P10 and AD tables list remaining acceptance work. Full translation, tray-menu Quit, physical display scaling and shortcut focus, Windows forced colors, screen readers, separate logins, sign-in, sleep, reboot and power interruption remain open. Live provider and remote team, Git and MCP operations and business pilot outcomes require appropriate environments and authorization. Keep external access disabled by default. Apache-2.0 is proposed. Redistribution review, licensing, security contact, signing and site deployment remain owner decisions. The previously reported GitHub Actions account limit was not changed or retested.
