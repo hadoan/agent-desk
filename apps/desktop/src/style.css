@@ -450,6 +450,35 @@ main {
   display: grid;
   gap: 17px;
 }
+.settings-section {
+  display: grid;
+  gap: 17px;
+  scroll-margin-block: 14px;
+  border-radius: var(--radius);
+}
+.settings-section:focus {outline: 3px solid var(--teal);outline-offset:3px}
+.settings-nav{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:18px}
+.settings-nav button{font-size:.93rem;padding:6px 10px}
+.settings input, .settings select, .settings textarea{max-width:100%}
+.settings :where(label,select,button){overflow-wrap:anywhere;white-space:normal}
+.facts{
+ display:grid;
+ grid-template-columns:minmax(0, .8fr) minmax(0, 1fr);
+ gap:7px 12px;
+ border-block:1px solid var(--line);
+ padding-block:12px;
+ margin-block:12px;
+ font-size:.93rem;
+ font-variant-numeric:tabular-nums;
+}
+.facts dt{color:var(--muted)}
+.facts dd{margin:0;text-align:right;font-weight:550;overflow-wrap:anywhere}
+:root:not([data-size="100"]) .facts{grid-template-columns:1fr}
+:root:not([data-size="100"]) .facts dd{text-align:left;margin-bottom:.3rem}
+@media(max-width:610px){
+  .facts{grid-template-columns:1fr}
+  .facts dd{text-align:left;margin-bottom:.3rem}
+}
 .card,
 .brief {
   padding: 17px 19px;

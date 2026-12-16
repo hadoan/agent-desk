@@ -56,14 +56,48 @@ export interface Post {
   expires: number;
   qualified: number | null;
 }
+export type SpendTotals = {
+  monthly: string;
+  per_run: string;
+  remaining: string;
+  held: string;
+  known: string;
+  spent: string | null;
+  unknown: string;
+  paused: boolean;
+  alert: boolean;
+  alert_percent: number;
+  effective_remaining?: string;
+  effective_per_run?: string;
+  exceeded_bound: boolean;
+};
+export type Transmission = {
+  provider: string;
+  model: string;
+  destination: string;
+  scheduled: boolean;
+  fingerprint: string;
+  at: number;
+  outcome: string;
+  received_bytes?: number;
+};
 export type Snapshot = State & {
   localGrants?: Record<string, { due: number; model: string; agent: string }>;
   retention?: Record<string, { days: number; until: number }>;
-  review_dates?:Record<string,string>
-  note_versions?:Record<string,number>
-  connections?: Record<string, { provider: string; model: string }>;
-  transmissions?: Record<string, unknown>;
-  spend?: { configured: boolean };
+  review_dates?: Record<string, string>;
+  note_versions?: Record<string, number>;
+  connections?: Record<
+    string,
+    { provider: string; model: string; revision?: string }
+  >;
+  transmissions?: Record<string, Transmission>;
+  spend?: {
+    configured: boolean;
+    month?: string;
+    currency?: string;
+    workspace?: SpendTotals;
+    roles?: Record<string, SpendTotals>;
+  };
   manifests?: Record<string, { mode: string }>;
   attempts?: {
     run: string;
@@ -71,6 +105,9 @@ export type Snapshot = State & {
     started: number;
     ended: number | null;
     outcome: string;
+    runtime?: string;
+    cost?: string | null;
+    tokens?: number | null;
     skill_digest: string;
   }[];
   grants?: Args;

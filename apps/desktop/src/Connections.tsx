@@ -6,30 +6,217 @@ import { Mcp } from "./Mcp";
 import { Locale, useText } from "./i18n";
 import type { Run, Schedule } from "./generated";
 type Props = { s: Snapshot; workspace: string; save: Save };
-export function Connections({ s, workspace, save }: Props) {
+import { costFor } from "./usage";
+
+const providers = ["wasm-v1", "native-v1", "ollama", "lm-studio"] as const;
+const labels: Record<string, string> = {
+  "native-v1": "Windows AppContainer · stdio v1",
+  "wasm-v1": "Restricted local module · WebAssembly v1",
+  ollama: "Ollama · 127.0.0.1:11434",
+  "lm-studio": "LM Studio · 127.0.0.1:1234",
+};
+const billWarning =
+  "A local service may relay requests remotely. Processing location and billing are unknown.";
+function Guidance({ provider }: { provider: string }) {
   const t = useText();
-  const [provider, select] = useState("ollama");
+  if (provider === "native-v1")
+    return (
+      <>
+        <p>
+          {t(
+            "Pin the SHA-256 of a reviewed Windows stdio v1 executable. Place the file in the data folder under Diagnostics.",
+          )}
+        </p>
+        <small>
+          {t(
+            "No network capabilities or child processes. Windows resources and private package storage may be available.",
+          )}
+        </small>
+        <p className="warn">
+          {t("Supervised runs only. Charges are unknown. See docs/native.md.")}
+        </p>
+      </>
+    );
+  if (provider === "wasm-v1")
+    return (
+      <>
+        <p>
+          {t(
+            "Pin the reviewed module’s lowercase SHA-256. Select its .wasm file for each authorization. No filesystem, network or tool access.",
+          )}
+        </p>
+        <small>
+          {t("No provider fee")} ·{" "}
+          {t("Run once or approve one scheduled start.")}
+        </small>
+      </>
+    );
+  return <p className="warn">{t(billWarning)}</p>;
+}
+function Configure({
+  provider,
+  s,
+  workspace,
+  save,
+}: Props & { provider: string }) {
+  const t = useText();
   const native = provider === "native-v1";
-  const isolated = provider === "wasm-v1" || native;
-  const [models, set] = useState<string[]>([]);
+  const isolated = native || provider === "wasm-v1";
+  const [agent, select] = useState("");
+  const [model, change] = useState("");
+  const [models, set] = useState<string[]>();
+  const [busy, wait] = useState(false);
   const [error, fail] = useState<unknown>();
   const agents = s.agents.filter(
     (a) =>
       a.kind === "agent" && a.runtime === "manual" && a.status === "active",
   );
+  const selected = agents.some((a) => a.id === agent) ? agent : "";
+  const validPin = /^[0-9a-f]{64}$/.test(model);
   async function discover() {
+    if (isolated || busy) return;
+    wait(true);
+    fail(undefined);
+    set(undefined);
     try {
-      fail(undefined);
       const result = await call<{ models: string[] }>(
         workspace,
         "provider-models",
         { provider, confirm: provider },
       );
-      set(result.models);
+      set([...new Set(result.models)]);
     } catch (e) {
       fail(e);
+    } finally {
+      wait(false);
     }
   }
+  return (
+    <>
+      <Guidance provider={provider} />
+      {!agents.length ? (
+        <p>{t("Create or activate a Manual agent to connect a provider.")}</p>
+      ) : (
+        <>
+          {!isolated && (
+            <>
+              <button type="button" disabled={busy} onClick={discover}>
+                {t(busy ? "Loading…" : "List models")}
+              </button>
+              <small>
+                {t(
+                  "Listing contacts only the selected service. Select or enter a model ID.",
+                )}
+              </small>
+              {models && (
+                <p role="status">
+                  {t("Models found")} · {models.length}
+                </p>
+              )}
+              <Alert error={error} />
+            </>
+          )}
+          <Submit
+            action="connect"
+            confirm
+            save={save}
+            label="Review connection"
+            extra={{
+              provider,
+              confirm: native
+                ? "pin-native"
+                : isolated
+                  ? "pin-local"
+                  : "unknown-destination",
+            }}
+          >
+            <label>
+              {t("Agent")} *
+              <select
+                name="agent"
+                value={selected}
+                onChange={(e) => select(e.target.value)}
+                required
+              >
+                <option value="">—</option>
+                {agents.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.name} · {a.id}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="wide">
+              {t(
+                native
+                  ? "Executable SHA-256"
+                  : isolated
+                    ? "Module SHA-256"
+                    : "Model",
+              )}{" "}
+              *
+              <input
+                name="model"
+                autoComplete="off"
+                autoCapitalize="off"
+                spellCheck={false}
+                value={model}
+                pattern={isolated ? "[0-9a-f]{64}" : undefined}
+                aria-invalid={isolated && !!model && !validPin}
+                list={isolated ? undefined : "local-model-ids"}
+                onChange={(e) => change(e.target.value)}
+                required
+                aria-describedby="provider-hint"
+              />
+            </label>
+            {!isolated && models && (
+              <datalist id="local-model-ids">
+                {models.map((m) => (
+                  <option key={m} value={m} />
+                ))}
+              </datalist>
+            )}
+            <small className="wide" id="provider-hint">
+              {t(
+                isolated
+                  ? "Enter exactly 64 lowercase hexadecimal characters."
+                  : "Enter the model ID only. Never enter an API key.",
+              )}
+            </small>
+            {isolated && model && !validPin && (
+              <p role="alert" className="wide">
+                {t("Invalid SHA-256. Check the digest before saving.")}
+              </p>
+            )}
+            {native && (
+              <div className="wide">
+                <small>{t("Required filename")}</small>
+                <code>
+                  native-{workspace}-{validPin ? model : "SHA256"}.exe
+                </code>
+              </div>
+            )}
+            {selected && s.connections?.[selected] && (
+              <p className="warn wide">
+                {t(
+                  "Saving replaces this agent’s connection and clears its scheduled module grants.",
+                )}
+              </p>
+            )}
+            <small className="wide">
+              {t(
+                "Saving does not start a provider. Review each run separately.",
+              )}
+            </small>
+          </Submit>
+        </>
+      )}
+    </>
+  );
+}
+export function Connections({ s, workspace, save }: Props) {
+  const t = useText();
+  const [provider, select] = useState("");
   return (
     <Card title="Connections">
       <p>
@@ -37,92 +224,58 @@ export function Connections({ s, workspace, save }: Props) {
           "Only Manual agents can use supervised drafting. No automatic sends.",
         )}
       </p>
-      {native ? (
-        <p>
-          Pin the SHA-256 of a reviewed stdio v1 executable provisioned in the
-          private data directory. Windows only. See docs/native.md.
-        </p>
-      ) : isolated ? (
-        <p>
-          {t(
-            "Pin the reviewed module’s lowercase SHA-256. Select its .wasm file for each authorization. No filesystem, network or tool access.",
-          )}
-        </p>
-      ) : (
-        <p className="warn">
-          {t(
-            "A local service may relay requests remotely. Processing location and billing are unknown.",
-          )}
-        </p>
-      )}
-      <div className="actions">
-        <select
-          aria-label={t("Runtime")}
-          value={provider}
-          onChange={(e) => {
-            select(e.target.value);
-            set([]);
-          }}
-        >
-          <option value="wasm-v1">
-            {t("Restricted local module · WebAssembly v1")}
-          </option>
-          <option value="native-v1">Windows AppContainer · stdio v1</option>
-          <option value="ollama">Ollama · 127.0.0.1:11434</option>
-          <option value="lm-studio">LM Studio · 127.0.0.1:1234</option>
+      <label>
+        {t("Runtime")}
+        <select value={provider} onChange={(e) => select(e.target.value)}>
+          <option value="">{t("Choose a provider")}</option>
+          {providers.map((x) => (
+            <option key={x} value={x}>
+              {t(labels[x])}
+            </option>
+          ))}
         </select>
-        {!isolated && <button onClick={discover}>{t("List models")}</button>}
-      </div>
-      <Alert error={error} />
-      {models.length > 0 && <Json value={models} />}
-      {agents.length > 0 && (
-        <Submit
-          key={provider}
-          action="connect"
-          confirm
-          save={save}
-          extra={{
-            provider,
-            confirm: native
-              ? "pin-native"
-              : isolated
-                ? "pin-local"
-                : "unknown-destination",
-          }}
-        >
-          <Field
-            label="Agent"
-            name="agent"
-            options={agents.map((a) => a.id)}
-            required
-          />
-          <Field
-            label={
-              native
-                ? "Executable SHA-256"
-                : isolated
-                  ? "Module SHA-256"
-                  : "Model"
-            }
-            name="model"
-            required
-          />
-        </Submit>
+      </label>
+      {provider && (
+        <Configure
+          key={JSON.stringify([workspace, provider])}
+          {...{ s, workspace, save, provider }}
+        />
       )}
       {Object.entries(s.connections ?? {}).map(([agent, c]) => (
-        <div key={agent} className="row">
-          <span className="grow">
-            {agent} · {c.provider} · {c.model}
-          </span>
-          <button onClick={() => save("disconnect", { agent })}>
-            {t("Disconnect")}
-          </button>
+        <div key={agent} className="block">
+          <strong>
+            {agent} · {t(labels[c.provider] ?? c.provider)}
+          </strong>
+          <small>{c.model}</small>
+          <p>{costFor(t, c.provider)}</p>
+          <details>
+            <summary>
+              {t("Disconnect")} · {agent}
+            </summary>
+            <p>
+              {t(
+                "Disconnecting cancels active supervised work and removes scheduled module grants.",
+              )}
+            </p>
+            <Submit
+              action="disconnect"
+              save={save}
+              label="Disconnect"
+              confirm
+              extra={{ agent }}
+            />
+          </details>
         </div>
       ))}
       <LocalSlots {...{ s, workspace, save }} />
       <Mcp {...{ s, workspace }} />
       <details>
         <summary>{t("Identify CLI executable")}</summary>
+        <small>
+          {t(
+            "Checks the selected executable. Vendor CLI jobs still require manual handoff.",
+          )}
+        </small>
         <Submit action="identify-cli" save={save} label="Preview">
           <Field
             name="provider"
@@ -414,134 +567,231 @@ function LocalSlots({ s, workspace, save }: Props) {
     </section>
   );
 }
-export function Supervise({ s, workspace, save, r }: { r: Run } & Props) {
+type DraftPreview = {
+  fingerprint: string;
+  expires: string;
+  model: string;
+  provider: string;
+  input: string;
+  cost: string;
+  destination: string;
+  processing: string;
+  tools: string[];
+  isolation: string;
+};
+function Approval({
+  workspace,
+  save,
+  r,
+  provider,
+  model,
+}: {
+  workspace: string;
+  save: Save;
+  r: Run;
+  provider: string;
+  model: string;
+}) {
   const t = useText();
-  const [preview, set] = useState<{
-    fingerprint: string;
-    expires: string;
-    model: string;
-    provider: string;
-  }>();
+  const [preview, set] = useState<DraftPreview>();
   const [error, fail] = useState<unknown>();
-  const transmission = s.transmissions?.[r.id];
-  if (transmission)
-    return (
-      <details open>
-        <summary>{t("Supervised drafting")}</summary>
-        <Json value={transmission} />
-      </details>
+  const [busy, wait] = useState(false);
+  const expired = "Preview expired. Review the current input again.";
+  useEffect(() => {
+    if (!preview) return;
+    const timeout = setTimeout(
+      () => {
+        set(undefined);
+        fail(expired);
+      },
+      Math.min(
+        2147483647,
+        Math.max(0, Number(preview.expires) * 1000 - Date.now()),
+      ),
     );
-  if (!s.connections?.[r.agent] || r.status !== "manual") return null;
+    return () => clearTimeout(timeout);
+  }, [preview]);
+  async function inspect() {
+    if (busy) return;
+    wait(true);
+    fail(undefined);
+    set(undefined);
+    try {
+      const plan = await call<DraftPreview>(workspace, "supervised-preview", {
+        id: r.id,
+      });
+      if (
+        plan.provider !== provider ||
+        plan.model !== model ||
+        plan.input !== r.input ||
+        !plan.destination ||
+        !plan.fingerprint ||
+        !Array.isArray(plan.tools) ||
+        plan.tools.length ||
+        !Object.hasOwn(labels, provider)
+      )
+        throw Error(
+          t("Schedule or connection changed. Refresh before approving."),
+        );
+      if (
+        !Number.isSafeInteger(Number(plan.expires)) ||
+        Number(plan.expires) * 1000 <= Date.now()
+      )
+        throw Error(t(expired));
+      set(plan);
+    } catch (e) {
+      fail(e);
+    } finally {
+      wait(false);
+    }
+  }
+  const send: Save = async (action, args) => {
+    if (!preview || busy) return;
+    set(undefined);
+    if (Number(preview.expires) * 1000 <= Date.now()) {
+      fail(expired);
+      return;
+    }
+    wait(true);
+    try {
+      await save(action, args);
+    } catch (e) {
+      fail(e);
+    } finally {
+      wait(false);
+    }
+  };
+  const native = provider === "native-v1",
+    wasm = provider === "wasm-v1";
+  const decision = (module?: string) =>
+    preview && (
+      <Submit
+        action="supervise"
+        save={send}
+        confirm
+        label={native || wasm ? "Run once locally" : "Send once"}
+        extra={{
+          id: r.id,
+          fingerprint: preview.fingerprint,
+          expires: preview.expires,
+          confirm: "send-once",
+          ...(module ? { module } : {}),
+        }}
+      />
+    );
   return (
     <details>
       <summary>{t("Supervised drafting")}</summary>
-      <button
-        onClick={async () => {
-          try {
-            fail(undefined);
-            set(undefined);
-            set(await call(workspace, "supervised-preview", { id: r.id }));
-          } catch (e) {
-            fail(e);
-          }
-        }}
-      >
-        {t("Preview")}
+      <p>{t(labels[provider] ?? provider)}</p>
+      <button onClick={inspect} disabled={busy}>
+        {t(busy ? "Loading…" : "Preview")}
       </button>
       <Alert error={error} />
       {preview && (
         <>
-          <Json value={preview} />
-          {preview.provider === "native-v1" ? (
-            <>
-              <p>
-                Run the pinned Windows executable once with this input. Only use
-                a trusted provider. No network capabilities are granted.
-              </p>
-              <Submit
-                key={preview.fingerprint}
-                save={save}
-                label="Run once locally"
-                action="supervise"
-                confirm
-                extra={{
-                  id: r.id,
-                  fingerprint: preview.fingerprint,
-                  expires: preview.expires,
-                  confirm: "send-once",
-                }}
-              />
-            </>
-          ) : preview.provider === "wasm-v1" ? (
-            <ModulePicker key={preview.fingerprint} pin={preview.model}>
-              {(module) => (
-                <Submit
-                  save={save}
-                  label="Run once locally"
-                  action="supervise"
-                  confirm
-                  extra={{
-                    id: r.id,
-                    fingerprint: preview.fingerprint,
-                    expires: preview.expires,
-                    confirm: "send-once",
-                    module,
-                  }}
-                />
+          <dl className="facts">
+            <dt>{t("Destination")}</dt>
+            <dd>{t(preview.destination)}</dd>
+            <dt>
+              {t(
+                native
+                  ? "Executable SHA-256"
+                  : wasm
+                    ? "Module SHA-256"
+                    : "Model",
               )}
+            </dt>
+            <dd>{preview.model}</dd>
+            <dt>{t("Provider fee")}</dt>
+            <dd>
+              {t(
+                wasm && preview.cost === "no provider fee"
+                  ? "No provider fee"
+                  : "Unknown",
+              )}
+            </dd>
+            <dt>{t("Tool access")}</dt>
+            <dd>{t("No tools")}</dd>
+            <dt>{t("Expires")}</dt>
+            <dd>
+              <SlotTime seconds={Number(preview.expires)} />
+            </dd>
+          </dl>
+          <p>{t("Input")}</p>
+          <Json value={preview.input} />
+          <small>{preview.fingerprint}</small>
+          {native ? (
+            <p className="warn">
+              {t(
+                "Run the pinned executable once. No network capabilities or child processes. Windows resources and private package storage may be available.",
+              )}
+            </p>
+          ) : wasm ? (
+            <p>
+              {t(
+                "The module cannot access files, the network, processes or environment variables.",
+              )}
+            </p>
+          ) : (
+            <p className="warn">{t(billWarning)}</p>
+          )}
+          {wasm ? (
+            <ModulePicker key={preview.fingerprint} pin={preview.model}>
+              {(module) => decision(module)}
             </ModulePicker>
           ) : (
-            <>
-              <p className="warn">
-                {t(
-                  "A local service may relay requests remotely. Processing location and billing are unknown.",
-                )}
-              </p>
-              <Submit
-                key={preview.fingerprint}
-                save={save}
-                label="Send once"
-                action="supervise"
-                confirm
-                extra={{
-                  id: r.id,
-                  fingerprint: preview.fingerprint,
-                  expires: preview.expires,
-                  confirm: "send-once",
-                }}
-              />
-            </>
+            decision()
           )}
         </>
       )}
     </details>
   );
 }
-export function Spending({ s, save }: Pick<Props, "s" | "save">) {
+export function Supervise({ s, workspace, save, r }: { r: Run } & Props) {
   const t = useText();
-  return (
-    <Card title="Spending limits">
-      <p>
-        {t(
-          "Integer minor units. A configured limit blocks unpriced model calls.",
-        )}
+  const tx = s.transmissions?.[r.id];
+  if (tx)
+    return (
+      <details open>
+        <summary>{t("Supervised drafting")}</summary>
+        <dl className="facts">
+          <dt>{t("Runtime")}</dt>
+          <dd>{t(labels[tx.provider] ?? tx.provider)}</dd>
+          <dt>{t("Destination")}</dt>
+          <dd>{t(tx.destination)}</dd>
+          <dt>{t("Provider fee")}</dt>
+          <dd>
+            {t(tx.provider === "wasm-v1" ? "No provider fee" : "Unknown")}
+          </dd>
+          <dt>{t("Received bytes")}</dt>
+          <dd>{tx.received_bytes ?? t("Unknown")}</dd>
+          <dt>{t("Status")}</dt>
+          <dd>{t(tx.outcome)}</dd>
+        </dl>
+        <details>
+          <summary>{t("Evidence")}</summary>
+          <Json value={tx} />
+        </details>
+      </details>
+    );
+  const connection = s.connections?.[r.agent];
+  if (!connection || r.status !== "manual" || s.paused) return null;
+  if (s.spend?.configured && connection.provider !== "wasm-v1")
+    return (
+      <p className="warn">
+        {t("A spending limit blocks this unpriced provider.")}
       </p>
-      {s.spend?.configured && <Json value={s.spend} />}
-      <Submit save={save} action="spend-config" confirm>
-        <Field
-          label="Currency"
-          name="currency"
-          options={["USD", "EUR", "GBP", "VND"]}
-          required
-        />
-        <Field label="Monthly" name="monthly" kind="number" required />
-        <Field label="Per run" name="per_run" kind="number" required />
-        <Field
-          label="Agent"
-          name="agent"
-          options={s.agents.filter((a) => a.kind === "agent").map((a) => a.id)}
-        />
-      </Submit>
-    </Card>
+    );
+  return (
+    <Approval
+      key={JSON.stringify([workspace, connection, r.id])}
+      {...{
+        workspace,
+        save,
+        r,
+        provider: connection.provider,
+        model: connection.model,
+      }}
+    />
   );
 }

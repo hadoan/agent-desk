@@ -136,6 +136,28 @@ function fixture(spaces: string[] = []) {
   return { requests, user: userEvent.setup(), s, run };
 }
 describe("desktop actions", () => {
+  it("moves focus to settings sections without contacting providers", async () => {
+    const { user, requests } = fixture(["demo"]);
+    await user.click(await screen.findByRole("button", { name: "Settings" }));
+    const links = within(
+      screen.getByRole("navigation", { name: "Jump to settings" }),
+    );
+    for (const name of [
+      "Connections",
+      "Access and limits",
+      "Data and recovery",
+    ]) {
+      await user.click(links.getByRole("button", { name }));
+      expect(document.activeElement).toBe(screen.getByRole("group", { name }));
+    }
+    expect(
+      requests.some((r) =>
+        ["provider-models", "supervise", "mcp-echo", "team-call"].includes(
+          r.action,
+        ),
+      ),
+    ).toBe(false);
+  });
   it("clears obsolete preview decisions when permissions change", async () => {
     const { user } = fixture(["demo"]);
     await user.click(

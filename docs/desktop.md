@@ -1,4 +1,30 @@
-# Windows desktop controls
+# Desktop settings and Windows controls
+
+Open **Settings** and use the navigation buttons above the cards to move keyboard focus to a section. **Device** contains light, dark, system and high-contrast modes, plus text sizes from 100% to 200%. Choose English, German or Vietnamese in the top bar. The desktop retains these choices on this device. Workspace content, provider identifiers, filenames and technical evidence keep their original values.
+
+Press **Ctrl+K** to search the current workspace. **Alt+1**, **Alt+2** and **Alt+3** move to Today, Work and Inbox. Press **Esc** to close the menu or detail drawer. On narrow windows, open the navigation menu first. The first Tab stop offers **Skip to content**.
+
+Desktop notifications require an explicit choice in Device and Windows permission. A notification tells you to check Inbox without showing the sender, task or workspace. The preference ends on a workspace switch or Quit.
+
+## Configure a drafting provider
+
+Choose **Settings → Connections**. A provider requires an active Manual agent. You can create one in Agents. Select the runtime, agent and model or SHA-256, review the connection, then confirm. Saving a connection replaces any previous connection for that agent and clears its one-time scheduled module grants.
+
+| Selection | Configuration | Review before execution |
+|---|---|---|
+| [Windows AppContainer](native.md) | Enter the approved 64-character lowercase SHA-256. The UI shows the expected filename for the current workspace. Place the reviewed executable in the data folder under Diagnostics. | Inspect the exact input and program identity. Run once locally requires separate confirmation. The program can still access some OS and package resources. |
+| [Restricted WebAssembly](restricted.md) | Enter the reviewed module’s lowercase SHA-256. | Select the matching .wasm file for each authorization. The standalone interpreter makes no provider request. A future start requires its own one-use grant. |
+| [Ollama or LM Studio](providers.md) | Enter a model ID or choose **List models** to query the displayed loopback service. | Confirm the destination each time. A local endpoint may relay data off the device and incur charges. |
+
+For an unscheduled Manual task, open the handoff under **Activity → Supervised drafting**. Review the input, provider, destination, tool access, fee and expiry. Confirm only after reviewing the exact data and intended use. The resulting draft still needs its own review. Disconnecting cancels active supervised work and invalidates pending module authorizations.
+
+## Read costs and limits
+
+Activity uses the provider recorded at execution time, so reconnecting an agent does not change the history. **No provider fee** describes the offline Demo or import-free WebAssembly host. It excludes hardware, licensing and operator time. A Manual handoff does not establish a cost for work outside the app. A native executable or loopback service has an unknown price unless independently accounted for. A configured monetary ceiling blocks unpriced calls.
+
+In **Access and limits**, Monthly runs is a count. The [monetary ledger](spend.md) displays recorded charges and outstanding holds separately. An unresolved amount keeps Total spent unknown, even when confirmed charges are zero. Choose the currency carefully before creating a ledger. Enter limits as whole minor units. For example, enter 250 for EUR 2.50 or 250 for VND 250. Configure the workspace first, then select an agent to adjust that role’s limits.
+
+## Windows options
 
 Open **Settings → Preferences → Windows controls**. Both integrations start off. They apply to the Windows desktop session across workspaces. Neither setting is copied with a company template or backup.
 

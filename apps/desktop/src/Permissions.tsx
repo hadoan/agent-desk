@@ -31,30 +31,36 @@ export function Permissions({ s, save }: { s: Snapshot; save: Save }) {
         )}
       </p>
       <div className="actions">
-        <select
-          aria-label={t("Scope")}
-          value={scope}
-          onChange={(e) => {
-            setScope(e.target.value);
-            select("");
-          }}
-        >
-          {["workspace", "agent", "task", "skill"].map((x) => (
-            <option key={x} value={x}>
-              {t(x[0].toUpperCase() + x.slice(1))}
-            </option>
-          ))}
-        </select>
-        {scope !== "workspace" && (
+        <label>
+          {t("Scope")}
           <select
-            aria-label="ID"
-            value={id ?? ""}
-            onChange={(e) => select(e.target.value)}
+            aria-label={t("Scope")}
+            value={scope}
+            onChange={(e) => {
+              setScope(e.target.value);
+              select("");
+            }}
           >
-            {ids.map((x) => (
-              <option key={x}>{x}</option>
+            {["workspace", "agent", "task", "skill"].map((x) => (
+              <option key={x} value={x}>
+                {t(x[0].toUpperCase() + x.slice(1))}
+              </option>
             ))}
           </select>
+        </label>
+        {scope !== "workspace" && (
+          <label>
+            ID
+            <select
+              aria-label="ID"
+              value={id ?? ""}
+              onChange={(e) => select(e.target.value)}
+            >
+              {ids.map((x) => (
+                <option key={x}>{x}</option>
+              ))}
+            </select>
+          </label>
         )}
       </div>
       {id &&
@@ -84,7 +90,8 @@ export function Permissions({ s, save }: { s: Snapshot; save: Save }) {
         })}
       {policy.restrictions.map((r) => (
         <small key={JSON.stringify(r)}>
-          {r.scope} · {r.id} · {t(r.capability)} ✕
+          {t(r.scope[0].toUpperCase() + r.scope.slice(1))} · {r.id} ·{" "}
+          {t(r.capability)} · {t("disabled")}
         </small>
       ))}
     </Card>

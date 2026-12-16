@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { useQueries } from "@tanstack/react-query";
 import {
   ArrowUpRight,
@@ -32,12 +32,14 @@ import type { Agent, Task, Run, Schedule, EventRow } from "./generated";
 import { Submit } from "./Editor";
 import { Appearance } from "./Preferences";
 import { Permissions } from "./Permissions";
-import { Connections, Spending } from "./Connections";
+import { Connections } from "./Connections";
+import { Spending } from "./Spending";
 import { Engineering } from "./Engineering";
 import { Pilot } from "./Pilot";
 import { Team } from "./Team";
 import { Brief, DecisionRow, decisions } from "./Brief";
 import { ActivityHistory } from "./ActivityHistory";
+import { costFor, runtimeOf } from "./usage";
 
 function Next({
   workspace,
@@ -111,88 +113,188 @@ function Settings({
     "doctor",
   );
   const catalog = useRead<Adapter[]>(workspace, "catalog");
+  const sections = [
+    ["device", "Device"],
+    ["team", "Team"],
+    ["access", "Access and limits"],
+    ["providers", "Connections"],
+    ["git", "Git"],
+    ["data", "Data and recovery"],
+    ["runtimes", "Runtime"],
+  ];
   return (
-    <div className="columns">
-      <div>
-        <Appearance />
-        <Team workspace={workspace} />
-        <Card title="Budget">
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              void save("budget", values(e.currentTarget));
+    <>
+      <nav className="settings-nav" aria-label={t("Jump to settings")}>
+        {sections.map(([key, label]) => (
+          <button
+            key={key}
+            aria-controls={"settings-" + key}
+            onClick={() => {
+              const el = document.getElementById("settings-" + key);
+              el?.focus({ preventScroll: true });
+              el?.scrollIntoView?.({ block: "start" });
             }}
           >
-            <Field
-              name="limit"
-              kind="number"
-              label="Monthly runs"
-              value={s.limit}
-              required
-            />
-            <button>{t("Save")}</button>
-          </form>
-        </Card>
-        <Card title="Diagnostics">
-          <Alert error={health.error} />
-          <p>{health.data?.version}</p>
-          <p>{health.data?.root}</p>
-          <p>{t("Backups contain workspace data. Store them privately.")}</p>
-          <div className="actions">
-            <button onClick={() => save("backup")}>{t("Backup")}</button>
-            <button
-              className="danger"
-              onClick={() => open({ kind: "emergency" })}
-            >
-              {t("Emergency stop")}
-            </button>
-          </div>
-        </Card>
-        <Permissions s={s} save={save} />
-        <Spending s={s} save={save} />
-        <Connections s={s} save={save} workspace={workspace} />
-        <Card title="Git">
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              void save("inspect", values(e.currentTarget));
-            }}
-          >
-            <Field name="path" label="Repository folder" required />
-            <button>{t("Preview")}</button>
-          </form>
-        </Card>
-        <Engineering {...{ s, workspace, save }} />
-        <Card title="Workspace">
-          <button onClick={() => save("export-template")}>
-            {t("Export template")}
+            {t(label)}
           </button>
-          <details>
-            <summary>{t("Restore backup")}</summary>
-            <p>
-              {t(
-                "Restore replaces this workspace and pauses its runs. Type the workspace ID to confirm.",
+        ))}
+      </nav>
+      <div className="columns settings">
+        <div>
+          <div
+            className="settings-section"
+            tabIndex={-1}
+            id="settings-device"
+            role="group"
+            aria-label={t("Device")}
+          >
+            <Appearance />
+          </div>
+          <div
+            className="settings-section"
+            tabIndex={-1}
+            id="settings-team"
+            role="group"
+            aria-label={t("Team")}
+          >
+            <Team workspace={workspace} />
+          </div>
+          <div
+            className="settings-section"
+            tabIndex={-1}
+            id="settings-access"
+            role="group"
+            aria-label={t("Access and limits")}
+          >
+            <Permissions s={s} save={save} />
+            <Card title="Budget">
+              <p>
+                {t("Monthly runs")} · {s.used} / {s.limit} UTC
+              </p>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void save("budget", values(e.currentTarget));
+                }}
+              >
+                <Field
+                  name="limit"
+                  kind="number"
+                  label="Run limit"
+                  value={s.limit}
+                  required
+                />
+                <button>{t("Save")}</button>
+              </form>
+            </Card>
+            <Spending s={s} save={save} />
+          </div>
+          <div
+            className="settings-section"
+            tabIndex={-1}
+            id="settings-providers"
+            role="group"
+            aria-label={t("Connections")}
+          >
+            <Connections s={s} save={save} workspace={workspace} />
+          </div>
+        </div>
+        <div>
+          <div
+            className="settings-section"
+            tabIndex={-1}
+            id="settings-data"
+            role="group"
+            aria-label={t("Data and recovery")}
+          >
+            <Card title="Diagnostics">
+              <Alert error={health.error} />
+              {health.isPending && <p role="status">{t("Loading…")}</p>}
+              {health.data && (
+                <dl className="facts">
+                  <dt>{t("Version")}</dt>
+                  <dd>{health.data.version}</dd>
+                  <dt>{t("Data folder")}</dt>
+                  <dd>{health.data.root}</dd>
+                </dl>
               )}
-            </p>
-            <Submit action="restore" save={save} label="Restore backup" confirm>
-              <Field name="id" label="Backup ID" required />
-              <Field name="confirm" label="Workspace ID" required />
-            </Submit>
-          </details>
-        </Card>
+              <p>
+                {t("Backups contain workspace data. Store them privately.")}
+              </p>
+              <div className="actions">
+                <button onClick={() => save("backup")}>{t("Backup")}</button>
+                <button
+                  className="danger"
+                  onClick={() => open({ kind: "emergency" })}
+                >
+                  {t("Emergency stop")}
+                </button>
+              </div>
+            </Card>
+            <Card title="Workspace">
+              <button onClick={() => save("export-template")}>
+                {t("Export template")}
+              </button>
+              <details>
+                <summary>{t("Restore backup")}</summary>
+                <p>
+                  {t(
+                    "Restore replaces this workspace and pauses its runs. Type the workspace ID to confirm.",
+                  )}
+                </p>
+                <Submit
+                  action="restore"
+                  save={save}
+                  label="Restore backup"
+                  confirm
+                >
+                  <Field name="id" label="Backup ID" required />
+                  <Field name="confirm" label="Workspace ID" required />
+                </Submit>
+              </details>
+            </Card>
+          </div>
+          <div
+            className="settings-section"
+            tabIndex={-1}
+            id="settings-git"
+            role="group"
+            aria-label="Git"
+          >
+            <Card title="Git">
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void save("inspect", values(e.currentTarget));
+                }}
+              >
+                <Field name="path" label="Repository folder" required />
+                <button>{t("Preview")}</button>
+              </form>
+            </Card>
+            <Engineering {...{ s, workspace, save }} />
+          </div>
+          <div
+            className="settings-section"
+            tabIndex={-1}
+            id="settings-runtimes"
+            role="group"
+            aria-label={t("Runtime")}
+          >
+            <Card title="Runtime">
+              <Alert error={catalog.error} />
+              {catalog.isPending && <p role="status">{t("Loading…")}</p>}
+              {catalog.data?.map((item) => (
+                <div key={item.id} className="block">
+                  <strong>{t(item.label)}</strong> <Badge>{item.mode}</Badge>
+                  <p>{t(item.detail)}</p>
+                </div>
+              ))}
+            </Card>
+          </div>
+        </div>
       </div>
-      <div>
-        <Card title="Runtime">
-          <Alert error={catalog.error} />
-          {catalog.data?.map((item) => (
-            <div key={item.id} className="block">
-              <strong>{t(item.label)}</strong> <Badge>{item.mode}</Badge>
-              <p>{t(item.detail)}</p>
-            </div>
-          ))}
-        </Card>
-      </div>
-    </div>
+    </>
   );
 }
 
@@ -288,24 +390,33 @@ export function Pages({
       <ChevronRight />
     </button>
   );
-  const run = (r: Run) => (
-    <button
-      className="row"
-      key={r.id}
-      onClick={() => open({ kind: "run", record: r })}
-    >
-      <Avatar id={r.agent} />
-      <span className="grow">
-        {r.task} · {r.agent}
-        <small>
-          {stamp(r.created)} · {r.runtime} · #{r.attempt}
-        </small>
-      </span>
-      <Badge>{r.status}</Badge>
-      <Badge>{r.decision}</Badge>
-      <ChevronRight />
-    </button>
+  const attempts = useMemo(
+    () => new Map(s.attempts?.map((a) => [a.run + "/" + a.number, a])),
+    [s.attempts],
   );
+  const run = (r: Run) => {
+    const attempt = attempts.get(r.id + "/" + r.attempt);
+    const runtime = runtimeOf(s, r, attempt ?? null);
+    return (
+      <button
+        className="row"
+        key={r.id}
+        onClick={() => open({ kind: "run", record: r })}
+      >
+        <Avatar id={r.agent} />
+        <span className="grow">
+          {r.task} · {r.agent}
+          <small>
+            {stamp(r.created)} · {runtime} · #{r.attempt} ·{" "}
+            {costFor(t, runtime, attempt?.cost)}
+          </small>
+        </span>
+        <Badge>{r.status}</Badge>
+        <Badge>{r.decision}</Badge>
+        <ChevronRight />
+      </button>
+    );
+  };
   const event = (a: EventRow, i: number) => (
     <button
       key={i}
@@ -580,7 +691,12 @@ export function Pages({
             <TriangleAlert />
             {t("Manual delivery only")}
           </p>
-          <Pilot key={workspace} workspace={workspace} posts={s.board.posts} open={open}/>
+          <Pilot
+            key={workspace}
+            workspace={workspace}
+            posts={s.board.posts}
+            open={open}
+          />
         </>
       )}
       {page === "Schedules" && (
@@ -607,7 +723,10 @@ export function Pages({
           {!s.agents.some((a) => !a.manager) && tree("owner")}
         </div>
       ) : page === "Activity" && alternate ? (
-        <ActivityHistory key={workspace} {...{ workspace, save, matches, event }} />
+        <ActivityHistory
+          key={workspace}
+          {...{ workspace, save, matches, event }}
+        />
       ) : (
         list(entries(page))
       )}

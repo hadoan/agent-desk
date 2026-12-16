@@ -222,3 +222,7 @@ scripts/release-test.ps1 -SelfTest and -Inspect passed on the prior 0.1.0 artifa
 ## GitHub handoff reconciliation · P7 / AD-08
 
 A committed local ticket now supports explicit operator observations of draft PRs, private Project linkage and issue items. The persistent record pins destination and SHA, scopes each manual reservation, checks for conflicts and blocks repeats after uncertain results. See docs/git.md. Engine SQLite restart and ownership checks, local bare Git integration, handoff fixtures, nine Engineering UI tests, Clippy, TypeScript and ESLint passed. Server state was simulated or attested. No real GitHub credentials, network queries or remote writes were used.
+
+## Provider settings and accessibility · P2 / P4 / AD-05
+
+Separated spending controls, localized provider settings and confirmation copy, added keyboard settings navigation and corrected historical runtime and fee presentation. Offline WebAssembly cost now distinguishes no provider fee from unknown native or HTTP billing. The desktop suite passed 72 tests across 11 files including provider, stale review, inactive role and monetary precision coverage. TypeScript and ESLint passed. Under concurrent native builds two unchanged UI tests hit their default five-second timeout. The desktop test command now uses a 30-second per-test timeout. See docs/desktop.md.

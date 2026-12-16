@@ -173,7 +173,11 @@ it("requires a matching module and separate confirmation after preview", async (
     provider: "wasm-v1",
     model: "ab",
     fingerprint: "once",
-    expires: "42",
+    expires: slot.expires,
+    destination: "local / WebAssembly draft v1 / no host imports",
+    tools: [],
+    input: "Approved input",
+    cost: "no provider fee",
   });
   vi.stubGlobal("crypto", {
     subtle: {
@@ -188,7 +192,14 @@ it("requires a matching module and separate confirmation after preview", async (
       save={save}
       workspace="one"
       s={s}
-      r={{ agent: "editor", status: "manual", id: "r" } as Run}
+      r={
+        {
+          agent: "editor",
+          status: "manual",
+          id: "r",
+          input: "Approved input",
+        } as Run
+      }
     />,
   );
   await user.click(screen.getByText("Supervised drafting"));
@@ -205,7 +216,7 @@ it("requires a matching module and separate confirmation after preview", async (
     id: "r",
     module: "0c",
     confirm: "send-once",
-    expires: "42",
+    expires: slot.expires,
     fingerprint: "once",
   });
 });
@@ -221,14 +232,25 @@ it("requires a separate decision for an administrator-provisioned native draft",
     provider: "native-v1",
     model: "ab",
     fingerprint: "native-proof",
-    expires: "42",
+    expires: slot.expires,
+    destination: "local / Windows LPAC / pinned stdio v1",
+    tools: [],
+    input: "Approved input",
+    cost: "unknown",
   });
   render(
     <Supervise
       save={save}
       workspace="one"
       s={state}
-      r={{ agent: "editor", status: "manual", id: "r" } as Run}
+      r={
+        {
+          agent: "editor",
+          status: "manual",
+          id: "r",
+          input: "Approved input",
+        } as Run
+      }
     />,
   );
   await user.click(screen.getByText("Supervised drafting"));
@@ -239,7 +261,7 @@ it("requires a separate decision for an administrator-provisioned native draft",
   expect(save).toHaveBeenCalledWith("supervise", {
     id: "r",
     confirm: "send-once",
-    expires: "42",
+    expires: slot.expires,
     fingerprint: "native-proof",
   });
 });

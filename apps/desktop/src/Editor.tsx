@@ -16,6 +16,7 @@ import { Alert, Badge, Field, Json } from "./ui";
 import { useText } from "./i18n";
 import { Workflow, Publication } from "./Planning";
 import { Supervise } from "./Connections";
+import { costFor, runtimeOf } from "./usage";
 import { MemoryEditor } from "./Memory";
 type Props = {
   workspace: string;
@@ -437,16 +438,28 @@ function Work({
     </>
   );
 }
-function Result({ record: r, save }: { record: Run; save: Save }) {
+function Result({
+  record: r,
+  save,
+  s,
+}: {
+  record: Run;
+  save: Save;
+  s: Snapshot;
+}) {
   const t = useText();
   const { id, fingerprint } = r;
+  const provider = runtimeOf(s, r);
+  const cost = s.attempts?.find(
+    (a) => a.run === id && a.number === r.attempt,
+  )?.cost;
   return (
     <>
       <div className="actions">
         <strong>
           {r.task} · {r.agent}
         </strong>
-        <Badge>{r.runtime}</Badge>
+        <Badge>{provider}</Badge>
         <Badge>{r.status}</Badge>
         <Badge>{r.decision}</Badge>
       </div>
@@ -486,7 +499,7 @@ function Result({ record: r, save }: { record: Run; save: Save }) {
             {t("Destination")} · {r.destination}
           </p>
           <p>
-            {t("Manual delivery only")} · {t("Cost unknown")}
+            {t("Manual delivery only")} · {costFor(t, provider, cost)}
           </p>
           <small>
             {t(r.expires * 1000 > Date.now() ? "Expires" : "Expired")} ·{" "}
@@ -577,7 +590,7 @@ function SkillEditor({
           <p>
             {t("Successful attempts")} ·{" "}
             {attempts.filter((x) => x.outcome === "succeeded").length} /{" "}
-            {attempts.length} · {t("Cost unknown")}
+            {attempts.length}
           </p>
           <Json value={a.text} />
           {attempts.length > 0 && (
@@ -585,7 +598,8 @@ function SkillEditor({
               <summary>{t("Activity")}</summary>
               {attempts.map((x) => (
                 <p key={x.run + x.number}>
-                  {stamp(x.started)} · {x.run} · #{x.number} · {x.outcome}
+                  {stamp(x.started)} · {x.run} · #{x.number} · {t(x.outcome)} ·{" "}
+                  {costFor(t, x.runtime, x.cost)}
                 </p>
               ))}
             </details>
@@ -810,11 +824,16 @@ export function Editor({ panel: p, s, workspace, open, save }: Props) {
                 {x.ended === null
                   ? "…"
                   : Math.max(0, x.ended - x.started) + " s"}{" "}
-                · {t("Cost unknown")}
+                · {x.runtime?.split(" / ")[0] ?? p.record.runtime} ·{" "}
+                {costFor(t, x.runtime ?? p.record.runtime, x.cost)}
+                {x.tokens != null &&
+                  Number.isSafeInteger(x.tokens) &&
+                  " · " + t("Tokens") + " · " + x.tokens}
               </small>
             ))}
           <Supervise {...{ s, workspace, save }} r={current ?? p.record} />
           <Result
+            s={s}
             record={
               current &&
               ["queued", "running", "supervising", "retry_wait"].includes(

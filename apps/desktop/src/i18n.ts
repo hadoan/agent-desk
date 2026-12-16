@@ -47,6 +47,72 @@ Type the note ID|Notiz-ID eingeben|Nhập mã ghi chú
 No active notes in this scope|Keine aktiven Notizen in diesem Bereich|Không có ghi chú đang hoạt động trong phạm vi này
 Local Git|Lokales Git|Git cục bộ
 Connections|Verbindungen|Kết nối
+Choose a provider|Anbieter auswählen|Chọn nhà cung cấp
+Provider fee|Anbietergebühr|Phí nhà cung cấp
+No provider fee|Keine Anbietergebühr|Không mất phí nhà cung cấp
+Recorded cost|Erfasste Kosten|Chi phí đã ghi nhận
+Tokens|Token|Token
+Model|Modell|Mô hình
+Path|Pfad|Đường dẫn
+Models found|Gefundene Modelle|Mô hình tìm thấy
+Review connection|Verbindung prüfen|Xem lại kết nối
+Supervised drafting|Beaufsichtigter Entwurf|Soạn thảo có giám sát
+Executable SHA-256|SHA-256 der Programmdatei|SHA-256 của tệp thực thi
+Required filename|Erforderlicher Dateiname|Tên tệp bắt buộc
+Pin the SHA-256 of a reviewed Windows stdio v1 executable. Place the file in the data folder under Diagnostics.|SHA-256 der geprüften Windows-Programmdatei für stdio v1 hinterlegen. Legen Sie die Datei im unter Diagnose angegebenen Datenordner ab.|Ghim mã SHA-256 của tệp thực thi Windows stdio v1 đã duyệt. Đặt tệp vào thư mục dữ liệu nêu ở mục Chẩn đoán.
+No network capabilities or child processes. Windows resources and private package storage may be available.|Keine Netzwerkberechtigung oder Unterprozesse. Windows-Ressourcen und privater Paketspeicher können zugänglich sein.|Không cấp quyền mạng hay tiến trình con. Có thể truy cập tài nguyên Windows và bộ nhớ riêng của gói.
+Supervised runs only. Charges are unknown. See docs/native.md.|Nur beaufsichtigte Läufe. Kosten unbekannt. Siehe docs/native.md.|Chỉ chạy dưới sự giám sát. Chưa rõ chi phí. Xem docs/native.md.
+Run once or approve one scheduled start.|Einmal ausführen oder einen geplanten Start genehmigen.|Chạy một lần hoặc duyệt một lượt theo lịch.
+Create or activate a Manual agent to connect a provider.|Erstellen oder aktivieren Sie einen Agenten mit manueller Laufzeit, um einen Anbieter zu verbinden.|Tạo hoặc kích hoạt tác nhân thủ công để kết nối nhà cung cấp.
+Listing contacts only the selected service. Select or enter a model ID.|Die Abfrage kontaktiert nur den ausgewählten Dienst. Modell-ID auswählen oder eingeben.|Chỉ truy vấn dịch vụ đã chọn. Chọn hoặc nhập mã mô hình.
+Enter exactly 64 lowercase hexadecimal characters.|Genau 64 Hexadezimalzeichen in Kleinbuchstaben eingeben.|Nhập đúng 64 ký tự thập lục phân viết thường.
+Enter the model ID only. Never enter an API key.|Nur die Modell-ID eingeben, niemals einen API-Schlüssel.|Chỉ nhập mã mô hình. Không nhập khóa API.
+Invalid SHA-256. Check the digest before saving.|Ungültiger SHA-256-Wert. Vor dem Speichern prüfen.|Mã SHA-256 không hợp lệ. Kiểm tra mã trước khi lưu.
+Saving replaces this agent’s connection and clears its scheduled module grants.|Speichern ersetzt die Verbindung dieses Agenten und entfernt seine Freigaben für geplante Modulstarts.|Khi lưu, kết nối của tác nhân sẽ được thay thế và quyền chạy mô-đun theo lịch bị xóa.
+Saving does not start a provider. Review each run separately.|Beim Speichern wird kein Anbieter gestartet. Prüfen Sie jeden Lauf einzeln.|Lưu không khởi chạy nhà cung cấp. Duyệt riêng từng lượt chạy.
+Disconnecting cancels active supervised work and removes scheduled module grants.|Trennen beendet laufende beaufsichtigte Arbeiten und entfernt geplante Modulfreigaben.|Ngắt kết nối sẽ hủy công việc đang được giám sát và xóa quyền chạy mô-đun theo lịch.
+Checks the selected executable. Vendor CLI jobs still require manual handoff.|Prüft die gewählte Programmdatei. CLI-Aufträge von Anbietern erfordern weiterhin eine manuelle Übergabe.|Kiểm tra tệp thực thi đã chọn. Công việc CLI của nhà cung cấp vẫn cần bàn giao thủ công.
+Preview expired. Review the current input again.|Vorschau abgelaufen. Aktuelle Eingabe erneut prüfen.|Bản xem trước hết hạn. Duyệt lại dữ liệu đầu vào.
+Run the pinned executable once. No network capabilities or child processes. Windows resources and private package storage may be available.|Geprüfte Datei einmal ausführen. Keine Netzwerkberechtigung oder Unterprozesse. Windows-Ressourcen und privater Paketspeicher können zugänglich sein.|Chạy tệp đã ghim một lần. Không cấp quyền mạng hay tiến trình con. Có thể truy cập tài nguyên Windows và bộ nhớ riêng của gói.
+The module cannot access files, the network, processes or environment variables.|Das Modul kann nicht auf Dateien, Netzwerk, Prozesse oder Umgebungsvariablen zugreifen.|Mô-đun không thể truy cập tệp, mạng, tiến trình hoặc biến môi trường.
+A spending limit blocks this unpriced provider.|Ein Ausgabenlimit sperrt diesen Anbieter mit unbekannten Kosten.|Hạn mức chi tiêu chặn nhà cung cấp chưa rõ giá này.
+Received bytes|Empfangene Bytes|Số byte đã nhận
+supervised|Beaufsichtigt|Có giám sát
+supervising|In Bearbeitung|Đang giám sát
+interrupted|Unterbrochen|Đã gián đoạn
+uncertain|Unklar|Chưa rõ
+needs reconciliation|Abgleich erforderlich|Cần đối chiếu
+retry wait|Warten auf Wiederholung|Chờ thử lại
+no external effects|Keine externen Auswirkungen|Không có tác động bên ngoài
+local / WebAssembly draft v1 / no host imports|Lokal / WebAssembly-Entwurf v1 / keine Hostimporte|Cục bộ / bản nháp WebAssembly v1 / không nhập chức năng máy chủ
+local / Windows LPAC / pinned stdio v1|Lokal / Windows LPAC / festgelegtes stdio v1|Cục bộ / Windows LPAC / stdio v1 đã ghim
+Manual agent only. Confirm each send. Processing location unknown.|Nur manuelle Agenten. Jeden Versand bestätigen. Verarbeitungsort unbekannt.|Chỉ dành cho tác nhân thủ công. Xác nhận từng lần gửi. Chưa rõ nơi xử lý.
+Restricted local module|Eingeschränktes lokales Modul|Mô-đun cục bộ giới hạn
+Manual agent only. Digest pinned. No filesystem, network, tools or processes.|Nur manuelle Agenten. Prüfsumme festgelegt. Kein Zugriff auf Dateisystem, Netzwerk, Werkzeuge oder Prozesse.|Chỉ dành cho tác nhân thủ công. Đã ghim mã kiểm tra. Không truy cập tệp, mạng, công cụ hay tiến trình.
+Administrator-provisioned binary. Windows LPAC required. Confirm each run.|Programmdatei vom Betreiber bereitgestellt. Windows LPAC erforderlich. Jeden Lauf bestätigen.|Tệp nhị phân do quản trị viên cung cấp. Cần Windows LPAC. Xác nhận từng lần chạy.
+Reservations paused|Reservierungen pausiert|Tạm dừng giữ chỗ
+Spending alert|Kostenwarnung|Cảnh báo chi tiêu
+Recorded charge exceeds the reservation|Erfasste Kosten übersteigen die Reservierung|Chi phí đã ghi vượt số tiền đã giữ
+Confirmed charges|Bestätigte Kosten|Chi phí đã xác nhận
+Reserved|Reserviert|Đã giữ
+Unresolved charges|Ungeklärte Kosten|Khoản phí chưa xác minh
+Total spent|Gesamtausgaben|Tổng đã chi
+Available|Verfügbar|Còn lại
+The ledger records charges separately from the monthly run count.|Die Kosten werden getrennt von der monatlichen Anzahl der Läufe erfasst.|Chi phí được ghi riêng với số lượt chạy hằng tháng.
+Not configured|Nicht eingerichtet|Chưa cấu hình
+Budget scope|Budgetbereich|Phạm vi ngân sách
+This agent uses the workspace limits.|Für diesen Agenten gelten die Arbeitsbereichslimits.|Tác nhân dùng hạn mức của không gian.
+Edit limits|Limits bearbeiten|Sửa hạn mức
+Set limits|Limits festlegen|Đặt hạn mức
+Use cents for EUR and USD, pence for GBP and whole đồng for VND. The currency cannot be changed later.|Beträge in Cent für EUR und USD, Pence für GBP und ganzen Đồng für VND. Die Währung kann später nicht geändert werden.|Nhập cent cho EUR và USD, penny cho GBP và số đồng nguyên cho VND. Không thể thay đổi tiền tệ sau này.
+Alert threshold|Warnschwelle|Ngưỡng cảnh báo
+Jump to settings|Zu Einstellungen springen|Chuyển tới cài đặt
+Device|Gerät|Thiết bị
+Access and limits|Zugriff und Limits|Quyền và hạn mức
+Data and recovery|Daten und Wiederherstellung|Dữ liệu và khôi phục
+Data folder|Datenordner|Thư mục dữ liệu
+Version|Version|Phiên bản
+Run limit|Ausführungslimit|Giới hạn lượt chạy
 Only Manual agents can use supervised drafting. No automatic sends.|Nur manuelle Agenten können beaufsichtigte Entwürfe nutzen. Kein automatischer Versand.|Chỉ tác nhân thủ công có thể soạn thảo có giám sát. Không tự động gửi.
 Module SHA-256|Modul-SHA-256|SHA-256 của mô-đun
 Pin the reviewed module’s lowercase SHA-256. Select its .wasm file for each authorization. No filesystem, network or tool access.|Den geprüften SHA-256-Wert des Moduls in Kleinbuchstaben festlegen. Bei jeder Freigabe die .wasm-Datei auswählen. Kein Zugriff auf Dateien, Netzwerk oder Werkzeuge.|Ghim mã SHA-256 viết thường của mô-đun đã duyệt. Chọn tệp .wasm mỗi lần cấp quyền. Không truy cập tệp, mạng hoặc công cụ.
