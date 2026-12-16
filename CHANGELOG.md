@@ -1,3 +1,10 @@
+# Local candidate 0.1.10
+
+- Read outstanding liabilities and current settlements for Activity, run reviews and other owner windows. Keep inherited role limits for agents with only historical charges.
+- Index just the runs for a cold Activity filter. Workspace search reads searchable collections and both paths retrieve attempt and transmission evidence for the visible hits.
+- Keep a search index available while Today refreshes or a review opens. Verify the workspace revision again before attaching evidence.
+- Build the ledger indexes in schema 9. Back up existing workspaces and upgrade all processes together.
+
 # Local candidate 0.1.9
 
 - Open unfiltered Activity pages and individual runs without loading unrelated history in normalized workspaces.

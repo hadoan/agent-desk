@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "adapters"
-version = "0.1.9"
+version = "0.1.10"
 dependencies = [
  "command-group",
  "getrandom 0.4.4",
@@ -29,7 +29,7 @@ checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
 name = "agentdesk-cli"
-version = "0.1.9"
+version = "0.1.10"
 dependencies = [
  "clap",
  "contracts",
@@ -41,7 +41,7 @@ dependencies = [
 
 [[package]]
 name = "agentdesk-desktop"
-version = "0.1.9"
+version = "0.1.10"
 dependencies = [
  "contracts",
  "engine",
@@ -58,7 +58,7 @@ dependencies = [
 
 [[package]]
 name = "agentdesk-team-server"
-version = "0.1.9"
+version = "0.1.10"
 dependencies = [
  "argon2",
  "axum",
@@ -837,7 +837,7 @@ checksum = "be95d4a884358a21a199689323c29e9256b4a1b315e22f183d155422041d3a9a"
 
 [[package]]
 name = "contracts"
-version = "0.1.9"
+version = "0.1.10"
 dependencies = [
  "serde",
  "serde_json",
@@ -1309,7 +1309,7 @@ checksum = "66b7e2430c6dff6a955451e2cfc438f09cea1965a9d6f87f7e3b90decc014099"
 
 [[package]]
 name = "engine"
-version = "0.1.9"
+version = "0.1.10"
 dependencies = [
  "adapters",
  "chrono",
@@ -3209,7 +3209,7 @@ checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
 
 [[package]]
 name = "planning"
-version = "0.1.9"
+version = "0.1.10"
 dependencies = [
  "chrono",
  "chrono-tz",

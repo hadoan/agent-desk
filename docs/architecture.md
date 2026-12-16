@@ -92,7 +92,7 @@ Schema 7 adds SQLite partial indexes for unacknowledged messages, runs awaiting 
 
 The owner overview unions all review positions with the latest failures of incomplete tasks. A later run of any status suppresses the failure. The check uses the existing per-task index in the same read transaction, with stored position determining recency even when timestamps tie. A pending failed run can remain visible after a successful retry. The window passes the set of currently failed tasks to the projection so the hidden success still suppresses that flag. Selecting by position deduplicates runs that need both review and recovery. The reader decodes the chosen rows in ordered batches of up to 512 and verifies their IDs.
 
-The complete projection remains the source for text searches and filtered history browsing. The comparison tests require identical dashboard fields and stable review order before and after creating the full search index. Work still scales with the number of pending items and failure candidates, and the workspace count checks and spending calculations still run. All decisions use the normal write path and current evidence.
+ADR 11 covers the later search path for filtered history and global searches. The comparison tests require identical dashboard fields and stable review order before and after creating the full search index. Work still scales with the number of pending items and failure candidates, and the workspace count checks and spending calculations still run. All decisions use the normal write path and current evidence.
 
 ## ADR 10 · Activity and run evidence
 
@@ -102,4 +102,14 @@ Schema 8 adds a partial SQLite index on the workspace, run ID, attempt number an
 
 Activity probes the index for the visible run and attempt pairs. It reads the corresponding transmissions by key. The details panel instead reads the most recent record with the requested ID, all its attempts in storage order, its transmission, the run's skill binding, reviewed revisions for that binding and the agent connection. Lookups stay in the same workspace and read transaction. The usual spending calculation includes unrelated ledger entries when computing the workspace total. The shared response builder exposes only the applicable role on detail reads. Existing multipart size limits, evidence order and stale version checks still apply.
 
-Full search and filtered Activity require a complete projection. Normalized reads still validate collection sizes, count tasks and calculate spending, so their cost can grow with the size of the ledger. Inline workspaces keep the existing read path.
+Normalized reads still validate collection sizes and count tasks. Inline workspaces keep the existing read path.
+
+## ADR 11 · Ledger and search reads
+
+Schema 9 adds three partial SQLite indexes over normalized ledger entries. Owner windows read every outstanding reservation and unknown liability regardless of its age, plus settlements in the UTC month captured for the generation token. The amount and bound remain serialized unsigned integers. The existing Rust ledger calculates totals with 128-bit accumulators, including breach, pause, threshold and remaining capacity checks.
+
+A run detail reads the selected agent's configured limits. If no limits exist, it also looks up one entry for that agent. This preserves the distinction between an agent that inherits workspace limits from historical activity and an agent with no ledger history. A shared key is counted once. The read-only subset cannot enter a save, authorization decision, backup or restore. Ordinary writes and full snapshots still use the complete ledger. The migration adds a scan and extra index storage. Work still grows with outstanding liabilities, current settlements and collection count checks.
+
+On a normalized workspace a cold Activity filter reads only runs as search input. A global search loads the nine primary searchable collections and the skill links needed for results. Both paths use the existing redaction, ordering and Unicode substring logic. Search indexes are ephemeral. One index can serve multiple terms and offsets within a workspace generation. A global index can answer a run filter. A run index cannot answer a global query. A same-generation dashboard poll or detail can use a temporary window without evicting the index. Only the complete and global search projections have enough task data to apply a task delta.
+
+After selecting up to 50 results the reader fetches matching attempts and transmissions for visible runs. It checks the stored revision in that read transaction and again before returning the reply. A concurrent change triggers a refresh. Attempts and transmissions precede related skill metadata in the transport order, preserving byte limits, multipart cursors and complete-projection parity. No linked receipt or attempt text is added to the search index. First use still visits every searchable value in scope.
