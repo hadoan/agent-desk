@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "roles": [
+    {
+      "id": "assistant",
+      "role": "Executive assistant",
+      "manager": "owner",
+      "department": "Office",
+      "goal": "Prepare one daily brief of priorities and open questions.",
+      "times": ["09:00"],
+      "kind": "agent",
+      "skill": "executive-support"
+    }
+  ]
+}

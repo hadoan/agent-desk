@@ -1,5 +1,6 @@
 {
   "version": 1,
+  "skills": ["engineering-support", "executive-support", "qa-plan", "documentation", "business-analysis", "search-review", "content-review", "community-response", "social-update", "requested-email", "lead-research", "analytics"],
   "roles": [
     {
       "id": "ceo",
@@ -57,6 +58,7 @@
     },
     {
       "id": "marketing",
+      "skill": "release-copy",
       "role": "Marketing assistant",
       "manager": "cmo",
       "department": "Marketing",

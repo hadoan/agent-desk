@@ -138,7 +138,7 @@ impl Company {
                 ..Default::default()
             },
         );
-        if name != "blank" {
+        if name != "blank" || a.contains_key("definition") {
             let text = include_str!("../../../examples/brief/SKILL.md");
             c.data.skills.push(Skill {
                 id: "brief".into(),
@@ -149,6 +149,7 @@ impl Company {
                 text: text.into(),
                 ..Default::default()
             });
+            c.install_builtin_skills(&t.skills)?;
         }
         if matches!(name, "demo" | "solo")
             && get(a, "seed") != "false"

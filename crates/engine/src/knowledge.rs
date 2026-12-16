@@ -147,6 +147,36 @@ pub fn read(a: &Args) -> Answer<Skill> {
     })
 }
 impl Company {
+    /// Only packaged methods selected by the sealed registry use this path.
+    /// Template JSON cannot provide text, a digest or a trust decision.
+    pub(crate) fn install_builtin_skills(&mut self, names: &[String]) -> Answer<()> {
+        for name in names {
+            let text = planning::bundled_skill(name).ok_or("unknown preset method")?;
+            let package = adapters::skills::author(text)?;
+            let mut manifest = package.manifest();
+            if package.name != *name || manifest["mode"] != "adapted" || package.files.len() != 1 {
+                return Err("invalid built-in method".into());
+            }
+            manifest["origin"] = json!({"preset":name,"version":1});
+            manifest["trust"] = json!("built-in");
+            self.add_skill(Skill {
+                id: name.clone(),
+                name: name.clone(),
+                text: text.into(),
+                description: manifest["description"]
+                    .as_str()
+                    .ok_or("missing preset description")?
+                    .into(),
+                digest: package.digest.clone(),
+                reviewed: true,
+                path: String::new(),
+            })?;
+            self.manifests.insert(package.digest.clone(), manifest);
+            self.pending_packages.push(package);
+        }
+        Ok(())
+    }
+
     pub fn import_package(&mut self, a: &Args, p: adapters::skills::Package) -> Answer<()> {
         let mut manifest = p.manifest();
         let path = get(a, "path");

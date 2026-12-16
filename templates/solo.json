@@ -1,8 +1,10 @@
 {
   "version": 1,
+  "skills": ["qa-plan", "documentation", "business-analysis", "content-review", "lead-research", "analytics", "release-copy"],
   "roles": [
     {
       "id": "co-ceo",
+      "skill": "decision-brief",
       "role": "Coordinator",
       "manager": "owner",
       "department": "Executive",
@@ -19,6 +21,7 @@
     },
     {
       "id": "cto",
+      "skill": "engineering-delivery",
       "role": "CTO",
       "manager": "co-ceo",
       "department": "Engineering",
@@ -32,6 +35,7 @@
     },
     {
       "id": "cpo",
+      "skill": "product-delivery",
       "role": "CPO",
       "manager": "co-ceo",
       "department": "Product",
@@ -48,6 +52,7 @@
     },
     {
       "id": "cmo",
+      "skill": "demand-review",
       "role": "CMO",
       "manager": "co-ceo",
       "department": "Marketing",
@@ -61,6 +66,7 @@
     },
     {
       "id": "seo",
+      "skill": "search-review",
       "role": "Search specialist",
       "manager": "cmo",
       "department": "Marketing",
@@ -72,6 +78,7 @@
     },
     {
       "id": "reddit",
+      "skill": "community-response",
       "role": "Community researcher",
       "manager": "cmo",
       "department": "Marketing",
@@ -83,6 +90,7 @@
     },
     {
       "id": "x",
+      "skill": "social-update",
       "role": "Social editor",
       "manager": "cmo",
       "department": "Marketing",
@@ -94,6 +102,7 @@
     },
     {
       "id": "email",
+      "skill": "requested-email",
       "role": "Email editor",
       "manager": "cmo",
       "department": "Marketing",

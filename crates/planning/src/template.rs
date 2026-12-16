@@ -7,6 +7,8 @@ use std::collections::{BTreeMap, BTreeSet};
 pub struct Template {
     pub agents: Vec<Agent>,
     pub schedules: Vec<Schedule>,
+    #[serde(default)]
+    pub skills: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -14,6 +16,8 @@ pub struct Template {
 struct Definition {
     version: u32,
     roles: Vec<Role>,
+    #[serde(default)]
+    skills: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -26,9 +30,43 @@ struct Role {
     goal: String,
     times: Vec<String>,
     kind: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    skill: String,
     #[serde(default)]
     schedules: Vec<Start>,
 }
+
+/// Built-in methods are sealed at compile time. Never interpret an imported
+/// template identifier as a path or as instructions supplied by a publisher.
+macro_rules! methods {
+    ($($name:literal),+ $(,)?) => {
+        pub fn bundled_skill(id:&str) -> Option<&'static str>{
+            match id {
+                $($name => Some(include_str!(concat!("../../../templates/skills/",$name,"/SKILL.md"))),)+
+                _=>None,
+            }
+        }
+    };
+}
+methods!(
+    "decision-brief",
+    "engineering-delivery",
+    "product-delivery",
+    "demand-review",
+    "search-review",
+    "community-response",
+    "social-update",
+    "requested-email",
+    "release-copy",
+    "engineering-support",
+    "executive-support",
+    "qa-plan",
+    "documentation",
+    "business-analysis",
+    "content-review",
+    "lead-research",
+    "analytics"
+);
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -51,8 +89,17 @@ pub fn template(name: &str) -> Result<Template, String> {
         "blank" => Ok(Template {
             agents: vec![],
             schedules: vec![],
+            skills: vec![],
         }),
-        "solo" | "demo" => import_template(include_str!("../../../templates/solo.json")),
+        "solo" => import_template(include_str!("../../../templates/solo.json")),
+        "demo" => {
+            let mut demo = template("solo")?;
+            demo.skills.clear();
+            for a in &mut demo.agents {
+                a.skill = "brief".into();
+            }
+            Ok(demo)
+        }
         "existing" | "team" => import_template(include_str!("../../../templates/existing.json")),
         "software" | "marketing" => {
             let mut def: Definition =
@@ -65,6 +112,25 @@ pub fn template(name: &str) -> Result<Template, String> {
                     matches!(r.id.as_str(), "cto" | "cpo")
                 }
             });
+            def.skills = if name == "marketing" {
+                [
+                    "content-review",
+                    "lead-research",
+                    "analytics",
+                    "release-copy",
+                ]
+                .map(String::from)
+                .to_vec()
+            } else {
+                [
+                    "qa-plan",
+                    "documentation",
+                    "business-analysis",
+                    "engineering-support",
+                ]
+                .map(String::from)
+                .to_vec()
+            };
             for role in &mut def.roles {
                 if role.manager == "co-ceo" {
                     role.manager = "owner".into();
@@ -72,9 +138,7 @@ pub fn template(name: &str) -> Result<Template, String> {
             }
             def.instantiate()
         }
-        "personal" => import_template(
-            r#"{"version":1,"roles":[{"id":"assistant","role":"Executive assistant","manager":"owner","department":"Office","goal":"Prepare one daily brief of priorities and open questions.","times":["09:00"],"kind":"agent"}]}"#,
-        ),
+        "personal" => import_template(include_str!("../../../templates/personal.json")),
         _ => Err("unknown template".into()),
     }
 }
@@ -95,6 +159,12 @@ impl Definition {
         }
         let mut agents = vec![];
         let mut schedules = vec![];
+        let mut skills = BTreeSet::new();
+        for id in self.skills {
+            if bundled_skill(&id).is_none() || !skills.insert(id) {
+                return Err("unsupported or duplicate preset skill".into());
+            }
+        }
         let mut managers = BTreeMap::new();
         let mut folded = BTreeSet::new();
         for r in self.roles {
@@ -111,6 +181,20 @@ impl Definition {
                 return Err("duplicate or invalid role".into());
             }
             let human = r.kind == "human";
+            let skill = if human {
+                if !r.skill.is_empty() {
+                    return Err("human seats cannot run agent skills".into());
+                }
+                String::new()
+            } else if r.skill.is_empty() || r.skill == "brief" {
+                "brief".into()
+            } else {
+                if bundled_skill(&r.skill).is_none() {
+                    return Err("unknown built-in skill".into());
+                }
+                skills.insert(r.skill.clone());
+                r.skill
+            };
             let mut keys = BTreeSet::new();
             for entry in r
                 .times
@@ -148,7 +232,7 @@ impl Definition {
                 role: r.role,
                 goal: r.goal,
                 runtime: if human { "manual" } else { "demo" }.into(),
-                skill: if human { "" } else { "brief" }.into(),
+                skill,
                 status: "active".into(),
                 kind: r.kind,
                 department: r.department,
@@ -164,7 +248,11 @@ impl Definition {
                 id = managers.get(id).ok_or("manager outside template")?;
             }
         }
-        Ok(Template { agents, schedules })
+        Ok(Template {
+            agents,
+            schedules,
+            skills: skills.into_iter().collect(),
+        })
     }
 }
 
@@ -193,6 +281,11 @@ pub fn export_template(agents: &[Agent], schedules: &[Schedule]) -> Result<Strin
                 department: String::new(),
                 times: vec![],
                 kind: a.kind.clone(),
+                skill: if a.kind == "agent" && bundled_skill(&a.skill).is_some() {
+                    a.skill.clone()
+                } else {
+                    String::new()
+                },
                 schedules: schedules
                     .iter()
                     .filter(|s| s.agent == a.id)
@@ -205,8 +298,12 @@ pub fn export_template(agents: &[Agent], schedules: &[Schedule]) -> Result<Strin
             }
         })
         .collect();
-    let json = serde_json::to_string_pretty(&Definition { version: 1, roles })
-        .map_err(|e| e.to_string())?;
+    let json = serde_json::to_string_pretty(&Definition {
+        version: 1,
+        roles,
+        skills: vec![],
+    })
+    .map_err(|e| e.to_string())?;
     import_template(&json)?;
     Ok(json)
 }
@@ -214,6 +311,50 @@ pub fn export_template(agents: &[Agent], schedules: &[Schedule]) -> Result<Strin
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn allowlisted_methods_cannot_be_substituted_or_bind_human_seats() {
+        let src = include_str!("../../../templates/solo.json");
+        for bad in [
+            "../other",
+            "C:/other",
+            "https://invalid.example/path",
+            "unlisted",
+        ] {
+            assert!(import_template(&src.replace("product-delivery", bad)).is_err());
+        }
+        assert!(
+            import_template(
+                &src.replace("\"decision-brief\"", "\"decision-brief\",\"reviewed\":true")
+            )
+            .is_err()
+        );
+        let existing = include_str!("../../../templates/existing.json");
+        assert!(
+            import_template(&existing.replace(
+                "\"id\": \"ceo\"",
+                "\"id\":\"ceo\",\"skill\":\"release-copy\""
+            ))
+            .is_err()
+        );
+        let solo = template("solo").unwrap();
+        assert_eq!(
+            solo.agents
+                .iter()
+                .map(|a| &a.skill)
+                .collect::<BTreeSet<_>>()
+                .len(),
+            8
+        );
+        assert_eq!(
+            template("existing")
+                .unwrap()
+                .agents
+                .iter()
+                .filter(|a| a.kind == "agent")
+                .count(),
+            1
+        );
+    }
     #[test]
     fn presets_and_roundtrip() {
         for preset in [

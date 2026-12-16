@@ -154,3 +154,7 @@ Outbox compares two consecutive fourteen-day periods using delivery receipts and
 ## Scoped MCP echo · P4 / AD-04, AD-06, AD-10
 
 An optional private administrator profile selects one HTTPS domain per workspace. The owner must review exact echo text, cost and destination. Network requests require a scoped Windows credential. A hard budget blocks unknown charges. The adapter checks server identity and schema, bounded JSON, IPv4 routing and fresh authorization. Offline tests passed for bad domains, changed text or server, task restriction, public address filters, stdio echo, descendant cancellation and 16 mocked UI cases. Strict Clippy passed. Real network and Credential Manager usage remain unverified. Read docs/mcp.md before setup.
+
+## Preset methods · P3 / P8
+
+Seventeen built-in text-only methods, including review checklists and examples, plus optional role definitions are available for new workspaces. Existing data and the deterministic demo remain unchanged. Two preset integration tests, 13 planning tests and a temporary CLI import and export passed. Templates can reference approved names only. Read docs/presets.md.

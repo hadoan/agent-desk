@@ -16,7 +16,7 @@ Use Blank for a new organization. Solo sets up eight assistants. Existing assign
 }
 ```
 
-All agent seats use the offline demo and brief skill at creation. Select manual handoff for real work. The preset grants no tool or publication authority. A manager can reference direct-report result IDs, age and disposition without copying private notes. Missing and stale reports remain visible. Review each definition before import.
+Preset assistants start with the offline demo and a [role-specific method](presets.md). The demonstration fixture and agent definitions without a method use the general brief. Select manual handoff for real work. The preset grants no tool or publication authority. A manager can reference direct-report result IDs, age and disposition without copying private notes. Missing and stale reports remain visible. Review each definition before import.
 
 Use a separate test data directory in this PowerShell session.
 
@@ -31,7 +31,7 @@ if ($LASTEXITCODE) { throw 'Import failed' }
 & $cli --workspace sample action export-template
 ```
 
-The exported JSON string preserves seat kinds, reporting lines and recurrence definitions. It aliases seats and removes free text including objectives. Supply generic titles again before reuse. No credentials, account references, runtime bindings, active jobs, approvals, skills from private sources, task data or memory are included. Imported schedules are disabled. The format does not yet package custom skills or graphs. Import those separately after review.
+The exported JSON string preserves seat kinds, reporting lines, assigned built-in method names and recurrence definitions. It aliases seats and removes free text including objectives. Supply generic titles again before reuse. No credentials, account references, runtime bindings, active jobs, approvals, skills from private sources, task data or memory are included. Imported schedules are disabled. The format does not yet package custom skills or graphs. Import those separately after review.
 
 ## Clock rules
 

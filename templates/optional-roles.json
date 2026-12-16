@@ -1,0 +1,102 @@
+[
+  {
+    "id": "eng-assistant",
+    "role": "Engineering assistant",
+    "manager": "cto",
+    "department": "Engineering",
+    "skill": "engineering-support",
+    "goal": "Summarize workload and propose one uncovered test without starting another review.",
+    "kind": "agent",
+    "times": []
+  },
+  {
+    "id": "exec-assistant",
+    "role": "Executive assistant",
+    "manager": "ceo",
+    "department": "Executive",
+    "skill": "executive-support",
+    "goal": "Propose three priorities and a decision. Leave calendar changes to the owner.",
+    "kind": "agent",
+    "times": []
+  },
+  {
+    "id": "qa",
+    "role": "Quality analyst",
+    "manager": "cto",
+    "department": "Engineering",
+    "skill": "qa-plan",
+    "goal": "Report criterion coverage and one high-risk regression test.",
+    "kind": "agent",
+    "times": []
+  },
+  {
+    "id": "docs",
+    "role": "Documentation editor",
+    "manager": "cto",
+    "department": "Engineering",
+    "skill": "documentation",
+    "goal": "Prepare a guide a second person can follow using verified behavior.",
+    "kind": "agent",
+    "times": []
+  },
+  {
+    "id": "analysis",
+    "role": "Business analyst",
+    "manager": "cto",
+    "department": "Product",
+    "skill": "business-analysis",
+    "goal": "Clarify one stakeholder decision and testable acceptance examples.",
+    "kind": "agent",
+    "times": []
+  },
+  {
+    "id": "seo",
+    "role": "Search specialist",
+    "manager": "cmo",
+    "department": "Marketing",
+    "skill": "search-review",
+    "goal": "Recommend one page edit and define the measurement period.",
+    "kind": "agent",
+    "times": []
+  },
+  {
+    "id": "content",
+    "role": "Content editor",
+    "manager": "cmo",
+    "department": "Marketing",
+    "skill": "content-review",
+    "goal": "Draft one evidence-backed copy revision for review.",
+    "kind": "agent",
+    "times": []
+  },
+  {
+    "id": "social",
+    "role": "Social editor",
+    "manager": "cmo",
+    "department": "Marketing",
+    "skill": "social-update",
+    "goal": "Prepare an accurate, eligible reply for manual delivery.",
+    "kind": "agent",
+    "times": []
+  },
+  {
+    "id": "research",
+    "role": "Demand researcher",
+    "manager": "cmo",
+    "department": "Marketing",
+    "skill": "lead-research",
+    "goal": "Assess one segment using aggregate, permitted evidence only.",
+    "kind": "agent",
+    "times": []
+  },
+  {
+    "id": "analytics",
+    "role": "Marketing analyst",
+    "manager": "cmo",
+    "department": "Marketing",
+    "skill": "analytics",
+    "goal": "Compare two reporting windows with qualification counts and missing data.",
+    "kind": "agent",
+    "times": []
+  }
+]
