@@ -20,7 +20,7 @@ BASELINE = Path("target/baseline-0.1.7/agentdesk.exe").resolve()
 TODAY = ("action", "state", "view=overview")
 
 
-def archive(data):
+def archive(data, *, retry_heavy=False):
     task = data["tasks"][0]
     data["tasks"] = [
         dict(
@@ -36,7 +36,10 @@ def archive(data):
     # done and only T-0001 should still have an actionable failure.
     for i in range(1, 10001):
         task_id = data["tasks"][(i - 1) % 1000]["id"]
-        failed = i in (1003, 9001, 9002)
+        # Leave the early pending review and the archive search probe intact.
+        failed = i in (1003, 9001, 9002) or (
+            retry_heavy and i <= 9000 and i not in (3, 6789)
+        )
         manual = i == 9004
         pending = i in (3, 9005)  # Keep a pending review even after newer runs.
         marker = "archiveprobe" if i == 6789 else ""
@@ -79,7 +82,7 @@ def archive(data):
         )
 
 
-def seed(root):
+def seed(root, *, retry_heavy=False):
     """Create a paused, normalized 0.1.7 workspace in an empty directory."""
     root = Path(root).resolve()
     if root.exists() and any(root.iterdir()):
@@ -93,7 +96,10 @@ def seed(root):
             0
         ]
         state = json.loads(body)
-        archive(state["data"])
+        archive(state["data"], retry_heavy=retry_heavy)
+        failures = sum(r["status"] == "failed" for r in state["data"]["runs"])
+        assert failures == (9000 if retry_heavy else 3)
+        print(f"{failures:,} failed attempts")
         raw = json.dumps(state, separators=(",", ":"))
         db.execute("UPDATE spaces SET snapshot=? WHERE slug='large'", (raw,))
         db.commit()
@@ -156,12 +162,18 @@ if __name__ == "__main__":
     parser.add_argument(
         "--control", action="store_true", help="Run both copies with 0.1.7."
     )
-    control = parser.parse_args().control
+    parser.add_argument(
+        "--retry-heavy",
+        action="store_true",
+        help="Exercise 9,000 failures with the same visible review and handoff order.",
+    )
+    args = parser.parse_args()
+    control = args.control
     cli = BASELINE if control else CANDIDATE
     with tempfile.TemporaryDirectory(prefix="desk-history-") as directory:
         baseline = Path(directory).resolve() / "baseline"
         candidate = baseline.with_name("candidate")
-        seed(baseline)
+        seed(baseline, retry_heavy=args.retry_heavy)
         shutil.copytree(baseline, candidate)
         schema, revision = versions(baseline)
         assert schema == 6 and versions(candidate) == (schema, revision)

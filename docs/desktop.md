@@ -124,7 +124,7 @@ Confirm Today refreshes automatically. Leave the first task open, enter a handof
 
 ### Dashboard history check
 
-Keep a trusted 0.1.7 CLI in `target/baseline-0.1.7/agentdesk.exe`. Run `python -B -u scripts/history.py` from the checkout with a release CLI in `target/release`. The control option compares 0.1.7 to itself. The test verifies every Today field, two search hits hidden from the dashboard, the schema upgrade and unchanged workspace revisions in temporary copies. Each median includes six fresh processes per build with warm OS file caches.
+Keep a trusted 0.1.7 CLI in `target/baseline-0.1.7/agentdesk.exe`. Run `python -B -u scripts/history.py` from the checkout with a release CLI in `target/release`. Use `--control` to compare 0.1.7 to itself. Use `--retry-heavy` to increase the failure count from three to 9,000 while keeping the same expected decisions, handoffs, current failure and search hits. The test verifies every Today field, two search hits hidden from the dashboard, the schema upgrade and unchanged workspace revisions in temporary copies. Each median includes six fresh processes per build with warm OS file caches.
 
 For a separate native check, quit any running desktop and use a fresh PowerShell session. These commands create an isolated, paused synthetic workspace. Wait until Today appears before running the broker check.
 
