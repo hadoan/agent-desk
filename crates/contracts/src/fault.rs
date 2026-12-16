@@ -170,6 +170,7 @@ impl From<&str> for Fault {
             | "broker identity rejected"
             | "only a local owner may request a run" => Denied,
             "Team credential rejected"
+            | "credential detected in skill export"
             | "device credential unavailable"
             | "invalid bearer credential" => InvalidCredential,
             "workspace paused" => Paused,

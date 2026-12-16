@@ -301,7 +301,14 @@ impl Desk {
                     "json" => ("json", serde_json::to_vec_pretty(&result).map_err(err)?),
                     _ => return Err("select json or markdown".into()),
                 };
-                let path = self.root.join(format!("memory-{w}-{}.{extension}", uid()));
+                let label = if memory::contains_credential(&w) {
+                    "redacted"
+                } else {
+                    &w
+                };
+                let path = self
+                    .root
+                    .join(format!("memory-{label}-{}.{extension}", uid()));
                 let mut options = tokio::fs::OpenOptions::new();
                 options.write(true).create_new(true);
                 #[cfg(unix)]
@@ -326,6 +333,9 @@ impl Desk {
             }
             Action::ExportSkill => {
                 let s = state.revision(required(&args, "id")?)?;
+                skill_review::check_export(&s.id)?;
+                skill_review::check_export(&s.text)?;
+                skill_review::check_export(&s.digest)?;
                 return Ok(
                     json!({"version":1,"id":s.id,"source_digest":s.digest,"files":{"SKILL.md":s.text},"mode":"text-only"}),
                 );
@@ -476,9 +486,12 @@ impl Desk {
                     return Err("reimport legacy source to snapshot assets".into());
                 };
                 let folder = PathBuf::from(required(&args, "parent")?);
-                let path = tokio::task::spawn_blocking(move || package.archive(&folder))
-                    .await
-                    .map_err(err)??;
+                let path = tokio::task::spawn_blocking(move || {
+                    skill_review::check_archive(&package)?;
+                    package.archive(&folder)
+                })
+                .await
+                .map_err(err)??;
                 return Ok(
                     json!({"path":path,"privacy":"Unencrypted package, includes all selected assets"}),
                 );

@@ -135,3 +135,60 @@ async fn backup_rejects_mismatched_reviewed_text_without_changing_workspace() ->
     assert_eq!(after["paused"], false);
     Ok(())
 }
+
+#[tokio::test]
+async fn reviewed_exports_refuse_sensitive_text_and_assets_before_writing() -> Answer<()> {
+    let root = tempfile::tempdir().unwrap();
+    let d = Desk::at(root.path().to_owned(), || 100).await?;
+    call(&d, "init", json!({"template":"demo"})).await?;
+    let folder = root.path().join("evidence");
+    let out = root.path().join("out");
+    std::fs::create_dir(&folder).unwrap();
+    std::fs::create_dir(&out).unwrap();
+    for (i, (body, name, bytes)) in [
+        ("Password=synthetic-body", "clean.bin", &b"ordinary"[..]),
+        (
+            "Safe body",
+            "notes.bin",
+            &b"\xffAPI_KEY=synthetic-asset\x00"[..],
+        ),
+        ("Safe body", "sk-ant-synthetic.txt", &b"ordinary"[..]),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let text = format!("{TEXT}\n{body}");
+        std::fs::write(folder.join("SKILL.md"), &text).unwrap();
+        std::fs::write(folder.join(name), bytes).unwrap();
+        call(&d, "skill", json!({"id":"brief","path":folder})).await?;
+        let state = call(&d, "state", json!({})).await?;
+        let hash = &state["skills"][i + 1]["digest"];
+        call(&d, "review-skill", json!({"id":"brief","digest":hash})).await?;
+        std::fs::remove_file(folder.join(name)).unwrap();
+        // The archived bytes come from the snapshot, even after a source edit.
+        let before = call(&d, "state", json!({})).await?;
+        let report = call(&d, "export-skill", json!({"id":"brief"})).await;
+        if i == 0 {
+            assert_eq!(report.unwrap_err(), "credential detected in skill export");
+        } else {
+            let safe = report?;
+            assert_eq!(safe["files"]["SKILL.md"], text);
+            assert_eq!(safe["source_digest"], *hash);
+        }
+        let error = call(
+            &d,
+            "archive-skill",
+            json!({"id":"brief","digest":hash,"parent":out}),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(error, "credential detected in skill export");
+        assert_eq!(
+            contracts::Fault::from(error).code,
+            contracts::FaultCode::InvalidCredential
+        );
+        assert_eq!(std::fs::read_dir(&out).unwrap().count(), 0);
+        assert_eq!(call(&d, "state", json!({})).await?, before);
+    }
+    Ok(())
+}

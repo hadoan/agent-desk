@@ -54,6 +54,8 @@ The reader implements a bounded subset of the [Agent Skills specification](https
 
 ## Archive and export
 
+The `export-skill` command checks the reviewed skill ID, digest and Markdown for recognized credential markers. The `archive-skill` command checks the package name, relative paths and original bytes of every file in the selected snapshot, including auxiliary assets. If a check fails, the command refuses the export and leaves the reviewed revision unchanged. Remove the sensitive data at the source, then import and review a new revision. The check is heuristic and cannot detect every secret, especially in encoded assets. Inspect the complete package before sharing. Existing snapshots and backups remain private.
+
 The Rust adapter exposes `author`, `discover`, `snapshot`, `from_git` and `from_archive`. A package supports `validate`, `manifest`, `archive` and `export`. These methods neither assign a revision nor approve it. A caller must separately authorize the source, destination and distribution rights.
 
 The portable `.adskill` format uses uncompressed UTF-8 JSON Lines. Its first line carries schema version 1, name and a SHA-256 digest. Each remaining line carries a relative path and lowercase hexadecimal bytes. Only files are represented. The digest covers a version marker and sorted, length-prefixed paths and contents. Original Markdown bytes, line endings and binary assets are preserved. Executable flags, empty directories, provenance outside the package, approvals and run history are excluded. The format is **unencrypted**. The digest detects changes but does not authenticate a publisher. ZIP files and embedded archive extraction are unsupported.

@@ -59,6 +59,6 @@ Verify the SQLite behavior with `cargo test --locked -p engine --test memory` an
 
 ## Historical credentials
 
-The owner view, history, memory exports and new plaintext backups mask recognized credential markers in older notes and skill-check examples. A note with a credential-like identifier is omitted. Masked notes cannot supply context or summaries. A restored sanitized backup cannot recover omitted fields. The original workspace remains unchanged.
+The owner view, history, memory exports and new plaintext backups mask recognized credential markers in older notes and skill-check examples. Memory export filenames substitute `redacted` for a workspace ID containing a recognized credential marker. A note with a credential-like identifier is omitted. Masked notes cannot supply context or summaries. A restored sanitized backup cannot recover omitted fields. The original workspace remains unchanged.
 
 Detection is heuristic. Keep all backups private. Existing databases, earlier backups and exports, past run snapshots and imported files can still contain sensitive material. Rotate any exposed credential. Redaction does not securely erase old copies.

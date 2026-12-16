@@ -2,6 +2,25 @@
 use super::*;
 use serde::{Deserialize, Serialize};
 
+// A reviewed revision must remain byte-exact. Reject the export instead
+// of silently rewriting signed content or invalidating a package digest.
+pub(crate) fn check_export(value: &str) -> Answer<()> {
+    if memory::contains_credential(value) {
+        return Err("credential detected in skill export".into());
+    }
+    Ok(())
+}
+
+pub(crate) fn check_archive(package: &adapters::skills::Package) -> Answer<()> {
+    check_export(&package.name)?;
+    for (name, bytes) in &package.files {
+        check_export(name)?;
+        // Also detect ASCII markers embedded in non-UTF-8 assets.
+        check_export(&String::from_utf8_lossy(bytes))?;
+    }
+    Ok(())
+}
+
 #[derive(Serialize, Deserialize)]
 pub struct Check {
     id: String,

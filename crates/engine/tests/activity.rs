@@ -148,3 +148,95 @@ async fn count_age_and_redelivery_cannot_evade_limits() -> Answer<()> {
     db.close().await;
     Ok(())
 }
+
+#[tokio::test]
+async fn activity_masks_legacy_metadata_without_rewriting_audit_or_losing_ids() -> Answer<()> {
+    let (root, d) = setup(|| 100).await;
+    d.call(req("one", "pause-all", json!({}))).await?;
+    let db = sqlx::SqlitePool::connect_with(
+        sqlx::sqlite::SqliteConnectOptions::new().filename(root.path().join("desk.sqlite")),
+    )
+    .await
+    .unwrap();
+    sqlx::query("UPDATE audit SET actor=?,action=?,correlation=?||version WHERE slug='one'")
+        .bind("Authorization: Bearer synthetic-actor")
+        .bind("PASSWORD=synthetic-action")
+        .bind("api_key=synthetic-link-")
+        .execute(&db)
+        .await
+        .unwrap();
+    let before = d
+        .call(req("one", "state", json!({"view":"dashboard"})))
+        .await?;
+    let visible = &before["events"];
+    assert_eq!(visible.as_array().unwrap().len(), 2);
+    for (i, version) in ["2", "1"].iter().enumerate() {
+        assert_eq!(visible[i]["actor"], "[redacted credential]");
+        assert_eq!(visible[i]["action"], "[redacted credential]");
+        assert_eq!(visible[i]["id"], format!("redacted-event-{version}"));
+        assert_eq!(visible[i]["version"], *version);
+    }
+    // History drains the outbox. Both the materialized projection and
+    // an export must match the view taken before delivery.
+    let history = d.call(req("one", "history", json!({}))).await?;
+    assert_eq!(history, *visible);
+    assert_eq!(
+        d.call(req("one", "state", json!({}))).await?["events"],
+        history
+    );
+    let settings = d
+        .call(req("one", "state", json!({"view":"settings"})))
+        .await?;
+    assert_eq!(settings["events"][0], history[0]);
+    let export = control(&d, "activity-export", json!({})).await?;
+    let raw = std::fs::read_to_string(export["path"].as_str().unwrap()).unwrap();
+    assert!(!raw.contains("synthetic-"));
+    let document: Value = serde_json::from_str(&raw).unwrap();
+    assert_eq!(document["workspace"], "one");
+    assert_eq!(document["events"], history);
+    let count:i64=sqlx::query_scalar("SELECT count(*) FROM audit WHERE slug='one' AND actor=? AND action=? AND correlation=?||version")
+        .bind("Authorization: Bearer synthetic-actor")
+        .bind("PASSWORD=synthetic-action")
+        .bind("api_key=synthetic-link-")
+        .fetch_one(&db).await.unwrap();
+    assert_eq!(count, 2);
+    db.close().await;
+    Ok(())
+}
+
+#[tokio::test]
+async fn sensitive_workspace_labels_stay_out_of_export_names_and_content() -> Answer<()> {
+    let (_root, d) = setup(|| 100).await;
+    let w = "sk-ant-synthetic";
+    d.call(req(w, "init", json!({"template":"demo"}))).await?;
+    let export = d
+        .call(req(
+            w,
+            "activity-export",
+            json!({"confirm":w,"version":"1"}),
+        ))
+        .await?;
+    assert!(!export.to_string().contains(w));
+    let raw = std::fs::read_to_string(export["path"].as_str().unwrap()).unwrap();
+    assert!(!raw.contains(w));
+    let document: Value = serde_json::from_str(&raw).unwrap();
+    assert_eq!(document["workspace"], "[redacted credential]");
+    assert_eq!(document["events"][0]["action"], "init");
+    for format in ["markdown", "json"] {
+        let memory = d
+            .call(req(
+                w,
+                "memory-file",
+                json!({"confirm":w,"format":format,"scope":"shared"}),
+            ))
+            .await?;
+        assert!(!memory.to_string().contains(w));
+        let raw = std::fs::read_to_string(memory["path"].as_str().unwrap()).unwrap();
+        assert!(!raw.contains(w));
+    }
+    assert_eq!(
+        d.call(req(w, "history", json!({}))).await?[0]["version"],
+        "2"
+    );
+    Ok(())
+}

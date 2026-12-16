@@ -1,6 +1,6 @@
 //! Owner-only controls for the activity display. The source audit and business
 //! records are never deleted or imported from a backup by these operations.
-use crate::{Answer, Args, Desk, err, required, uid};
+use crate::{Answer, Args, Desk, err, memory, required, uid};
 use contracts::Action;
 use serde_json::json;
 use tokio::io::AsyncWriteExt;
@@ -26,9 +26,18 @@ impl Desk {
             .map_err(err)?;
         Ok(json!(
             rows.into_iter()
-                .map(|(id, v, action, actor, at)| json!({
-                    "id":id,"version":v.to_string(),"action":action,"actor":actor,"at":at
-                }))
+                .map(|(mut id, v, mut action, mut actor, at)| {
+                    // Legacy imports may contain arbitrary text. Mask only
+                    // the display copy, including undelivered audit rows.
+                    memory::mask_field(&mut action);
+                    memory::mask_field(&mut actor);
+                    if memory::contains_credential(&id) {
+                        // Versions are unique in a workspace. Preserve stable
+                        // row identity without deriving a hash of the secret.
+                        id = format!("redacted-event-{v}");
+                    }
+                    json!({"id":id,"version":v.to_string(),"action":action,"actor":actor,"at":at})
+                })
                 .collect::<Vec<_>>()
         ))
     }
@@ -61,15 +70,17 @@ impl Desk {
             return Err("confirm the current workspace and activity version".into());
         }
         let data = if action == Action::ActivityExport {
+            let hidden = memory::contains_credential(w);
+            let workspace = if hidden { memory::MASK } else { w };
             let rows = self.activity_rows(w, v.saturating_add(1), 5000).await?;
             let bytes = serde_json::to_vec_pretty(&json!({
-                "schema":1,"workspace":w,"through":v.to_string(),"exported_at":time,"events":rows
+                "schema":1,"workspace":workspace,"through":v.to_string(),"exported_at":time,"events":rows
             }))
             .map_err(err)?;
             if bytes.len() > 8 * 1024 * 1024 {
                 return Err("activity export exceeds 8 MiB".into());
             }
-            Some(bytes)
+            Some((bytes, if hidden { "redacted" } else { w }))
         } else {
             None
         };
@@ -162,8 +173,10 @@ impl Desk {
             .map_err(err)?;
         tx.commit().await.map_err(err)?;
 
-        if let Some(bytes) = data {
-            let path = self.root.join(format!("activity-{w}-{correlation}.json"));
+        if let Some((bytes, label)) = data {
+            let path = self
+                .root
+                .join(format!("activity-{label}-{correlation}.json"));
             let mut options = tokio::fs::OpenOptions::new();
             options.write(true).create_new(true);
             #[cfg(unix)]
