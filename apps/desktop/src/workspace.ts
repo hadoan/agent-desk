@@ -130,6 +130,7 @@ export async function readWindow(
   workspace: string,
   args: CommandArgs<"state">,
   signal: AbortSignal,
+  collectUnread?: string[],
 ) {
   signal.throwIfAborted();
   const first = await call(workspace, "state", args);
@@ -146,10 +147,24 @@ export async function readWindow(
     meta.scope !== args.view ||
     !meta.token ||
     first.page ||
-    (!dashboard && (meta.token !== args.known || meta.unchanged)) ||
+    (collectUnread
+      ? args.view !== "overview" || !!args.known || meta.unchanged
+      : !dashboard && (meta.token !== args.known || meta.unchanged)) ||
     (meta.unchanged && !!meta.more)
   )
     invalid();
+  // On alert overflow discard excess bodies before merging each transport
+  // part so even the fallback only retains one preview and the unread IDs.
+  function collect(part: Snapshot) {
+    if (!collectUnread) return;
+    const keep = collectUnread.length === 0;
+    for (const message of part.messages) {
+      if (message.ack) invalid();
+      collectUnread.push(message.id);
+    }
+    part.messages = keep ? part.messages.slice(0, 1) : [];
+  }
+  collect(first);
   const seen = new Set<string>();
   let more = meta.more;
   while (more !== undefined) {
@@ -175,6 +190,7 @@ export async function readWindow(
       part.page
     )
       invalid();
+    collect(part);
     merge(first, part);
     for (const id of next.blocked) meta.blocked.push(id);
     for (const id of next.failures) meta.failures.push(id);
@@ -199,7 +215,20 @@ export async function readOverview(
     workspace,
     { view, ...(known ? { known } : {}) },
     signal,
-  );
+  ).catch(async (error: unknown) => {
+    if (!alerts || faultInfo(error)?.code !== "limit_exceeded") throw error;
+    // The full ID list can exceed a single reply. Start a fresh, versioned
+    // multipart overview and publish its compact equivalent only on success.
+    const ids: string[] = [];
+    const result = await readWindow(workspace, { view: "overview" }, signal, ids);
+    const meta = result.window;
+    if (!meta || meta.total < ids.length) invalid();
+    meta.scope = view;
+    meta.unread = ids.length;
+    meta.unread_ids = ids;
+    meta.total -= ids.length - result.messages.length;
+    return result;
+  });
   signal.throwIfAborted();
   const meta = data.window;
   if (!meta) return data;

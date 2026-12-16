@@ -175,6 +175,107 @@ it("keeps all opt-in notification IDs across parts and unchanged polls without r
   expect(poll.messages).toBe(result.messages);
 });
 
+it("rebuilds an oversized alert baseline from a fresh split overview and reuses it on the next poll", async () => {
+  const signal = new AbortController().signal;
+  const header = {
+    scope: "overview",
+    token: "sample.5",
+    total: 4,
+    offset: 0,
+    open_tasks: 1,
+    unchanged: false,
+    blocked: [],
+    failures: [],
+  };
+  const message = {
+    id: "m1",
+    task: "a",
+    agent: "b",
+    text: "Preview",
+    due: "",
+    ack: false,
+  };
+  const compact = { ...header, scope: "dashboard_alerts", total: 2, unread: 3 };
+  const previous = {
+    ...emptySnapshot(),
+    window: { ...compact, token: "sample.4", unread_ids: ["a", "b", "c"] },
+  };
+  ipc
+    .mockRejectedValueOnce(faultFixture("limit_exceeded"))
+    .mockResolvedValueOnce({
+      ...emptySnapshot(),
+      window: { ...header, more: "messages" },
+      tasks: [taskFixture("a", "Retained task", "owner")],
+    })
+    .mockResolvedValueOnce({
+      ...emptySnapshot(),
+      window: { ...header, more: "tail" },
+      messages: [message, { ...message, id: "m2" }],
+    })
+    .mockResolvedValueOnce({
+      ...emptySnapshot(),
+      window: { ...header, blocked: ["a"] },
+      messages: [{ ...message, id: "m3" }],
+    })
+    .mockResolvedValueOnce({
+      ...emptySnapshot(),
+      window: { ...compact, unchanged: true },
+    });
+  const result = await readOverview("sample", signal, previous, true);
+  expect(result.window).toEqual({
+    ...compact,
+    unread_ids: ["m1", "m2", "m3"],
+    blocked: ["a"],
+  });
+  expect(result.messages).toEqual([message]);
+  expect(result.tasks[0].title).toBe("Retained task");
+  const next = await readOverview("sample", signal, result, true);
+  expect(next.window).toBe(result.window);
+  expect(ipc.mock.calls.map(([, request]) => request)).toEqual(
+    [
+      { view: "dashboard_alerts", known: "sample.4" },
+      { view: "overview" },
+      { view: "overview", known: "sample.5", part: "messages" },
+      { view: "overview", known: "sample.5", part: "tail" },
+      { view: "dashboard_alerts", known: "sample.5" },
+    ].map((args) => ({ action: "state", workspace: "sample", args })),
+  );
+});
+
+it("keeps other dashboard faults visible and never combines overflow generations", async () => {
+  const signal = new AbortController().signal;
+  const limit = faultFixture("limit_exceeded");
+  const denied = faultFixture("denied");
+  const stale = faultFixture("refresh_required");
+  ipc
+    .mockRejectedValueOnce(limit)
+    .mockRejectedValueOnce(denied)
+    .mockRejectedValueOnce(limit)
+    .mockResolvedValueOnce({
+      ...emptySnapshot(),
+      window: {
+        scope: "overview",
+        token: "sample.5",
+        total: 2,
+        offset: 0,
+        open_tasks: 1,
+        unchanged: false,
+        blocked: [],
+        failures: [],
+        more: "tail",
+      },
+    })
+    .mockRejectedValueOnce(stale);
+  await expect(readOverview("sample", signal)).rejects.toEqual(limit);
+  await expect(readOverview("sample", signal, undefined, true)).rejects.toEqual(
+    denied,
+  );
+  await expect(readOverview("sample", signal, undefined, true)).rejects.toEqual(
+    stale,
+  );
+  expect(ipc).toHaveBeenCalledTimes(5);
+});
+
 it("rejects incompatible dashboard counts, previews and alert baselines", async () => {
   const header = {
     scope: "dashboard",
