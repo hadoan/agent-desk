@@ -15,6 +15,7 @@ pub(super) struct Projection {
     offsets: Vec<usize>,
 }
 struct Row {
+    cost: usize,
     path: &'static str,
     key: Option<String>,
     value: Value,
@@ -76,7 +77,12 @@ impl Projection {
                     bytes = 0;
                 }
                 bytes += cost;
-                rows.push(Row { path, key, value });
+                rows.push(Row {
+                    cost,
+                    path,
+                    key,
+                    value,
+                });
                 Ok(())
             };
             match field {
@@ -147,7 +153,7 @@ impl Desk {
         let window = args.contains_key("view");
         if window && (args.contains_key("cursor") || args.contains_key("page_size"))
             || !window
-                && ["query", "offset", "record"]
+                && ["query", "offset", "record", "part"]
                     .iter()
                     .any(|key| args.contains_key(*key))
         {
@@ -170,7 +176,11 @@ impl Desk {
         let version = self.snapshot_version(w).await?;
         let generation = format!("{w}.{version}.{month}.{size}");
         let unchanged = args.get("known") == Some(&generation);
-        if window && get(args, "view") != "overview" && args.contains_key("known") && !unchanged {
+        if window
+            && (args.contains_key("part")
+                || get(args, "view") != "overview" && args.contains_key("known"))
+            && !unchanged
+        {
             return Err("stale version".into());
         }
         if args.contains_key("known") && args.contains_key("cursor") {
@@ -219,7 +229,8 @@ impl Desk {
             snapshot.page(w, version, size, index, unchanged)?
         };
         // The rolling retained history can expire independently of writes.
-        if index == 0 && (!window || get(args, "view") == "overview") {
+        if index == 0 && (!window || get(args, "view") == "overview" && !args.contains_key("part"))
+        {
             page["events"] = self
                 .activity_rows(w, version.saturating_add(1), 250)
                 .await?;

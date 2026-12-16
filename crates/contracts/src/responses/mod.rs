@@ -147,7 +147,18 @@ impl Expected {
                 if let Some(scope) = view {
                     Shape::Window(
                         [
-                            "overview", "search", "work", "activity", "memory", "task", "note",
+                            "overview",
+                            "search",
+                            "work",
+                            "activity",
+                            "memory",
+                            "task",
+                            "note",
+                            "run",
+                            "inbox",
+                            "skills",
+                            "outbox",
+                            "workflows",
                         ]
                         .into_iter()
                         .find(|k| k == scope),

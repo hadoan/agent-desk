@@ -108,6 +108,24 @@ impl Windows {
         this
     }
 
+    fn hits(&self, rows: &[Row], query: &str) -> Vec<usize> {
+        let (index, order) = self.search.get_or_init(|| {
+            let mut index = index::Index::default();
+            let mut order = vec![];
+            for path in SEARCH {
+                for &id in self.order.get(path).into_iter().flatten() {
+                    index.insert(order.len(), &rows[id].value);
+                    order.push(id);
+                }
+            }
+            (index, order)
+        });
+        index
+            .matches(query)
+            .into_iter()
+            .map(|pos| order[pos])
+            .collect()
+    }
     fn select(
         &self,
         rows: &[Row],
@@ -132,21 +150,9 @@ impl Windows {
         if !query.is_empty() {
             // Index positions in display order. A rare hit only visits the
             // candidate postings, even when the match is on the last page.
-            let (index, order) = self.search.get_or_init(|| {
-                let mut index = index::Index::default();
-                let mut order = vec![];
-                for path in SEARCH {
-                    for &id in self.order.get(path).into_iter().flatten() {
-                        index.insert(order.len(), &rows[id].value);
-                        order.push(id);
-                    }
-                }
-                (index, order)
-            });
-            let hits: Vec<_> = index
-                .matches(query)
+            let hits: Vec<_> = self
+                .hits(rows, query)
                 .into_iter()
-                .map(|pos| order[pos])
                 .filter(|&id| paths.contains(&rows[id].path))
                 .collect();
             let start = page(hits.len());
@@ -176,11 +182,13 @@ impl Projection {
     pub(super) fn window(&self, args: &Args, known: bool) -> Answer {
         let scope = required(args, "view")?;
         let overview = scope == "overview";
-        let detail = matches!(scope, "task" | "note");
-        let unchanged = overview && known;
+        let detail = matches!(scope, "task" | "note" | "run");
+        let collection = matches!(scope, "skills" | "outbox" | "workflows" | "inbox");
+        let unchanged = overview && known && !args.contains_key("part");
         let query = get(args, "query");
         if query.len() > 1024
-            || (overview || detail) && (args.contains_key("query") || args.contains_key("offset"))
+            || (overview || detail) && args.contains_key("query")
+            || (overview || detail || collection) && args.contains_key("offset")
             || detail != args.contains_key("record")
         {
             return Err("invalid view fields".into());
@@ -193,7 +201,7 @@ impl Projection {
             .unwrap_or(0) as usize;
         let windows = self.windows.get_or_init(|| Windows::build(&self.rows));
         let mut data = self.header.clone();
-        let (ids, start, total) = if overview {
+        let (mut ids, start, total) = if overview {
             (
                 if unchanged {
                     vec![]
@@ -203,6 +211,64 @@ impl Projection {
                 0,
                 windows.overview.len(),
             )
+        } else if collection {
+            let matched = (!query.is_empty()).then(|| {
+                windows
+                    .hits(&self.rows, query)
+                    .into_iter()
+                    .collect::<HashSet<_>>()
+            });
+            let ids: Vec<_> = self
+                .rows
+                .iter()
+                .enumerate()
+                .filter_map(|(i, r)| {
+                    let include = match scope {
+                        "skills" => r.path == "/skills",
+                        "outbox" => r.path == "/board/posts",
+                        "workflows" => r.path == "/board/flows",
+                        _ => {
+                            r.path == "/messages"
+                                || (matches!(r.path, "/runs" | "/board/posts" | "/board/flows")
+                                    && windows.overview.binary_search(&i).is_ok())
+                        }
+                    };
+                    (include && matched.as_ref().is_none_or(|m| m.contains(&i))).then_some(i)
+                })
+                .collect();
+            let total = ids.len();
+            (ids, 0, total)
+        } else if scope == "run" {
+            let id = required(args, "record")?;
+            let run = windows
+                .order
+                .get("/runs")
+                .into_iter()
+                .flatten()
+                .copied()
+                .find(|&i| self.rows[i].value["id"] == id)
+                .ok_or("unknown run")?;
+            let agent = text(&self.rows[run].value, "agent");
+            let skill = self
+                .rows
+                .iter()
+                .find(|r| r.path == "/skillBindings" && r.key.as_deref() == Some(id))
+                .and_then(|r| r.value.as_str());
+            let mut ids = vec![run];
+            for (i, row) in self.rows.iter().enumerate() {
+                if match row.path {
+                    "/attempts" => row.value["run"] == id,
+                    "/connections" | "/spend/roles" => row.key.as_deref() == Some(agent),
+                    "/skillBindings" | "/transmissions" => row.key.as_deref() == Some(id),
+                    "/skills" => {
+                        skill.is_some_and(|s| row.value["id"] == s && row.value["reviewed"] == true)
+                    }
+                    _ => false,
+                } {
+                    ids.push(i);
+                }
+            }
+            (ids, 0, 1)
         } else if detail {
             let record = required(args, "record")?;
             let path = if scope == "task" { "/tasks" } else { "/notes" };
@@ -239,7 +305,6 @@ impl Projection {
         } else {
             windows.select(&self.rows, scope, query, offset)?
         };
-        Self::append(&mut data, ids.iter().map(|&i| &self.rows[i]))?;
         if !overview && !detail {
             let mut links = std::collections::BTreeSet::new();
             for &i in &ids {
@@ -257,13 +322,43 @@ impl Projection {
                     }
                 }
             }
-            Self::append(&mut data, links.into_iter().map(|i| &self.rows[i]))?;
+            ids.extend(links);
         }
-        let summary = overview && !unchanged;
+        // A visible row can contain a large draft or history. Keep one
+        // logical window atomic while bounding each transport response.
+        let key = || {
+            digest(json!([self.generation, scope, offset, query, get(args, "record")]).to_string())
+        };
+        let first = if let Some(part) = args.get("part") {
+            let (prefix, n) = part.split_once('.').ok_or("invalid part")?;
+            if prefix != key() {
+                return Err("invalid part".into());
+            }
+            n.parse::<usize>()
+                .ok()
+                .filter(|n| *n > 0 && *n < ids.len())
+                .ok_or("invalid part")?
+        } else {
+            0
+        };
+        let mut bytes = 0;
+        let mut end = first;
+        for &id in &ids[first..] {
+            bytes += self.rows[id].cost;
+            if bytes > 8 * 1024 * 1024 {
+                break;
+            }
+            end += 1;
+        }
+        Self::append(&mut data, ids[first..end].iter().map(|&i| &self.rows[i]))?;
+        let summary = overview && !unchanged && first == 0;
         data["window"] = json!({"scope":scope,"token":self.generation,"total":total,"offset":start,
             "open_tasks":windows.open,"unchanged":unchanged,
             "blocked":if summary {windows.blocked.as_slice()}else{&[]},
             "failures":if summary {windows.failures.as_slice()}else{&[]}});
+        if end < ids.len() {
+            data["window"]["more"] = json!(format!("{}.{}", key(), end));
+        }
         Ok(data)
     }
 }

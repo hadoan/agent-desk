@@ -18,6 +18,9 @@ pub struct SnapshotPage {
 #[derive(Debug, Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
 pub struct WorkspaceWindow {
+    #[ts(optional)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub more: Option<String>,
     pub token: String,
     pub scope: String,
     pub offset: u32,

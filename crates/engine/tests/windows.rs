@@ -22,6 +22,29 @@ fn rows<'a>(page: &'a Value, field: &str) -> &'a [Value] {
 
 const TASKS: usize = 2203;
 
+// Load synthetic records before the first projection. Subsequent changes
+// always use the real command path so edits advance the SQLite generation.
+async fn seed(root: &tempfile::TempDir, populate: impl FnOnce(&mut Value)) {
+    let db = sqlx::SqlitePool::connect_with(
+        sqlx::sqlite::SqliteConnectOptions::new().filename(root.path().join("desk.sqlite")),
+    )
+    .await
+    .unwrap();
+    let raw: String = sqlx::query_scalar("SELECT snapshot FROM spaces WHERE slug='lab'")
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    let mut snapshot: Value = serde_json::from_str(&raw).unwrap();
+    drop(raw);
+    populate(&mut snapshot);
+    sqlx::query("UPDATE spaces SET snapshot=? WHERE slug='lab'")
+        .bind(snapshot.to_string())
+        .execute(&db)
+        .await
+        .unwrap();
+    db.close().await;
+}
+
 async fn fixture() -> Answer<(tempfile::TempDir, Desk)> {
     let root = tempfile::tempdir().unwrap();
     let d = Desk::at(root.path().to_owned(), || 1770000000).await?;
@@ -33,18 +56,11 @@ async fn fixture() -> Answer<(tempfile::TempDir, Desk)> {
         json!({"id":"dev-1","role":"worker"}),
     ))
     .await?;
-    // Load the large synthetic fixture once before opening any projection.
-    // Include legacy memory that modern write commands would refuse.
-    let db = sqlx::SqlitePool::connect_with(
-        sqlx::sqlite::SqliteConnectOptions::new().filename(root.path().join("desk.sqlite")),
-    )
-    .await
-    .unwrap();
-    let raw: String = sqlx::query_scalar("SELECT snapshot FROM spaces WHERE slug='lab'")
-        .fetch_one(&db)
-        .await
-        .unwrap();
-    let mut snapshot: Value = serde_json::from_str(&raw).unwrap();
+    seed(&root, populate_workspace).await;
+    Ok((root, d))
+}
+
+fn populate_workspace(snapshot: &mut Value) {
     let tasks = (0..TASKS)
         .map(|i| Task {
             id: format!("ticket-{i}"),
@@ -128,13 +144,138 @@ async fn fixture() -> Answer<(tempfile::TempDir, Desk)> {
     snapshot["note_versions"] = json!({"observation-0":2,"observation-1":1,"retired":3});
     snapshot["review_dates"] = json!({"observation-0":"2030-01-01","observation-1":"2030-01-02"});
     snapshot["retention"] = json!({"observation-0":{"days":30,"until":1772592000},"observation-1":{"days":30,"until":1772592000}});
-    sqlx::query("UPDATE spaces SET snapshot=? WHERE slug='lab'")
-        .bind(snapshot.to_string())
-        .execute(&db)
-        .await
-        .unwrap();
-    db.close().await;
-    Ok((root, d))
+}
+
+#[tokio::test]
+async fn oversized_overview_parts_are_lossless_and_bound_to_the_initial_snapshot() -> Answer<()> {
+    let root = tempfile::tempdir().unwrap();
+    let d = Desk::at(root.path().to_owned(), || 100).await?;
+    for w in ["lab", "other"] {
+        d.call(request(w, "init", json!({"template":"blank"})))
+            .await?;
+    }
+    const COUNT: usize = 1100;
+    seed(&root, |snapshot| {
+        let rows = (0..COUNT)
+            .map(|i| {
+                json!(Task {
+                    id: format!("blocked-{i}"),
+                    title: format!("Blocked item {i}"),
+                    status: "open".into(),
+                    dependencies: "unresolved".into(),
+                    criteria: "x".repeat(8192),
+                    ..Default::default()
+                })
+            })
+            .collect();
+        snapshot["data"]["tasks"] = Value::Array(rows);
+    })
+    .await;
+
+    let mut page = state(&d, json!({"view":"overview"})).await?;
+    let token = page["window"]["token"].clone();
+    let first = page["window"]["more"].clone();
+    assert!(first.as_str().is_some_and(|s| !s.is_empty()));
+    let mut ids = Vec::new();
+    let mut seen = BTreeSet::new();
+    loop {
+        assert_eq!(page["window"]["scope"], "overview");
+        assert_eq!(page["window"]["token"], token);
+        assert_eq!(page["window"]["unchanged"], false);
+        assert!(serde_json::to_vec(&page).unwrap().len() < 16 * 1024 * 1024);
+        for task in rows(&page, "tasks") {
+            assert_eq!(task["criteria"].as_str().unwrap().len(), 8192);
+            ids.push(task["id"].as_str().unwrap().to_owned());
+        }
+        let Some(next) = page["window"].get("more") else {
+            break;
+        };
+        let part = next.as_str().unwrap().to_owned();
+        assert!(
+            !part.is_empty() && seen.insert(part.clone()),
+            "continuation loop"
+        );
+        assert!(seen.len() <= COUNT);
+        page = state(&d, json!({"view":"overview","known":token,"part":part})).await?;
+    }
+    assert_eq!(
+        ids,
+        (0..COUNT)
+            .map(|i| format!("blocked-{i}"))
+            .collect::<Vec<_>>()
+    );
+    let poll = state(&d, json!({"view":"overview","known":token})).await?;
+    assert_eq!(poll["window"]["unchanged"], true);
+    assert!(poll["window"].get("more").is_none());
+    let continuation = json!({"view":"overview","known":token,"part":first});
+    for invalid in [
+        json!({"view":"overview","known":token,"part":first,"query":"blocked"}),
+        json!({"view":"work","known":token,"part":first}),
+        json!({"view":"overview","known":token,"part":"invalid"}),
+    ] {
+        assert!(state(&d, invalid).await.is_err());
+    }
+    assert!(
+        d.call(request("other", "state", continuation.clone()))
+            .await
+            .is_err()
+    );
+    d.call(request(
+        "lab",
+        "task",
+        json!({"id":"blocked-0","title":"Edited"}),
+    ))
+    .await?;
+    assert!(state(&d, continuation).await.is_err());
+    Ok(())
+}
+
+#[tokio::test]
+async fn secondary_windows_only_return_matches_in_the_requested_collection() -> Answer<()> {
+    let root = tempfile::tempdir().unwrap();
+    let d = Desk::at(root.path().to_owned(), || 100).await?;
+    let steps = json!([{"id":"check","title":"Review","actor":"owner"}]);
+    for (action, args) in [
+        ("init", json!({"template":"demo"})),
+        (
+            "handoff",
+            json!({"task":"DEMO-1","agent":"cto","text":"Read the brief"}),
+        ),
+        (
+            "flow_create",
+            json!({"name":"Check brief","steps":steps.to_string()}),
+        ),
+        (
+            "post_create",
+            json!({"title":"Share brief","copy":"Draft","destination":"Manual","evidence":"Synthetic"}),
+        ),
+    ] {
+        d.call(request("lab", action, args)).await?;
+    }
+    let scopes = [
+        ("inbox", "/messages"),
+        ("skills", "/skills"),
+        ("workflows", "/board/flows"),
+        ("outbox", "/board/posts"),
+    ];
+    let full = state(&d, json!({})).await?;
+    for (scope, path) in scopes {
+        let page = state(&d, json!({"view":scope,"query":"BrIeF"})).await?;
+        assert_eq!(page["window"]["scope"], scope);
+        assert_eq!(page["window"]["total"], 1, "{scope}");
+        assert_eq!(page.pointer(path), full.pointer(path));
+        for (_, other) in scopes {
+            if other != path {
+                assert!(
+                    page.pointer(other).unwrap().as_array().unwrap().is_empty(),
+                    "{scope} leaked {other}"
+                );
+            }
+        }
+        let empty = state(&d, json!({"view":scope,"query":"no-such-record"})).await?;
+        assert_eq!(empty["window"]["total"], 0);
+    }
+    Ok(())
 }
 
 #[tokio::test]
