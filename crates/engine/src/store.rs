@@ -2,6 +2,7 @@ mod records;
 mod task;
 use super::*;
 pub(crate) use records::window::{WindowData, WindowSummary};
+use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode};
 use std::sync::{Arc, Mutex};
 
 // One bounded hint per Desk. A cache miss or concurrent read can only
@@ -12,7 +13,56 @@ pub(crate) struct Basis {
     version: i64,
     hashes: BTreeMap<String, String>,
 }
-use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode};
+
+pub(crate) struct ProjectionDelta {
+    pub tasks: Vec<(usize, Task)>,
+    pub messages: Vec<(usize, Message)>,
+    pub message_count: usize,
+    pub paused: bool,
+    pub limit: u32,
+    pub search: Option<Box<SearchRefresh>>,
+}
+
+// Only normalized global search has all three primary collections and
+// resolves its run evidence separately. Re-read everything else in scope.
+pub(crate) struct SearchRefresh {
+    pub state: Company,
+    pub runs: Vec<(usize, Run)>,
+    pub run_count: usize,
+    pub task_count: usize,
+    pub open: usize,
+}
+
+// Read the latest payload for each changed position. Use the revision index
+// even for very deep histories where ordering by position could favor a scan.
+async fn changes<T: serde::de::DeserializeOwned>(
+    db: &mut sqlx::SqliteConnection,
+    w: &str,
+    kind: &str,
+    from: i64,
+    id: fn(&T) -> &str,
+) -> Answer<Vec<(usize, T)>> {
+    let rows: Vec<(i64, String, String)> = sqlx::query_as(
+        "SELECT position,record_id,payload FROM workspace_records INDEXED BY record_changes
+         WHERE slug=? AND kind=? AND revision>? ORDER BY position",
+    )
+    .bind(w)
+    .bind(kind)
+    .bind(from)
+    .fetch_all(db)
+    .await
+    .map_err(err)?;
+    rows.into_iter()
+        .map(|(position, key, raw)| {
+            let record = serde_json::from_str(&raw).map_err(err)?;
+            if id(&record) != key {
+                return Err("storage or format error".into());
+            }
+            Ok((usize::try_from(position).map_err(err)?, record))
+        })
+        .collect()
+}
+
 impl Desk {
     pub(crate) async fn drain(&self) -> Answer<()> {
         let mut tx = self.pool.begin().await.map_err(err)?;

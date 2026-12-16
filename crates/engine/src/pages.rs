@@ -177,37 +177,54 @@ impl Projection {
             .then_some(prior)
     }
 
-    // Apply message positions before task appends move the later groups.
-    // Positions below the old length are acknowledgements. Higher positions
-    // must form a complete contiguous suffix, possibly acknowledged already.
     fn patch_messages(
         &mut self,
         messages: Vec<(usize, Message)>,
         total: usize,
         size: usize,
     ) -> Answer<bool> {
-        // Both index and full projections follow COLLECTIONS order. A first
-        // handoff belongs before notes even when the message range is empty.
-        let start = self
-            .rows
-            .partition_point(|r| matches!(r.path, "/tasks" | "/runs" | "/attempts"));
-        let old_count = self.rows[start..].partition_point(|r| r.path == "/messages");
-        if total < old_count || total - old_count > messages.len() {
+        let typed = self.selection == Some(Selection::Search);
+        let mut scratch = Vec::new();
+        let rows = messages.into_iter().map(|(position, message)| {
+            let row = if typed {
+                Row::typed("/messages", message, &mut scratch, Payload::Message)?
+            } else {
+                Row::new("/messages", None, json!(message))?
+            };
+            Ok((position, row))
+        });
+        self.patch_history("/messages", rows, total, size)
+    }
+
+    // Work backwards through the ordered collections so that an earlier
+    // insertion never invalidates positions still waiting to be applied.
+    fn patch_history(
+        &mut self,
+        path: &'static str,
+        rows: impl ExactSizeIterator<Item = Answer<(usize, Row)>>,
+        total: usize,
+        size: usize,
+    ) -> Answer<bool> {
+        let start = self.rows.partition_point(|r| {
+            r.path == "/tasks" || (path == "/messages" && matches!(r.path, "/runs" | "/attempts"))
+        });
+        let old_count = self.rows[start..].partition_point(|r| r.path == path);
+        if total < old_count || total - old_count > rows.len() {
             return Ok(false);
         }
-        if messages.is_empty() {
+        if rows.len() == 0 {
             return Ok(true);
         }
         let end = start + old_count;
-        let mut scratch = Vec::new();
-        let mut changed = Vec::with_capacity(messages.len());
+        let mut changed = Vec::with_capacity(rows.len());
         let mut appended = Vec::with_capacity(total - old_count);
         let mut edits = Vec::new();
         let mut resize = total != old_count;
-        for (position, message) in messages {
+        for item in rows {
+            let (position, row) = item?;
             if position >= total
                 || position > old_count + appended.len()
-                || message.id.trim().is_empty()
+                || row.id().trim().is_empty()
             {
                 return Ok(false);
             }
@@ -215,14 +232,11 @@ impl Projection {
             if changed.last().is_some_and(|&last| last >= id) {
                 return Ok(false);
             }
-            if position < old_count && (!message.ack || self.rows[id].id() != message.id) {
+            if position < old_count
+                && (self.rows[id].id() != row.id() || path == "/messages" && !row.acknowledged())
+            {
                 return Ok(false);
             }
-            let row = if self.selection == Some(Selection::Search) {
-                Row::typed("/messages", message, &mut scratch, Payload::Message)?
-            } else {
-                Row::new("/messages", None, json!(message))?
-            };
             if position < old_count {
                 resize |= self.rows[id].cost != row.cost;
                 edits.push((id, row));
@@ -253,13 +267,79 @@ impl Projection {
             self.offsets = Self::offsets(&self.rows, size);
         }
         if let Some(windows) = self.windows.get_mut() {
-            if added == 0 {
+            if added != 0 {
+                windows.rows_inserted(&self.rows, end, added, &changed);
+            } else if path == "/messages" {
                 windows.messages_changed(&self.rows, &changed);
             } else {
-                windows.rows_inserted(&self.rows, end, added, &changed);
+                windows.reindex(&self.rows, &changed);
             }
         }
         Ok(true)
+    }
+
+    // The cached projection has been taken out of the cache. Any failed
+    // check discards it, including earlier changes in this same batch.
+    fn apply_delta(
+        &mut self,
+        delta: crate::store::ProjectionDelta,
+        next: String,
+        size: usize,
+        time: i64,
+    ) -> Answer<bool> {
+        if let Some(refresh) = delta.search {
+            let crate::store::SearchRefresh {
+                mut state,
+                runs,
+                run_count,
+                task_count,
+                open,
+            } = *refresh;
+            if self.selection != Some(Selection::Search) {
+                return Ok(false);
+            }
+            // Compare only after owner masking. A visibility, knowledge,
+            // workflow or skill-link change requires a fresh projection.
+            Self::prepare_owner_view(&mut state);
+            let data = Self::owner_header(&state, time)?;
+            let fresh = Self::build(data, vec![], vec![], vec![], String::new(), size)?;
+            let start = self
+                .rows
+                .partition_point(|r| matches!(r.path, "/tasks" | "/runs" | "/messages"));
+            let tail = &self.rows[start..];
+            if tail.len() != fresh.rows.len()
+                || tail
+                    .iter()
+                    .zip(&fresh.rows)
+                    .any(|(a, b)| a.path != b.path || a.key != b.key || a.json() != b.json())
+            {
+                return Ok(false);
+            }
+            self.header = fresh.header;
+            if !self.patch_messages(delta.messages, delta.message_count, size)? {
+                return Ok(false);
+            }
+            let mut scratch = Vec::new();
+            let rows = runs.into_iter().map(|(position, run)| {
+                let row = Row::typed("/runs", run, &mut scratch, Payload::Run)?;
+                Ok((position, row))
+            });
+            if !self.patch_history("/runs", rows, run_count, size)? {
+                return Ok(false);
+            }
+            return Ok(self.patch_tasks(delta.tasks, next, size)?
+                && self.rows.partition_point(|r| r.path == "/tasks") == task_count
+                && self
+                    .windows
+                    .get()
+                    .is_some_and(|windows| windows.open_tasks() == open));
+        }
+        if !self.patch_messages(delta.messages, delta.message_count, size)? {
+            return Ok(false);
+        }
+        self.header["paused"] = json!(delta.paused);
+        self.header["limit"] = json!(delta.limit);
+        self.patch_tasks(delta.tasks, next, size)
     }
 
     fn patch_tasks(
@@ -340,6 +420,19 @@ impl Projection {
             bytes += row.cost;
         }
         offsets
+    }
+
+    fn prepare_owner_view(state: &mut Company) {
+        state.history.clear();
+        state.context_notes.clear();
+        state.data.events.clear();
+        state.mask_knowledge_view();
+    }
+
+    fn owner_header(state: &Company, time: i64) -> Answer {
+        let mut data = state.view()?;
+        data["spend"] = state.ledger.view(time);
+        Ok(data)
     }
 
     fn build(
@@ -533,27 +626,26 @@ impl Desk {
         let mut cache = self.pages.lock().await;
         // A live reader owns its previous generation until it finishes. Only
         // move the cached allocation to a worker under exclusive ownership.
-        if let Some(from) = cache
-            .as_mut()
-            .and_then(Arc::get_mut)
-            .and_then(|p| p.delta_base(w, &month, size, version))
-            && let Some(delta) = self.task_delta(w, from, version).await?
-        {
-            let mut snapshot = cache.take().ok_or("invalid snapshot")?;
-            let next = generation.clone();
-            *cache = tokio::task::spawn_blocking(move || -> Answer<Option<Arc<Projection>>> {
-                let projection = Arc::get_mut(&mut snapshot).ok_or("invalid snapshot")?;
-                if !projection.patch_messages(delta.messages, delta.message_count, size)? {
-                    return Ok(None);
-                }
-                projection.header["paused"] = json!(delta.paused);
-                projection.header["limit"] = json!(delta.limit);
-                Ok(projection
-                    .patch_tasks(delta.tasks, next, size)?
-                    .then_some(snapshot))
-            })
-            .await
-            .map_err(err)??;
+        if let Some((from, global)) = cache.as_mut().and_then(Arc::get_mut).and_then(|p| {
+            p.delta_base(w, &month, size, version)
+                .map(|from| (from, p.selection == Some(Selection::Search)))
+        }) {
+            let mut delta = self.task_delta(w, from, version).await?;
+            if delta.is_none() && global && requested.is_some() {
+                delta = self.search_delta(w, from, version, &month).await?;
+            }
+            if let Some(delta) = delta {
+                let mut snapshot = cache.take().ok_or("invalid snapshot")?;
+                let next = generation.clone();
+                *cache = tokio::task::spawn_blocking(move || -> Answer<Option<Arc<Projection>>> {
+                    let projection = Arc::get_mut(&mut snapshot).ok_or("invalid snapshot")?;
+                    Ok(projection
+                        .apply_delta(delta, next, size, time)?
+                        .then_some(snapshot))
+                })
+                .await
+                .map_err(err)??;
+            }
         }
         let snapshot = if let Some(p) = cache.as_ref().filter(|p| {
             p.generation == generation
@@ -604,10 +696,7 @@ impl Desk {
                 };
             let projection = Arc::new(
                 tokio::task::spawn_blocking(move || {
-                    state.history.clear();
-                    state.context_notes.clear();
-                    state.data.events.clear();
-                    state.mask_knowledge_view();
+                    Projection::prepare_owner_view(&mut state);
                     // Only take unmodified data fields after applying the normal
                     // owner masking rules. Inline and complete snapshots keep
                     // their full relationships and transport layout.
@@ -625,8 +714,7 @@ impl Desk {
                     } else {
                         (vec![], vec![])
                     };
-                    let mut data = state.view()?;
-                    data["spend"] = state.ledger.view(time);
+                    let data = Projection::owner_header(&state, time)?;
                     let mut view =
                         Projection::build(data, tasks, runs, messages, generation, size)?;
                     if let Some(summary) = summary {

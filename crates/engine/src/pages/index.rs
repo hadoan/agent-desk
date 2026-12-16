@@ -1,6 +1,6 @@
 //! Ephemeral substring search over an already authorized projection. Never
 //! share an index across workspaces or visibility scopes. Exclusively owned
-//! projections can advance with verified task and acknowledgement deltas.
+//! projections can advance with verified task, run and message deltas.
 use serde_json::Value;
 use std::{
     collections::{BTreeMap, HashMap},
@@ -174,7 +174,7 @@ impl Index {
         self.rows.insert(row, ids);
     }
 
-    // Task and message appends move later collections. Shift their numeric
+    // Task, run and message appends move later collections. Shift their numeric
     // references without re-reading their text.
     pub(super) fn make_room(&mut self, start: usize, count: usize) {
         if count == 0 {

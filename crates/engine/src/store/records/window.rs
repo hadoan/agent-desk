@@ -346,6 +346,56 @@ async fn spending(
     ledger.load_window_entries(entries, role)
 }
 
+struct WindowHeader {
+    root: Value,
+    total: usize,
+    runs: usize,
+    messages: usize,
+    open: usize,
+}
+
+// Incremental search and cold windows share the generation, manifest and
+// task-summary checks. An inline workspace has no normalized header.
+async fn window_header(
+    db: &mut SqliteConnection,
+    w: &str,
+    version: i64,
+) -> Answer<Option<WindowHeader>> {
+    let head: Option<(String, String, i64)> = sqlx::query_as(
+        "SELECT snapshot,counts,version FROM spaces
+             JOIN workspace_layout USING(slug) WHERE slug=?",
+    )
+    .bind(w)
+    .fetch_optional(&mut *db)
+    .await
+    .map_err(err)?;
+    let Some((body, counts, v)) = head else {
+        return Ok(None);
+    };
+    if v != version {
+        return Err("stale version".into());
+    }
+    let (root, total, runs, messages) = validate(db, w, &body, &counts).await?;
+    let (count, open): (i64, i64) = sqlx::query_as(
+        "SELECT count(*),count(*)-coalesce(sum(done),0) FROM task_summary WHERE slug=?",
+    )
+    .bind(w)
+    .fetch_one(&mut *db)
+    .await
+    .map_err(err)?;
+    if count as usize != total {
+        return Err(INVALID.into());
+    }
+
+    Ok(Some(WindowHeader {
+        root,
+        total,
+        runs,
+        messages,
+        open: open as usize,
+    }))
+}
+
 impl Desk {
     pub(crate) async fn load_window(
         &self,
@@ -355,31 +405,16 @@ impl Desk {
         selection: &Selection,
     ) -> Answer<Option<WindowData>> {
         let mut tx = self.pool.begin().await.map_err(err)?;
-        let head: Option<(String, String, i64)> = sqlx::query_as(
-            "SELECT snapshot,counts,version FROM spaces
-             JOIN workspace_layout USING(slug) WHERE slug=?",
-        )
-        .bind(w)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(err)?;
-        let Some((body, counts, v)) = head else {
+        let Some(WindowHeader {
+            mut root,
+            total,
+            runs,
+            messages,
+            open,
+        }) = window_header(&mut tx, w, version).await?
+        else {
             return Ok(None);
         };
-        if v != version {
-            return Err("stale version".into());
-        }
-        let (mut root, total, runs, messages) = validate(&mut tx, w, &body, &counts).await?;
-        let (count, open): (i64, i64) = sqlx::query_as(
-            "SELECT count(*),count(*)-coalesce(sum(done),0) FROM task_summary WHERE slug=?",
-        )
-        .bind(w)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(err)?;
-        if count as usize != total {
-            return Err(INVALID.into());
-        }
         let done = if matches!(
             selection,
             Selection::Overview | Selection::Dashboard { .. } | Selection::Inbox
@@ -463,7 +498,7 @@ impl Desk {
         state.data.tasks = tasks;
         let mut summary = WindowSummary {
             done,
-            open: open as usize,
+            open,
             selected_page,
             ..Default::default()
         };

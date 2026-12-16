@@ -34,6 +34,10 @@ fn text<'a>(v: &'a Value, k: &str) -> &'a str {
     v[k].as_str().unwrap_or_default()
 }
 impl Windows {
+    pub(super) fn open_tasks(&self) -> usize {
+        self.open
+    }
+
     fn ranks(order: &HashMap<&'static str, Vec<usize>>, len: usize) -> Vec<usize> {
         let mut ranks = vec![usize::MAX; len];
         for (rank, &id) in SEARCH
@@ -111,7 +115,13 @@ impl Windows {
             // A completion can unblock tasks even without an append.
             let count = rows.partition_point(|r| r.path == "/tasks");
             self.rows_inserted(rows, old_count, count - old_count, changed);
-        } else if let Some((index, _)) = self.search.get_mut() {
+        } else {
+            self.reindex(rows, changed);
+        }
+    }
+
+    pub(super) fn reindex(&mut self, rows: &[Row], changed: &[usize]) {
+        if let Some((index, _)) = self.search.get_mut() {
             for &position in changed {
                 index.insert_row(position, &rows[position]);
             }
@@ -1022,6 +1032,190 @@ mod tests {
             &baseline,
             cold.pages.lock().await.as_ref().unwrap()
         ));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn global_run_changes_keep_postings_and_resolve_evidence_at_the_new_revision()
+    -> Answer<()> {
+        use crate::execution::{Attempt, Outcome};
+        let root = tempfile::tempdir().unwrap();
+        let reader = Desk::at(root.path().to_owned(), || 100).await?;
+        let writer = Desk::at(root.path().to_owned(), || 100).await?;
+        let mut state = Company::create("lab", &Args::from([("template".into(), "blank".into())]))?;
+        state.data.tasks = (0..128)
+            .map(|i| task(&format!("t{i}"), "unchanged"))
+            .collect();
+        state.data.notes.push(Note {
+            id: "memo".into(),
+            text: "shared note".into(),
+            status: "active".into(),
+            ..Default::default()
+        });
+        state.data.messages.push(Message {
+            id: "prior".into(),
+            text: "Straße".into(),
+            ..Default::default()
+        });
+        writer
+            .save("lab", 0, &mut state, "init", "owner", 100)
+            .await?;
+        let query = |term: &str| {
+            Args::from([
+                ("view".into(), "search".into()),
+                ("query".into(), term.into()),
+            ])
+        };
+        reader.snapshot_page("lab", &query("shared note")).await?;
+        let original = anchor(reader.pages.lock().await.as_deref().unwrap());
+
+        // The first run goes between tasks and messages. Advance across a
+        // dashboard poll, then coalesce appends in all three groups.
+        let mut run = Run {
+            id: "newest".into(),
+            task: "t0".into(),
+            status: "queued".into(),
+            ..Default::default()
+        };
+        state.data.runs.push(run.clone());
+        state.data.used = 1;
+        writer
+            .save("lab", 1, &mut state, "start", "owner", 100)
+            .await?;
+        reader
+            .snapshot_page("lab", &Args::from([("view".into(), "dashboard".into())]))
+            .await?;
+        let queued = reader.snapshot_page("lab", &query("queued")).await?;
+        assert_eq!(queued["runs"][0]["id"], "newest");
+        assert_eq!(queued["used"], 1);
+        assert!(Arc::ptr_eq(
+            &original,
+            &anchor(reader.pages.lock().await.as_deref().unwrap())
+        ));
+
+        run.status = "succeeded".into();
+        run.decision = "pending".into();
+        run.text = "Straße draft".into();
+        for number in [1, 2] {
+            run.attempt = number;
+            let mut a = Attempt::start(&run, 100, format!("digest-{number}"));
+            a.finish(
+                101,
+                if number == 1 {
+                    Outcome::Failed
+                } else {
+                    Outcome::Succeeded
+                },
+            )?;
+            state.attempts.push(a);
+        }
+        state
+            .transmissions
+            .insert(run.id.clone(), json!({"proof":"original"}));
+        state.data.runs[0] = run.clone();
+        state.data.runs.push(Run {
+            id: "later".into(),
+            text: "Straße later".into(),
+            ..Default::default()
+        });
+        state.data.tasks.push(task("added", "Straße"));
+        state.data.messages[0].ack = true;
+        state.data.messages.push(Message {
+            id: "later-message".into(),
+            text: "Straße".into(),
+            ..Default::default()
+        });
+        writer
+            .save("lab", 2, &mut state, "tick", "owner", 101)
+            .await?;
+        let hits = reader.snapshot_page("lab", &query("strasse")).await?;
+        assert_eq!(hits["window"]["total"], 5);
+        assert_eq!(hits["runs"][0]["id"], "later");
+        assert_eq!(hits["runs"][1]["id"], "newest");
+        assert_eq!(hits["messages"][0]["id"], "later-message");
+        assert_eq!(hits["attempts"], json!([state.attempts[1]]));
+        assert_eq!(hits["transmissions"]["newest"]["proof"], "original");
+        assert_eq!(
+            reader.snapshot_page("lab", &query("queued")).await?["window"]["total"],
+            0
+        );
+        assert!(Arc::ptr_eq(
+            &original,
+            &anchor(reader.pages.lock().await.as_deref().unwrap())
+        ));
+
+        state.data.runs[0].decision = "approved".into();
+        writer
+            .save("lab", 3, &mut state, "decide", "owner", 102)
+            .await?;
+        let approved = reader.snapshot_page("lab", &query("approved")).await?;
+        assert_eq!(approved["attempts"], hits["attempts"]);
+        assert_eq!(
+            reader.snapshot_page("lab", &query("pending")).await?["runs"],
+            json!([])
+        );
+        // A transmission can change independently of the indexed run.
+        state
+            .transmissions
+            .insert(run.id.clone(), json!({"proof":"current"}));
+        writer
+            .save("lab", 4, &mut state, "proof", "owner", 103)
+            .await?;
+        let latest = reader.snapshot_page("lab", &query("approved")).await?;
+        assert_eq!(latest["transmissions"]["newest"]["proof"], "current");
+        assert!(Arc::ptr_eq(
+            &original,
+            &anchor(reader.pages.lock().await.as_deref().unwrap())
+        ));
+
+        // A simultaneous visibility change cannot reuse the stale postings.
+        state.data.notes[0].status = "deleted".into();
+        state.data.runs[0].decision = "changes".into();
+        writer
+            .save("lab", 5, &mut state, "update", "owner", 104)
+            .await?;
+        assert_eq!(
+            reader.snapshot_page("lab", &query("shared note")).await?["window"]["total"],
+            0
+        );
+        assert_eq!(
+            reader.snapshot_page("lab", &query("changes")).await?["runs"][0]["id"],
+            "newest"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn run_patches_reject_truncation_gaps_duplicates_and_replaced_ids() -> Answer<()> {
+        let run = |id: &str| Run {
+            id: id.into(),
+            ..Default::default()
+        };
+        for (total, edits) in [
+            (0, vec![]),
+            (2, vec![]),
+            (1, vec![(0, "other")]),
+            (2, vec![(1, "prior")]),
+            (3, vec![(2, "last")]),
+            (3, vec![(1, "new"), (2, "new")]),
+            (2, vec![(1, "")]),
+        ] {
+            let mut p = Projection::build(
+                Company::default().view()?,
+                vec![],
+                vec![run("prior")],
+                vec![],
+                "lab.1.2026-03.100".into(),
+                100,
+            )?;
+            p.selection = Some(Selection::Search);
+            let mut scratch = Vec::new();
+            let rows = edits
+                .into_iter()
+                .map(|(i, id)| Ok((i, Row::typed("/runs", run(id), &mut scratch, Payload::Run)?)));
+            assert!(!p.patch_history("/runs", rows, total, 100)?);
+            assert_eq!(p.rows[0].id(), "prior");
+        }
         Ok(())
     }
 

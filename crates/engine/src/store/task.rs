@@ -5,44 +5,6 @@ use super::*;
 mod ack;
 mod handoff;
 
-pub(crate) struct Delta {
-    pub tasks: Vec<(usize, Task)>,
-    pub messages: Vec<(usize, Message)>,
-    pub message_count: usize,
-    pub paused: bool,
-    pub limit: u32,
-}
-
-// Read the latest payload for each changed position. Use the revision index
-// even for very deep histories where ordering by position could favor a scan.
-async fn changes<T: serde::de::DeserializeOwned>(
-    db: &mut sqlx::SqliteConnection,
-    w: &str,
-    kind: &str,
-    from: i64,
-    id: fn(&T) -> &str,
-) -> Answer<Vec<(usize, T)>> {
-    let rows: Vec<(i64, String, String)> = sqlx::query_as(
-        "SELECT position,record_id,payload FROM workspace_records INDEXED BY record_changes
-         WHERE slug=? AND kind=? AND revision>? ORDER BY position",
-    )
-    .bind(w)
-    .bind(kind)
-    .bind(from)
-    .fetch_all(db)
-    .await
-    .map_err(err)?;
-    rows.into_iter()
-        .map(|(position, key, raw)| {
-            let record = serde_json::from_str(&raw).map_err(err)?;
-            if id(&record) != key {
-                return Err("storage or format error".into());
-            }
-            Ok((usize::try_from(position).map_err(err)?, record))
-        })
-        .collect()
-}
-
 impl Desk {
     // All supported commands overwrite exactly one scalar. Never route
     // Emergency through this path: it also cancels runs and revokes slots.
@@ -236,7 +198,12 @@ impl Desk {
 
     // General commits advance task_base. Task edits, handoffs and acknowledgements
     // preserve storage order, so coalesce changes by position in one snapshot.
-    pub(crate) async fn task_delta(&self, w: &str, from: i64, to: i64) -> Answer<Option<Delta>> {
+    pub(crate) async fn task_delta(
+        &self,
+        w: &str,
+        from: i64,
+        to: i64,
+    ) -> Answer<Option<ProjectionDelta>> {
         let mut tx = self.pool.begin().await.map_err(err)?;
         let header: Option<(bool, u32,i64)> = sqlx::query_as(
             "SELECT paused,json_extract(snapshot,'$.data.limit'),json_extract(counts,'$.messages') FROM workspace_layout
@@ -254,7 +221,8 @@ impl Desk {
         let tasks = changes(&mut tx, w, "tasks", from, |t: &Task| &t.id).await?;
         let messages = changes(&mut tx, w, "messages", from, |m: &Message| &m.id).await?;
         tx.commit().await.map_err(err)?;
-        Ok(Some(Delta {
+        Ok(Some(ProjectionDelta {
+            search: None,
             tasks,
             messages,
             message_count: usize::try_from(message_count).map_err(err)?,
