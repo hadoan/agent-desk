@@ -8,6 +8,8 @@ mod execution;
 mod knowledge;
 mod spend;
 mod store;
+mod team_access;
+pub mod team_client;
 mod worker;
 #[cfg(windows)]
 pub use broker::Local;
@@ -211,6 +213,7 @@ impl Desk {
                 data["spend"] = state.ledger.view(time);
                 return Ok(data);
             }
+            "team-call" if actor == "owner" => return self.team_call(args).await,
             "post_list" => return Ok(state.board.post_list()),
             "worker-status" => return Ok(json!({"worker":state.worker})),
             "tasks" => return Ok(json!(state.data.tasks)),

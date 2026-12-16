@@ -90,3 +90,7 @@ P4/P5/P7 AD-05/08/10. Implemented and verified loopback connection registration,
 ## Continuation · note lifecycle and retries
 
 AD-04/07 implemented and verified with cargo test --locked -p engine --test office (13 passed). Reserved private/shared scope names, note version checks, UTC review dates and automatic archival now fence stale drafts. Existing runs without note binding metadata require a fresh request before supervised sending. Simulated transient timeouts wait ten and twenty seconds before stopping after three attempts. A single receipt and budget count survive both retries. Uncertain external effects never retry automatically.
+
+## Continuation · shared desktop
+
+P9/AD-12 implemented and verified for server TLS, an enrolled HTTPS test client, and client request and response validation. The loopback test used a fresh self-signed certificate. The client refused an untrusted certificate and read a synthetic task list through its explicit trust anchor. cargo test --locked -p agentdesk-team-server tls:: and cargo test --locked -p engine team_client::tests passed. The UI tests use mocked IPC. Windows Credential Manager read access is implemented but unverified against an enrolled account. No real credentials were created. See docs/team.md for certificate distribution, enrollment and revocation. The ring backend in this pilot has no post-quantum negotiation. Remote access stays disabled.

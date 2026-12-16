@@ -7,6 +7,8 @@ gen/
 *.sqlite*
 *.db*
 *.local
+*.pem
+*.adskill
 .private/
 coverage/
 *.pdb

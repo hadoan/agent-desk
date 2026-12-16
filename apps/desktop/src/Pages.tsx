@@ -34,6 +34,7 @@ import { Appearance } from "./Preferences";
 import { Permissions } from "./Permissions";
 import { Connections, Spending } from "./Connections";
 import { Engineering } from "./Engineering";
+import { Team } from "./Team";
 import { Brief, DecisionRow, decisions } from "./Brief";
 
 function Next({
@@ -112,6 +113,7 @@ function Settings({
     <div className="columns">
       <div>
         <Appearance />
+        <Team workspace={workspace} />
         <Card title="Budget">
           <form
             onSubmit={(e) => {

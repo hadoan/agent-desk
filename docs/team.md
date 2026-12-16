@@ -1,8 +1,39 @@
 # Optional team pilot
 
-The server runs on one trusted host at `127.0.0.1:39147`. It accepts outbound client connections on that host. Remote connections, web origins and desktop team sign-in are unavailable. Use the included HTTP tests or a local test client. Do not expose the port through a proxy, tunnel or public network. Anyone who controls the server's OS account or database files has administrative access. Use an isolated server account and restrict the data directory to that account.
+The server runs on one trusted host at `127.0.0.1:39147`. It accepts outbound client connections from the same host. The Windows desktop and CLI require a pinned TLS certificate. Plain HTTP is available for disposable test clients only. Remote connections and web origins are unavailable. Do not expose the port through a proxy, tunnel or public network. Anyone who controls the server's OS account or database files has administrative access. Use an isolated server account and restrict the data directory to that account.
 
 The server owns a dedicated SQLite database. Do not point a desktop, second worker, network drive or sync tool at that database. The operator CLI is an administrative interface on the server host. Use a separate data directory for personal workspaces. The service calls the same engine scheduler every two seconds and maintains a single process lock.
+
+## Connect the Windows desktop over TLS
+
+1. As server operator, select an isolated server data directory and initialize a workspace. Verify each human's identity, assign a grant, and enroll a device as described below. Keep the enrollment record in `team.local`. Provide the device UUID and the original secret UUID through a protected channel to that user. The password verifier in the enrollment record cannot replace the original secret.
+2. With the server data directory selected, run the commands below. Initialization is a one-time step. Keep `team-key.local` private on the server. Give the user only the public `team.pem` and independently confirm its SHA-256 digest.
+
+```powershell
+$server = '.\target\debug\agentdesk-team-server.exe'
+& $server init-tls
+if ($LASTEXITCODE) { throw 'TLS initialization failed' }
+Get-FileHash -Algorithm SHA256 (Join-Path $env:AGENTDESK_DATA_DIR 'team.pem')
+& $server serve-tls
+if ($LASTEXITCODE) { throw 'Team service stopped unexpectedly' }
+```
+
+3. In a separate personal session, run `agentdesk doctor --json` to locate the client data root. Copy the verified certificate there as `team-<device UUID>.pem`, replacing the placeholder with the lowercase device UUID. Keep it as a regular file. Do not install a system-wide trust anchor.
+4. Open Windows Credential Manager, then Windows Credentials and Add a generic credential. Enter `AgentDesk/team/<device UUID>` for the address, the enrolled member ID for the user name and the original secret UUID for the password. The server derives the actual member and team workspace from enrollment. The client ignores the user name.
+5. In the desktop Team controls, enter only the device UUID. To try the CLI, select any existing personal workspace in place of `personal`. These commands send no local workspace contents. A successful health response confirms transport only. Reading tasks also tests authentication.
+
+```powershell
+$device = Read-Host 'Device UUID'
+$cli = '.\target\debug\agentdesk.exe'
+& $cli --workspace personal action team-call "device=$device" operation=health
+if ($LASTEXITCODE) { throw 'Check the certificate and TLS service' }
+& $cli --workspace personal action team-call "device=$device" operation=tasks
+if ($LASTEXITCODE) { throw 'Check enrollment and membership' }
+```
+
+Use the operation names and fields in the protocol section without the `/v1/` prefix. For sensitive fields such as a temporary device lease, supply a JSON string map through `action team-call --stdin`. Never include the enrollment secret in a request field. Windows Credential Manager supplies it directly to the Rust client.
+
+The client uses only `https://127.0.0.1:39147` and trusts only the selected server certificate. It bypasses proxies and refuses redirects, compression and automatic retries. Requests are limited to 8 KiB and responses to 1 MiB. The connection timeout is two seconds and total timeout is twelve seconds. If the certificate changes, verify the new digest with the operator before replacing the local copy. After any lost response, refresh team state before retrying. Offline changes are never applied to the shared workspace.
 
 ## Exercise two clients
 

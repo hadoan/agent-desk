@@ -2,6 +2,7 @@
 //! a server-side enrollment and never accepted from the request body.
 mod auth;
 mod service;
+mod tls;
 
 use auth::{Enrollment, enroll};
 use engine::Desk;
@@ -24,12 +25,15 @@ fn main() -> Result<(), String> {
             );
             Ok(())
         }
-        [cmd] if cmd == "serve" => tokio::runtime::Runtime::new()
+        [cmd] if cmd == "init-tls" => tls::init(&PathBuf::from(
+            std::env::var_os("AGENTDESK_DATA_DIR").ok_or("select server data directory")?,
+        )),
+        [cmd] if cmd == "serve" || cmd == "serve-tls" => tokio::runtime::Runtime::new()
             .map_err(|_| "runtime unavailable")?
-            .block_on(serve()),
+            .block_on(serve(cmd == "serve-tls")),
         [cmd] if cmd == "--help" => {
             println!(
-                "agentdesk-team-server enroll <workspace> <actor>   # UUID v4 secret via stdin\nagentdesk-team-server serve   # reads AGENTDESK_DATA_DIR/team.local, loopback only"
+                "agentdesk-team-server enroll <workspace> <actor>   # UUID v4 secret via stdin\nagentdesk-team-server init-tls   # create certificate and private key once\nagentdesk-team-server serve-tls   # pinned desktop loopback\nagentdesk-team-server serve   # HTTP loopback test clients only"
             );
             Ok(())
         }
@@ -37,7 +41,7 @@ fn main() -> Result<(), String> {
     }
 }
 
-async fn serve() -> Result<(), String> {
+async fn serve(secure: bool) -> Result<(), String> {
     let root = PathBuf::from(
         std::env::var_os("AGENTDESK_DATA_DIR").ok_or("set an isolated team data directory")?,
     );
@@ -70,6 +74,15 @@ async fn serve() -> Result<(), String> {
             tokio::time::sleep(std::time::Duration::from_secs(2)).await;
         }
     });
+    if secure {
+        return axum::serve(tls::Listener::new(listener, &root)?, app)
+            .with_graceful_shutdown(async move {
+                let _ = tokio::signal::ctrl_c().await;
+                worker.abort()
+            })
+            .await
+            .map_err(|_| "TLS service stopped".into());
+    }
     axum::serve(listener, app)
         .with_graceful_shutdown(async move {
             let _ = tokio::signal::ctrl_c().await;

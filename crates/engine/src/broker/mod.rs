@@ -61,6 +61,7 @@ fn allowed(action: &str) -> bool {
             | "template-preview"
             | "init"
             | "state"
+            | "team-call"
             | "history"
             | "tasks"
             | "reviews"
