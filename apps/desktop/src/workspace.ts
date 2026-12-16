@@ -1,5 +1,5 @@
 import type { Page, Panel } from "./navigation";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, type QueryFunctionContext } from "@tanstack/react-query";
 import { call, faultInfo, type CommandArgs, type Snapshot } from "./api";
 
 const size = 100;
@@ -233,6 +233,38 @@ function delay(signal: AbortSignal) {
     signal.addEventListener("abort", cancel, { once: true });
   });
 }
+// A worker can commit between the overview and any subsequent window.
+// Refresh the active overview once. Its new key will start a clean read.
+// Never merge generations or repeat a command that might have written data.
+async function readCurrentWindow(
+  { client, queryKey, signal }: QueryFunctionContext,
+  workspace: string,
+  args: CommandArgs<"state">,
+) {
+  try {
+    return await readWindow(workspace, args, signal);
+  } catch (error) {
+    signal.throwIfAborted();
+    if (faultInfo(error)?.code !== "refresh_required") throw error;
+    const overview = [workspace, "state", {}];
+    const current = () => client.getQueryData<Snapshot>(overview)?.window?.token;
+    if (current() === args.known) {
+      // Coalesce bursts of changes and join any active overview request.
+      await delay(signal);
+      signal.throwIfAborted();
+      if (current() === args.known)
+        await client.refetchQueries(
+          { queryKey: overview, exact: true, type: "active" },
+          { cancelRefetch: false },
+        );
+    }
+    signal.throwIfAborted();
+    if (current() && current() !== args.known)
+      await client.cancelQueries({ queryKey, exact: true });
+    throw error;
+  }
+}
+
 export function useWindowRows(
   workspace: string,
   token: string | undefined,
@@ -246,12 +278,14 @@ export function useWindowRows(
     gcTime: 0,
     staleTime: Infinity,
     retry: false,
-    queryFn: async ({ signal }) => {
+    queryFn: async (context) => {
+      const { signal } = context;
       if (!token || !scope) invalid();
       signal.throwIfAborted();
       if (term) await delay(signal);
       signal.throwIfAborted();
-      const data = await readWindow(
+      const data = await readCurrentWindow(
+        context,
         workspace,
         {
           view: scope,
@@ -259,7 +293,6 @@ export function useWindowRows(
           query: term,
           offset: String(offset),
         },
-        signal,
       );
       signal.throwIfAborted();
       const meta = data.window;
@@ -311,9 +344,9 @@ export function useSection(
     staleTime: Infinity,
     gcTime: 0,
     retry: false,
-    queryFn: ({ signal }) => {
+    queryFn: (context) => {
       if (!scope || !token) invalid();
-      return readWindow(workspace, { view: scope, known: token }, signal);
+      return readCurrentWindow(context, workspace, { view: scope, known: token });
     },
   });
   return { source, pageData: scope ? source.data : overview };
@@ -368,13 +401,10 @@ export function useRecord(
     staleTime: Infinity,
     gcTime: 0,
     retry: false,
-    queryFn: async ({ signal }) => {
+    queryFn: async (context) => {
+      const { signal } = context;
       if (!token || !record || !view) invalid();
-      const data = await readWindow(
-        workspace,
-        { view, known: token, record },
-        signal,
-      );
+      const data = await readCurrentWindow(context, workspace, { view, known: token, record });
       signal.throwIfAborted();
       if (
         data.window?.token !== token ||

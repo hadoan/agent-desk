@@ -212,6 +212,9 @@ function mount({
   );
   return {
     reads,
+    advanceWithoutPolling: () => {
+      generation = second;
+    },
     refresh: async () => {
       generation = second;
       await act(async () => {
@@ -245,6 +248,22 @@ it("renders Today totals from the overview without opening detail or guessing mi
   expect(screen.queryByText(/Dependencies · already-complete/)).toBeNull();
   expect(ipc).toHaveBeenCalledWith("desk", request({ view: "overview" }));
   expect(new Set(reads)).toEqual(new Set(["overview"]));
+});
+
+it("refreshes the overview immediately when a list opens during a worker commit", async () => {
+  const { reads, advanceWithoutPolling } = mount();
+  await screen.findByRole("heading", { name: "Today" });
+  advanceWithoutPolling();
+  await click("Work");
+  await waitFor(() => expect(reads).toEqual(["overview", "work", "overview", "work"]), {
+    timeout: 1800,
+  });
+  await screen.findByRole("button", { name: /Review calendar/ });
+  expect(ipc).toHaveBeenLastCalledWith(
+    "desk",
+    request({ view: "work", known: second, offset: "0", query: "" }),
+  );
+  expect(screen.queryByRole("alert")).toBeNull();
 });
 
 it("loads Work and the selected task incrementally, opening related run metadata only on demand", async () => {
