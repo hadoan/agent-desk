@@ -1,5 +1,6 @@
 //! Ordered records and key-addressed maps in a single workspace transaction.
 //! The header contains null placeholders that cannot decode as a legacy Company.
+pub(crate) mod lifecycle;
 pub(crate) mod window;
 use super::*;
 use sha2::{Digest, Sha256};
@@ -49,6 +50,60 @@ fn name(path: &str) -> &str {
     path.rsplit('/').next().unwrap_or_default()
 }
 type Counts = BTreeMap<String, usize>;
+// The manifest and the selected records must describe the same transaction.
+// record_changes covers the position (part of the WITHOUT ROWID primary key).
+// With unique nonnegative positions, count and maximum detect any gaps.
+async fn validate(
+    db: &mut SqliteConnection,
+    w: &str,
+    body: &str,
+    counts: &str,
+) -> Answer<(Value, usize, usize, usize)> {
+    let mut root: Value = serde_json::from_str(body).map_err(err)?;
+    let mut expected: Counts = serde_json::from_str(counts).map_err(err)?;
+    let tasks = *expected.get("tasks").ok_or(INVALID)?;
+    let messages = *expected.get("messages").ok_or(INVALID)?;
+    let runs = *expected.get("runs").ok_or(INVALID)?;
+    let groups: Vec<(String, i64, i64)> = sqlx::query_as(
+        "SELECT kind,count(*),max(position) FROM workspace_records INDEXED BY record_changes
+         WHERE slug=? GROUP BY kind",
+    )
+    .bind(w)
+    .fetch_all(&mut *db)
+    .await
+    .map_err(err)?;
+    let mut lists = Counts::new();
+    for (kind, n, last) in groups {
+        if n - 1 != last {
+            return Err(INVALID.into());
+        }
+        lists.insert(kind, n as usize);
+    }
+    let groups: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT kind,count(*) FROM workspace_fields INDEXED BY field_counts WHERE slug=? GROUP BY kind")
+        .bind(w).fetch_all(&mut *db).await.map_err(err)?;
+    let mut maps: Counts = groups.into_iter().map(|(k, n)| (k, n as usize)).collect();
+    for (paths, actual, empty) in [
+        (ARRAYS, &mut lists, json!([])),
+        (MAPS, &mut maps, json!({})),
+    ] {
+        for &path in paths {
+            let slot = root.pointer_mut(path).ok_or(INVALID)?;
+            let key = name(path);
+            if !slot.is_null()
+                || expected.remove(key) != Some(actual.remove(key).unwrap_or_default())
+            {
+                return Err(INVALID.into());
+            }
+            *slot = empty.clone();
+        }
+    }
+    if !expected.is_empty() || !lists.is_empty() || !maps.is_empty() {
+        return Err(INVALID.into());
+    }
+    Ok((root, tasks, runs, messages))
+}
+
 pub(super) struct Parts {
     values: BTreeMap<&'static str, Value>,
     counts: String,

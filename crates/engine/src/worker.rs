@@ -1,4 +1,5 @@
 use super::*;
+use crate::store::{RunRead, RunVersion};
 use execution::{Attempt, Offline, Outcome, Runtime};
 impl Desk {
     pub async fn tick_all(&self) {
@@ -26,6 +27,22 @@ impl Desk {
         }
         if let Some(status) = self.idle_tick(w).await? {
             return Ok(status);
+        }
+        if let Some((state, basis)) = self.run_scope(w, RunRead::Dispatch).await? {
+            let time = (self.clock)();
+            // The aggregate owns timed maintenance and supervised recovery.
+            if !state.data.runs.iter().any(|r| r.status == "supervising")
+                && !state.due.values().any(|due| *due <= time)
+                && !state.data.notes.iter().any(|n| {
+                    matches!(n.status.as_str(), "active" | "proposed")
+                        && state.note_due(&n.id, time)
+                })
+            {
+                if state.data.paused {
+                    return Ok(json!("paused"));
+                }
+                return self.dispatch_offline(w, state, basis, time).await;
+            }
         }
         let (mut c, v) = self.load(w).await?.ok_or("unknown workspace")?;
         let time = (self.clock)();
@@ -158,6 +175,16 @@ impl Desk {
             self.save(w, v, &mut c, action, "scheduler", time).await?;
             return Ok(json!(action));
         }
+        self.dispatch_offline(w, c, RunVersion::full(v), time).await
+    }
+
+    async fn dispatch_offline(
+        &self,
+        w: &str,
+        mut c: Company,
+        basis: RunVersion,
+        time: i64,
+    ) -> Answer {
         let Some(i) = c.data.runs.iter().position(|r| {
             r.status == "queued"
                 || matches!(r.status.as_str(), "running" | "retry_wait")
@@ -188,6 +215,7 @@ impl Desk {
                 .tasks
                 .iter()
                 .any(|t| t.id == r.task && t.owner == r.agent && t.status == "claimed");
+        let basis = basis.for_worker(&c.data.runs[i].id);
         let r = &mut c.data.runs[i];
         for unfinished in c
             .attempts
@@ -199,7 +227,8 @@ impl Desk {
         if !valid || r.attempt >= 3 {
             r.status = "failed".into();
             r.text = "Plan invalidated or retry limit reached".into();
-            self.save(w, v, &mut c, "blocked", "worker", time).await?;
+            self.save_run(basis, &mut c, "blocked", "worker", time)
+                .await?;
             return Ok(json!("failed"));
         }
         r.attempt += 1;
@@ -214,9 +243,15 @@ impl Desk {
             c.pins.get(&id).cloned().unwrap_or_default(),
         ));
         c.leases.insert(id.clone(), time + 30);
-        self.save(w, v, &mut c, "running", "worker", time).await?;
+        self.save_run(basis, &mut c, "running", "worker", time)
+            .await?;
         let result = Offline.generate(&runtime, &input);
-        let (mut c, v) = self.load(w).await?.ok_or("missing workspace")?;
+        let (mut c, basis) = if let Some(scoped) = self.run_scope(w, RunRead::Finish(&id)).await? {
+            scoped
+        } else {
+            let (state, version) = self.load(w).await?.ok_or("missing workspace")?;
+            (state, RunVersion::full(version))
+        };
         let r = c
             .data
             .runs
@@ -253,7 +288,8 @@ impl Desk {
             .find(|a| a.run.0 == id && a.number == attempt)
             .ok_or("attempt missing")?
             .finish((self.clock)(), outcome)?;
-        self.save(w, v, &mut c, &status, "worker", time).await?;
+        self.save_run(basis, &mut c, &status, "worker", time)
+            .await?;
         Ok(json!({"id":id,"status":status}))
     }
     pub async fn worker(&self, w: &str) -> Answer {

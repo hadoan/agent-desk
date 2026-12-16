@@ -263,6 +263,10 @@ impl Company {
             .find(|x| x.id == id && x.reviewed)
             .ok_or("review skill first".into())
     }
+    pub(crate) fn run_month(&self) -> &str {
+        &self.month
+    }
+
     pub fn replay(&self, a: &Args) -> Answer<Option<Value>> {
         if let Some((hash, id)) = self.keys.get(required(a, "key")?) {
             check(

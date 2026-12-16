@@ -2,6 +2,7 @@ mod migrations;
 mod records;
 mod task;
 use super::*;
+pub(crate) use records::lifecycle::{RunRead, RunVersion};
 pub(crate) use records::window::{WindowData, WindowSummary};
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode};
 use std::sync::{Arc, Mutex};

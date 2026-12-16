@@ -1,5 +1,8 @@
 //! Attempt fencing and runtime port. Only local draft generation is registered.
-use crate::{Answer, Run};
+use crate::{
+    Answer, Run,
+    store::{RunRead, RunVersion},
+};
 use crate::{Args, Company, Desk, required};
 use serde::{Deserialize, Serialize};
 
@@ -7,9 +10,13 @@ use serde::{Deserialize, Serialize};
 #[serde(transparent)]
 pub struct RunId(pub String);
 pub(crate) trait RunStore {
-    async fn read(&self, workspace: &str) -> Answer<(Company, i64)>;
-    async fn enqueue(&self, context: &Context<'_>, state: &mut Company, version: i64)
-    -> Answer<()>;
+    async fn read(&self, ctx: &Context<'_>, args: &Args) -> Answer<(Company, RunVersion)>;
+    async fn enqueue(
+        &self,
+        context: &Context<'_>,
+        state: &mut Company,
+        version: RunVersion,
+    ) -> Answer<()>;
 }
 pub(crate) struct Context<'a> {
     pub workspace: &'a str,
@@ -33,28 +40,35 @@ impl RequestRun<'_> {
         {
             return Err("unsupported request fields or reserved request key".into());
         }
-        let (mut state, v) = store.read(ctx.workspace).await?;
+        let (mut state, v) = store.read(&ctx, fields).await?;
         if let Some(value) = state.replay(fields)? {
             return Ok(value);
         }
         state.verify_source(fields)?;
         let receipt = state.apply(contracts::Action::Start, fields, ctx.now, ctx.actor)?;
         if let Err(conflict) = store.enqueue(&ctx, &mut state, v).await {
-            let (newer, _) = store.read(ctx.workspace).await?;
+            let (newer, _) = store.read(&ctx, fields).await?;
             return newer.replay(fields)?.ok_or(conflict);
         }
         Ok(receipt)
     }
 }
 impl RunStore for Desk {
-    async fn read(&self, workspace: &str) -> Answer<(Company, i64)> {
-        self.load(workspace)
+    async fn read(&self, ctx: &Context<'_>, args: &Args) -> Answer<(Company, RunVersion)> {
+        if let Some(scope) = self
+            .run_scope(ctx.workspace, RunRead::Start(args, ctx.now))
             .await?
-            .ok_or("workspace not found".into())
+        {
+            return Ok(scope);
+        }
+        let (state, v) = self
+            .load(ctx.workspace)
+            .await?
+            .ok_or("workspace not found")?;
+        Ok((state, RunVersion::full(v)))
     }
-    async fn enqueue(&self, ctx: &Context<'_>, state: &mut Company, v: i64) -> Answer<()> {
-        self.save(ctx.workspace, v, state, "start", ctx.actor, ctx.now)
-            .await
+    async fn enqueue(&self, ctx: &Context<'_>, state: &mut Company, v: RunVersion) -> Answer<()> {
+        self.save_run(v, state, "start", ctx.actor, ctx.now).await
     }
 }
 #[derive(Default, Serialize, Deserialize, Debug, PartialEq, Eq)]

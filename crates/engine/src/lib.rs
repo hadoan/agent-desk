@@ -241,6 +241,20 @@ impl Desk {
                 .execute(ctx, self)
                 .await;
         }
+        if a == Action::Decide
+            && let Some((mut state, basis)) = self
+                .run_scope(&w, store::RunRead::Review(get(&args, "id")))
+                .await?
+        {
+            let time = (self.clock)();
+            if actor != "owner" {
+                state.authorize(actor, a, &args)?;
+            }
+            let result = state.apply(a, &args, time, actor)?;
+            self.save_run(basis, &mut state, a.name(), actor, time)
+                .await?;
+            return Ok(result);
+        }
         let mut record = self.load(&w).await?;
         let (mut state, v) = match (record.take(), a) {
             (None, Action::Init) if actor == "owner" => (Company::create(&w, &args)?, 0),
