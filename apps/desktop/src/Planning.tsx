@@ -12,6 +12,7 @@ import { Badge, Field, Json } from "./ui";
 import { useText, Locale } from "./i18n";
 import { Submit, lineChanges } from "./Editor";
 import { DeliveryMetrics, MetricFields } from "./Pilot";
+import { Pagination } from "./Pagination";
 
 const workflowText: Record<string, [string, string]> = {
   "Completion rule": ["Abschlussregel", "Quy tắc hoàn thành"],
@@ -545,6 +546,34 @@ export function Workflow({
     </>
   );
 }
+function RevisionDiff({
+  before,
+  current,
+}: {
+  before: Post["revisions"][number];
+  current: Post;
+}) {
+  const t = useText();
+  const [expanded, setExpanded] = useState(false);
+  return (
+    <details onToggle={(e) => setExpanded(e.currentTarget.open)}>
+      <summary>
+        v{before.revision} → v{current.revision}
+      </summary>
+      {expanded && (
+        <>
+          <p>{t("Destination")}</p>
+          <Json value={lineChanges(before.destination, current.destination)} />
+          <p>{t("Live confirmation")}</p>
+          <Json value={lineChanges(before.live, current.live)} />
+          <p>{t("Copy")}</p>
+          <Json value={lineChanges(before.copy, current.copy)} />
+        </>
+      )}
+    </details>
+  );
+}
+
 export function Publication({
   record: p,
   save,
@@ -616,19 +645,20 @@ export function Publication({
       {!!p.revisions?.length && (
         <details>
           <summary>{t("Compare revisions")}</summary>
-          {[...p.revisions].reverse().map((v) => (
-            <details key={v.revision}>
-              <summary>
-                v{v.revision} → v{p.revision}
-              </summary>
-              <p>{t("Destination")}</p>
-              <Json value={lineChanges(v.destination, p.destination)} />
-              <p>{t("Live confirmation")}</p>
-              <Json value={lineChanges(v.live, p.live)} />
-              <p>{t("Copy")}</p>
-              <Json value={lineChanges(v.copy, p.copy)} />
-            </details>
-          ))}
+          <Pagination
+            key={id}
+            total={p.revisions.length}
+            label={t("Compare revisions")}
+          >
+            {(start, end) =>
+              p.revisions
+                .slice(p.revisions.length - end, p.revisions.length - start)
+                .reverse()
+                .map((v) => (
+                  <RevisionDiff key={v.revision} before={v} current={p} />
+                ))
+            }
+          </Pagination>
         </details>
       )}
       {!p.team && p.status !== "delivered" && (
@@ -721,13 +751,17 @@ export function Publication({
       <details>
         <summary>{t("History")}</summary>
         {p.history.length ? (
-          p.history.map((d, i) => (
-            <div className="block" key={i}>
-              <Badge>{d.status}</Badge> v{d.revision} · {d.actor} ·{" "}
-              {stamp(d.at)}
-              <small>{d.fingerprint}</small>
-            </div>
-          ))
+          <Pagination key={id} total={p.history.length} label={t("History")}>
+            {(start, end) =>
+              p.history.slice(start, end).map((d, i) => (
+                <div className="block" key={start + i}>
+                  <Badge>{d.status}</Badge> v{d.revision} · {d.actor} ·{" "}
+                  {stamp(d.at)}
+                  <small>{d.fingerprint}</small>
+                </div>
+              ))
+            }
+          </Pagination>
         ) : (
           <p>{t("No entries yet")}</p>
         )}

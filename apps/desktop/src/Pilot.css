@@ -31,3 +31,11 @@
 .pilot-table td:last-child {
   font-weight: 600;
 }
+.pilot-measurement,
+.pilot-unavailable {
+  overflow-wrap: anywhere;
+}
+.pilot-measurement small {
+  display: block;
+  font-variant-numeric: tabular-nums;
+}

@@ -4,6 +4,7 @@ import { Locale, useText } from "./i18n";
 import type { Responses, PostMeasurements } from "./generated";
 import { useRead, values, type Post, type Save } from "./api";
 import { Alert, Card, Field } from "./ui";
+import { Pagination } from "./Pagination";
 import type { Open } from "./navigation";
 import "./Pilot.css";
 
@@ -47,6 +48,7 @@ const words: Record<string, [string, string]> = {
     "Thời gian chờ duyệt tính từ lúc gửi bản cuối đến khi được duyệt.",
   ],
   "Open delivery records": ["Veröffentlichungen ansehen", "Xem biên nhận"],
+  "Record unavailable": ["Eintrag nicht verfügbar", "Bản ghi không có sẵn"],
   "Update measurements": ["Messwerte aktualisieren", "Cập nhật số liệu"],
   "Measurement history": ["Frühere Messwerte", "Lịch sử đo lường"],
   "Leave unknown values blank. Count only verified qualified responses, never impressions or drafts.":
@@ -172,18 +174,26 @@ export function DeliveryMetrics({
           <summary>
             {t("Measurement history")} · {history.length}
           </summary>
-          {history.map((v, index) => (
-            <div className="block" key={index}>
-              <strong>
-                v{index} · {v.actor} · {date(v.at)}
-              </strong>
-              {manual.map((k) => (
-                <small key={k}>
-                  {t(labels[k])} · {count(v.previous[k])}
-                </small>
-              ))}
-            </div>
-          ))}
+          <Pagination
+            key={record.id}
+            total={history.length}
+            label={t("Measurement history")}
+          >
+            {(start, end) =>
+              history.slice(start, end).map((v, index) => (
+                <div className="block pilot-measurement" key={start + index}>
+                  <strong>
+                    v{start + index} · {v.actor} · {date(v.at)}
+                  </strong>
+                  {manual.map((k) => (
+                    <small key={k}>
+                      {t(labels[k])} · {count(v.previous[k])}
+                    </small>
+                  ))}
+                </div>
+              ))
+            }
+          </Pagination>
         </details>
       )}
     </section>
@@ -203,6 +213,7 @@ export function PilotComparison({
   const [mean, setMean] = useState(false);
   const { current, previous } = report;
   const windows = [previous, current];
+  const byId = new Map(posts.map((post) => [post.id, post]));
   return (
     <>
       <div className="actions">
@@ -279,29 +290,43 @@ export function PilotComparison({
       {windows.some((w) => w.deliveries > 0) && (
         <details>
           <summary>{t("Open delivery records")}</summary>
-          {windows.map((w, i) => (
-            <div className="block" key={i}>
-              <strong>
-                {t(i ? "Last 14 days" : "Previous 14 days")} ·{" "}
-                {count(w.deliveries)}
-              </strong>
-              {w.ids.map((id) => {
-                const record = posts.find((p) => p.id === id);
-                return (
-                  record && (
-                    <button
-                      className="row"
-                      key={id}
-                      onClick={() => open({ kind: "post", record })}
-                    >
-                      <ArrowUpRight />
-                      {id} · {record.title}
-                    </button>
-                  )
-                );
-              })}
-            </div>
-          ))}
+          {windows.map((w, i) => {
+            const label = t(i ? "Last 14 days" : "Previous 14 days");
+            return (
+              <div className="block" key={i} role="group" aria-label={label}>
+                <strong>
+                  {label} · {count(w.deliveries)}
+                </strong>
+                <Pagination total={w.ids.length} label={label}>
+                  {(start, end) =>
+                    w.ids.slice(start, end).map((id) => {
+                      const record = byId.get(id);
+                      // Report and workspace refresh independently. Keep each
+                      // ID in its report position even if its receipt is absent.
+                      if (record?.status !== "delivered") {
+                        return (
+                          <p className="pilot-unavailable" key={id}>
+                            {id} · {t("Record unavailable")}
+                          </p>
+                        );
+                      }
+                      return (
+                        <button
+                          type="button"
+                          className="row"
+                          key={id}
+                          onClick={() => open({ kind: "post", record })}
+                        >
+                          <ArrowUpRight />
+                          {id} · {record.title}
+                        </button>
+                      );
+                    })
+                  }
+                </Pagination>
+              </div>
+            );
+          })}
         </details>
       )}
     </>
@@ -324,7 +349,12 @@ export function Pilot({
       <Alert error={q.error} />
       {q.isPending && <p role="status">{t("Loading…")}</p>}
       {q.data?.current && q.data.previous && !q.error && (
-        <PilotComparison report={q.data} posts={posts} open={open} />
+        <PilotComparison
+          key={workspace}
+          report={q.data}
+          posts={posts}
+          open={open}
+        />
       )}
       <button
         className="link"
