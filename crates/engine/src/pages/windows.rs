@@ -62,7 +62,7 @@ impl Windows {
                 ranks[id] = first + offset;
             }
             for &id in changed {
-                index.insert(id, &rows[id].json());
+                index.insert_row(id, &rows[id]);
             }
         }
     }
@@ -90,7 +90,7 @@ impl Windows {
             *ranks = Self::ranks(&self.order, rows.len());
         }
         for &position in changed {
-            index.insert(position, &rows[position].json());
+            index.insert_row(position, &rows[position]);
         }
     }
 
@@ -135,6 +135,13 @@ impl Windows {
                     if this.open <= OVERVIEW_TASKS || blocked {
                         this.overview.push(i);
                     }
+                    continue;
+                }
+                // Scoped search never supplies a dashboard. Its message group
+                // still tracks unread membership for incremental reordering.
+                Payload::Run(_) => continue,
+                Payload::Message(m) => {
+                    this.unread += usize::from(!m.ack);
                     continue;
                 }
                 Payload::Json(v) => v,
@@ -195,7 +202,7 @@ impl Windows {
             let mut index = index::Index::default();
             for path in SEARCH {
                 for &id in self.order.get(path).into_iter().flatten() {
-                    index.insert(id, &rows[id].json());
+                    index.insert_row(id, &rows[id]);
                 }
             }
             (index, Self::ranks(&self.order, rows.len()))
@@ -463,6 +470,9 @@ impl Projection {
             .map(|&i| &self.rows[i])
             .filter(|r| r.path == "/runs")
             .map(|r| {
+                if let Payload::Run(run) = &r.payload {
+                    return Ok((run.id.clone(), run.attempt));
+                }
                 let attempt = r.json()["attempt"]
                     .as_u64()
                     .and_then(|n| u32::try_from(n).ok())
@@ -612,6 +622,8 @@ mod tests {
         Projection::build(
             header,
             tasks.to_vec(),
+            vec![],
+            vec![],
             format!("lab.{version}.2026-03.2"),
             2,
         )

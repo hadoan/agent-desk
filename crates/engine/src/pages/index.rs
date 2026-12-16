@@ -52,9 +52,112 @@ impl Index {
         Arc::clone(&self.fields[self.ids[text]].text)
     }
 
+    // Exhaustive patterns force a decision when the serialized contract
+    // grows. Feed the same nonempty scalar values as the generic JSON walker.
+    pub(super) fn insert_row(&mut self, row: usize, value: &super::Row) {
+        use super::{Message, Payload, Run, Task};
+        let mut ids = Vec::new();
+        match &value.payload {
+            Payload::Json(json) => return self.insert(row, json),
+            Payload::Task(t) => {
+                let Task {
+                    id,
+                    title,
+                    owner,
+                    priority,
+                    due,
+                    criteria,
+                    dependencies,
+                    branch,
+                    link,
+                    collaborators,
+                    status,
+                } = t.as_ref();
+                self.strings(
+                    &mut ids,
+                    [
+                        id,
+                        title,
+                        owner,
+                        priority,
+                        due,
+                        criteria,
+                        dependencies,
+                        branch,
+                        link,
+                        collaborators,
+                        status,
+                    ],
+                );
+            }
+            Payload::Run(r) => {
+                let Run {
+                    id,
+                    agent,
+                    task,
+                    runtime,
+                    status,
+                    input,
+                    text,
+                    destination,
+                    fingerprint,
+                    decision,
+                    receipt,
+                    created,
+                    expires,
+                    attempt,
+                } = r.as_ref();
+                self.strings(
+                    &mut ids,
+                    [
+                        id,
+                        agent,
+                        task,
+                        runtime,
+                        status,
+                        input,
+                        text,
+                        destination,
+                        fingerprint,
+                        decision,
+                        receipt,
+                    ],
+                );
+                ids.push(self.intern(created.to_string()));
+                ids.push(self.intern(expires.to_string()));
+                ids.push(self.intern(attempt.to_string()));
+            }
+            Payload::Message(m) => {
+                let Message {
+                    id,
+                    task,
+                    agent,
+                    text,
+                    due,
+                    ack,
+                } = m.as_ref();
+                self.strings(&mut ids, [id, task, agent, text, due]);
+                ids.push(self.intern(ack.to_string()));
+            }
+        }
+        self.update(row, ids);
+    }
+
+    fn strings<const N: usize>(&mut self, ids: &mut Vec<usize>, values: [&String; N]) {
+        for text in values {
+            if !text.is_empty() {
+                ids.push(self.intern(fold(text)));
+            }
+        }
+    }
+
     pub(super) fn insert(&mut self, row: usize, value: &Value) {
         let mut ids = Vec::new();
         self.visit(value, &mut ids);
+        self.update(row, ids);
+    }
+
+    fn update(&mut self, row: usize, mut ids: Vec<usize>) {
         ids.sort_unstable();
         ids.dedup();
         let old = self.rows.remove(&row).unwrap_or_default();
@@ -226,6 +329,55 @@ impl Index {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn typed_history_indexes_exactly_the_rendered_scalars_and_preserves_wire_cost() {
+        use super::super::{Message, Payload, Row, Run};
+        let run = Run {
+            id: "R-51".into(),
+            agent: "role".into(),
+            task: "T-1".into(),
+            runtime: "offline".into(),
+            status: "succeeded".into(),
+            input: "Straße".into(),
+            text: "結果\t\n".into(),
+            destination: "Desk".into(),
+            fingerprint: "digest".into(),
+            decision: "pending".into(),
+            receipt: "proof".into(),
+            created: -56,
+            expires: 123456,
+            attempt: 7,
+        };
+        let message = Message {
+            id: "M-7".into(),
+            task: "T-6".into(),
+            agent: "owner".into(),
+            text: "ΛΟΣ ĐIỆN %_".into(),
+            due: "Soon".into(),
+            ack: true,
+        };
+        let mut scratch = Vec::new();
+        for row in [
+            Row::typed("/runs", run, &mut scratch, Payload::Run).unwrap(),
+            Row::typed("/messages", message, &mut scratch, Payload::Message).unwrap(),
+        ] {
+            let wire = row.json();
+            let mut reference = Index::default();
+            let mut typed = Index::default();
+            reference.insert(0, &wire);
+            typed.insert_row(0, &row);
+            assert_eq!(typed.ids.len(), reference.ids.len());
+            assert_eq!(
+                row.cost,
+                serde_json::to_vec(wire.as_ref()).unwrap().len() + 8
+            );
+            for text in reference.ids.keys() {
+                assert!(typed.ids.contains_key(text), "{text}");
+                assert_eq!(typed.matches(text), [0]);
+            }
+        }
+    }
 
     #[test]
     fn edits_release_orphaned_values_and_reuse_slots() {

@@ -59,10 +59,12 @@ struct Row {
     payload: Payload,
 }
 
-// Keep the largest collection typed. Reading an overview or a detail should
-// not allocate a JSON map and duplicate the strings of every other task.
+// Keep high-volume primary records typed until a matching page is rendered.
+// Only the scoped search projections use typed run and message rows.
 enum Payload {
     Task(Box<Task>),
+    Run(Box<Run>),
+    Message(Box<Message>),
     Json(Value),
 }
 const PAGE_BYTES: usize = 8 * 1024 * 1024;
@@ -83,17 +85,26 @@ impl Row {
     }
 
     fn task(task: Task, scratch: &mut Vec<u8>) -> Answer<Self> {
+        Self::typed("/tasks", task, scratch, Payload::Task)
+    }
+
+    fn typed<T: serde::Serialize>(
+        path: &'static str,
+        item: T,
+        scratch: &mut Vec<u8>,
+        wrap: fn(Box<T>) -> Payload,
+    ) -> Answer<Self> {
         scratch.clear();
-        serde_json::to_writer(&mut *scratch, &task).map_err(err)?;
+        serde_json::to_writer(&mut *scratch, &item).map_err(err)?;
         let cost = scratch.len() + 8;
         if cost > PAGE_BYTES {
             return Err("invalid snapshot record size".into());
         }
         Ok(Self {
-            path: "/tasks",
+            path,
             key: None,
             cost,
-            payload: Payload::Task(Box::new(task)),
+            payload: wrap(Box::new(item)),
         })
     }
 
@@ -101,17 +112,24 @@ impl Row {
         match &self.payload {
             Payload::Json(v) => std::borrow::Cow::Borrowed(v),
             Payload::Task(t) => std::borrow::Cow::Owned(json!(t)),
+            Payload::Run(r) => std::borrow::Cow::Owned(json!(r)),
+            Payload::Message(m) => std::borrow::Cow::Owned(json!(m)),
         }
     }
 
     fn acknowledged(&self) -> bool {
-        self.json()["ack"] == true
+        match &self.payload {
+            Payload::Message(m) => m.ack,
+            _ => self.json()["ack"] == true,
+        }
     }
 
     fn id(&self) -> &str {
         match &self.payload {
             Payload::Json(v) => v["id"].as_str().unwrap_or_default(),
             Payload::Task(t) => &t.id,
+            Payload::Run(r) => &r.id,
+            Payload::Message(m) => &m.id,
         }
     }
 }
@@ -168,6 +186,7 @@ impl Projection {
         let Some(start) = self.rows.iter().position(|row| row.path == "/messages") else {
             return Ok(false);
         };
+        let mut scratch = Vec::new();
         let mut changed = Vec::with_capacity(messages.len());
         let mut resize = false;
         for (position, message) in messages {
@@ -184,7 +203,11 @@ impl Projection {
             {
                 return Ok(false);
             }
-            let replacement = Row::new("/messages", None, json!(message))?;
+            let replacement = if matches!(row.payload, Payload::Message(_)) {
+                Row::typed("/messages", message, &mut scratch, Payload::Message)?
+            } else {
+                Row::new("/messages", None, json!(message))?
+            };
             resize |= row.cost != replacement.cost;
             *row = replacement;
             changed.push(id);
@@ -278,11 +301,30 @@ impl Projection {
         offsets
     }
 
-    fn build(mut header: Value, tasks: Vec<Task>, generation: String, size: usize) -> Answer<Self> {
-        let mut rows = Vec::with_capacity(tasks.len());
+    fn build(
+        mut header: Value,
+        tasks: Vec<Task>,
+        runs: Vec<Run>,
+        messages: Vec<Message>,
+        generation: String,
+        size: usize,
+    ) -> Answer<Self> {
+        let mut rows = Vec::with_capacity(tasks.len() + runs.len() + messages.len());
         let mut scratch = Vec::new();
         for task in tasks {
             rows.push(Row::task(task, &mut scratch)?);
+        }
+        // Indexed history has no attempt rows. Keep canonical collection order.
+        for run in runs {
+            rows.push(Row::typed("/runs", run, &mut scratch, Payload::Run)?);
+        }
+        for message in messages {
+            rows.push(Row::typed(
+                "/messages",
+                message,
+                &mut scratch,
+                Payload::Message,
+            )?);
         }
         for &path in COLLECTIONS {
             let Some(field) = header.pointer_mut(path) else {
@@ -525,9 +567,27 @@ impl Desk {
                     state.context_notes.clear();
                     state.data.events.clear();
                     state.mask_knowledge_view();
+                    // Only take unmodified data fields after applying the normal
+                    // owner masking rules. Inline and complete snapshots keep
+                    // their full relationships and transport layout.
+                    let (runs, messages) = if summary.is_some()
+                        && matches!(
+                            requested,
+                            Some(
+                                Selection::Search | Selection::RunSearch | Selection::HandoffSearch
+                            )
+                        ) {
+                        (
+                            std::mem::take(&mut state.data.runs),
+                            std::mem::take(&mut state.data.messages),
+                        )
+                    } else {
+                        (vec![], vec![])
+                    };
                     let mut data = state.view()?;
                     data["spend"] = state.ledger.view(time);
-                    let mut view = Projection::build(data, tasks, generation, size)?;
+                    let mut view =
+                        Projection::build(data, tasks, runs, messages, generation, size)?;
                     if let Some(summary) = summary {
                         view.selection = requested;
                         view.initialize_window(summary);
