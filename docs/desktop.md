@@ -76,3 +76,46 @@ pwsh -NoProfile -File scripts/workload.ps1 -Desktop -Cli .\target\release\agentd
 ~~~
 
 Both modes enqueue eight deterministic runs and cancel one before dispatch. The first dispatches via worker once, reading the log between runs. The second observes the live desktop broker and reads activity and state during scheduled worker ticks. It checks the serving process ID and that the bounded log changes. Measurements include local client startup. The visible title and broker timestamps are sampled upper bounds, independent of when Today has populated. The byte counts cover all top-level workspace files including SQLite WAL and shared memory. Checkpointing can make a later count smaller. The memory sample excludes WebView2 processes. For usable Today, separately observe when the test task and review control appear in the Windows accessibility tree. See the [implementation ledger](implementation/status.md) for measurements and limits.
+
+### Extended queue
+
+Add `-Rounds 3` to queue 24 synthetic runs. Each round submits work to all eight roles and waits for that batch to finish before starting another. The first request is cancelled before dispatch. The desktop trial polls logs while the scheduler works, checks the broker PID, and verifies that the other 23 requests succeeded. Up to six rounds are supported.
+
+For native testing while another build is running, build a separate local Tauri instance with a distinct identifier and a title starting with Agent Desk. Copy that build to its own executable name and select it explicitly with `-DesktopExe`. Use a separate data directory. Sharing the production identifier would reactivate the original desktop. Verify the isolated binary and the broker PID. Rebuild the production bundle with the normal configuration before inspecting release files.
+
+To make the isolated executable from this checkout, use PowerShell 7 from the repository root. This uses the normal release output temporarily. Re-run the normal package script and artifact review before using that output for distribution.
+
+~~~powershell
+$windows = (Get-Content apps/desktop/src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).app.windows
+$windows[0].title = 'Agent Desk · Cold read trial'
+@{ identifier = 'local.agentdesk.coldtrial'; app = @{ windows = $windows } } |
+  ConvertTo-Json -Depth 8 | Set-Content target/cold-trial.json -Encoding utf8
+$config = (Resolve-Path target/cold-trial.json).Path
+pnpm --dir apps/desktop exec tauri build --no-bundle --config $config
+if ($LASTEXITCODE) { throw 'Isolated build failed' }
+Copy-Item -LiteralPath target/release/agentdesk-desktop.exe -Destination target/cold-trial.exe
+pwsh -NoProfile -File scripts/workload.ps1 -Desktop -DesktopExe .\target\cold-trial.exe -Cli .\target\release\agentdesk.exe -Rounds 3
+if ($LASTEXITCODE) { throw 'Desktop workload failed' }
+~~~
+
+### Large-workspace check
+
+With a verified 0.1.4 CLI at `target/baseline-0.1.4/agentdesk.exe` and a candidate in `target/release`, run `python scripts/cold.py` from the repository root. This optional comparison warms file caches, alternates fresh CLI processes and compares all fields of overview and last-task replies. The two workspaces are copies of one normalized synthetic database. The test does not flush the Windows file cache or measure time spent rendering the WebView.
+
+For a visual check, in a fresh PowerShell session with an isolated desktop build, use the following commands. Quit the test instance before reusing its executable. The fixture starts paused and has no enabled schedules.
+
+~~~powershell
+$env:AGENTDESK_DATA_DIR = Join-Path ([IO.Path]::GetTempPath()) ("desk-check-" + [guid]::NewGuid())
+New-Item -ItemType Directory -Path $env:AGENTDESK_DATA_DIR | Out-Null
+python -B -c "from scripts.cold import seed; from pathlib import Path; import os; seed(Path(os.environ['AGENTDESK_DATA_DIR']))"
+if ($LASTEXITCODE) { throw 'Fixture failed' }
+$app = Start-Process -FilePath .\target\cold-trial.exe -PassThru
+$cli = '.\target\release\agentdesk.exe'
+# Wait for Today to load, then confirm that the live broker belongs to the test process.
+$status = & $cli --workspace large --json worker status | ConvertFrom-Json
+if ($LASTEXITCODE -or $status.broker_pid -ne $app.Id) { throw 'Wrong broker' }
+& $cli --workspace large action task id=L-00001 'title=Verify local handoff' priority=high
+if ($LASTEXITCODE) { throw 'Edit failed' }
+~~~
+
+Confirm Today refreshes automatically. Navigate to Work page 201 and edit the last record from the CLI. Append a new one and claim an existing task. Check the page, search results and board without a manual refresh. In Settings, change the run limit from a second client. Confirm untouched fields track the new value and unsaved drafts survive. Quit the test instance when finished.

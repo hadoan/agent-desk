@@ -1,5 +1,10 @@
 # Run in a child pwsh. Uses synthetic data and a previously built CLI.
-param([string]$Cli='target/debug/agentdesk.exe',[switch]$Desktop)
+param(
+    [string]$Cli='target/debug/agentdesk.exe',
+    [switch]$Desktop,
+    [ValidateRange(1,6)][int]$Rounds=1,
+    [string]$DesktopExe
+)
 $ErrorActionPreference='Stop'
 $env:AGENTDESK_DATA_DIR=Join-Path ([IO.Path]::GetTempPath()) ("desk-load-"+[guid]::NewGuid().ToString('N'))
 function Invoke-LoadCommand {
@@ -11,18 +16,32 @@ function Get-DeskBytes {
     (Get-ChildItem -LiteralPath $env:AGENTDESK_DATA_DIR -File|Measure-Object -Property Length -Sum).Sum
 }
 if($Desktop) {
-    if(Get-Process -Name agentdesk-desktop -ErrorAction SilentlyContinue){throw 'Quit Agent Desk before this isolated trial'}
-    $app=Join-Path (Split-Path (Resolve-Path $Cli) -Parent) 'agentdesk-desktop.exe'
-    if(!(Test-Path -LiteralPath $app -PathType Leaf)){throw 'Build the desktop and CLI in the same profile first'}
+    $app=if($DesktopExe){(Resolve-Path -LiteralPath $DesktopExe).Path}else{
+        Join-Path (Split-Path (Resolve-Path -LiteralPath $Cli) -Parent) 'agentdesk-desktop.exe'
+    }
+    if(!(Test-Path -LiteralPath $app -PathType Leaf) -or [IO.Path]::GetExtension($app) -ne '.exe'){throw 'Build the desktop first'}
+    $processName=[IO.Path]::GetFileNameWithoutExtension($app)
+    if(Get-Process -Name $processName -ErrorAction SilentlyContinue){throw 'Quit the selected Agent Desk build before this isolated trial'}
 }
 $null=Invoke-LoadCommand demo init
 $before=Get-DeskBytes
 $roles=@('co-ceo','cto','cpo','cmo','seo','reddit','x','email')
-$requests=foreach($role in $roles){
-    $null=Invoke-LoadCommand action task "id=work-$role" "title=Brief $role"
-    $null=Invoke-LoadCommand action claim "task=work-$role" "agent=$role"
-    Invoke-LoadCommand run start --task "work-$role" --agent $role --runtime demo --key "run-$role"
+foreach($round in 1..$Rounds){
+    foreach($role in $roles){
+        $task="work-$role-$round"
+        $null=Invoke-LoadCommand action task "id=$task" "title=Brief $role $round"
+        $null=Invoke-LoadCommand action claim "task=$task" "agent=$role"
+    }
 }
+# One active run per role, eight total. Wait for the previous batch to finish.
+function Start-LoadRound([int]$Number) {
+    foreach($role in $roles){
+        Invoke-LoadCommand run start --task "work-$role-$Number" --agent $role --runtime demo --key "run-$role-$Number"
+    }
+}
+$queuedRounds=1
+$requests=Start-LoadRound $queuedRounds
+$expected=$roles.Count*$Rounds-1
 $watch=[Diagnostics.Stopwatch]::StartNew()
 $null=Invoke-LoadCommand run cancel --id $requests[0].id
 $cancel=$watch.ElapsedMilliseconds
@@ -39,7 +58,7 @@ if($Desktop){
     do {
         $hostProcess.Refresh()
         if($hostProcess.HasExited){throw 'Test desktop exited early'}
-        if($null -eq $visible -and $hostProcess.MainWindowTitle -eq 'Agent Desk'){$visible=$watch.ElapsedMilliseconds}
+        if($null -eq $visible -and $hostProcess.MainWindowTitle -like 'Agent Desk*'){$visible=$watch.ElapsedMilliseconds}
         if($null -eq $connected){
             $status=Invoke-LoadCommand worker status
             if($status.broker_pid -eq $hostProcess.Id){$connected=$watch.ElapsedMilliseconds}
@@ -51,23 +70,32 @@ if($Desktop){
             $null=$snapshots.Add($rows.Count)
             $samples++
             $state=Invoke-LoadCommand action state
-            if(@($state.runs|Where-Object status -eq 'succeeded').Count -eq 7){break}
+            $completed=@($state.runs|Where-Object status -eq 'succeeded').Count
+            if($completed -eq $expected){break}
+            if($completed -eq ($roles.Count*$queuedRounds-1) -and $queuedRounds -lt $Rounds){
+                $queuedRounds++
+                $null=Start-LoadRound $queuedRounds
+            }
         }
         $peak=[Math]::Max([long]$peak,$hostProcess.PrivateMemorySize64)
         Start-Sleep -Milliseconds 150
-    }while($watch.Elapsed.TotalSeconds -lt 60)
+    }while($watch.Elapsed.TotalSeconds -lt (60*$Rounds))
     if($null -eq $connected -or $null -eq $visible -or $snapshots.Count -lt 2 -or $hostProcess.HasExited){throw 'Missing desktop workload evidence'}
     Write-Host "Inspect the temporary workspace and use Quit to exit."
     $desktopSample=[pscustomobject]@{LaunchUtcMs=$launch;WindowObservedMs=$visible;BrokerObservedMs=$connected;BrokerPid=$hostProcess.Id;LogSamples=$samples;DistinctCounts=$snapshots.Count;MaxLogReadMs=$maxRead;PeakSampledHostPrivateBytes=$peak}
 }else{
-    1..7|ForEach-Object {
-        $null=Invoke-LoadCommand worker once
-        $null=Invoke-LoadCommand logs
+    foreach($round in 1..$Rounds){
+        if($round -gt 1){$null=Start-LoadRound $round}
+        $jobs=if($round -eq 1){$roles.Count-1}else{$roles.Count}
+        foreach($job in 1..$jobs){
+            $null=Invoke-LoadCommand worker once
+            $null=Invoke-LoadCommand logs
+        }
     }
 }
 $elapsed=$watch.ElapsedMilliseconds
 $state=Invoke-LoadCommand action state
-if(@($state.runs|Where-Object status -eq 'cancelled').Count -ne 1 -or @($state.runs|Where-Object status -eq 'succeeded').Count -ne 7){throw 'unexpected outcome'}
-$report=[ordered]@{Queue=8;Drafts=7;Events=$state.events.Count;CancelMs=$cancel;DispatchWithLogReadsMs=$elapsed;InitialBytes=$before;FinalBytes=Get-DeskBytes}
+if(@($state.runs|Where-Object status -eq 'cancelled').Count -ne 1 -or @($state.runs|Where-Object status -eq 'succeeded').Count -ne $expected){throw 'unexpected outcome'}
+$report=[ordered]@{Queue=($expected+1);Drafts=$expected;Events=$state.events.Count;CancelMs=$cancel;DispatchWithLogReadsMs=$elapsed;InitialBytes=$before;FinalBytes=Get-DeskBytes}
 if($Desktop){$report.Desktop=$desktopSample}
 $report | ConvertTo-Json
