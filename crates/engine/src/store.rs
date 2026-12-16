@@ -208,15 +208,7 @@ impl Desk {
             .map_err(err)?;
         Ok(())
     }
-    pub(crate) async fn save(
-        &self,
-        w: &str,
-        v: i64,
-        state: &mut Company,
-        action: &str,
-        actor: &str,
-        time: i64,
-    ) -> Answer<()> {
+    fn settle(state: &mut Company, time: i64) -> Answer<()> {
         state.settle_workflows(time);
         for attempt in state.attempts.iter_mut().filter(|a| a.ended.is_none()) {
             if state
@@ -228,6 +220,19 @@ impl Desk {
                 attempt.finish(time, execution::Outcome::Cancelled)?;
             }
         }
+        Ok(())
+    }
+
+    pub(crate) async fn save(
+        &self,
+        w: &str,
+        v: i64,
+        state: &mut Company,
+        action: &str,
+        actor: &str,
+        time: i64,
+    ) -> Answer<()> {
+        Self::settle(state, time)?;
         // Display events come from the retained audit window on read. Do not
         // duplicate stale event copies in new workspace snapshots or backups.
         state.data.events.clear();

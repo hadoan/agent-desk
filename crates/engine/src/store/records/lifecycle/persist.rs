@@ -139,12 +139,26 @@ impl Patch {
                     field(db, w, version, counts, kind, key, value).await?;
                 }
             }
-            Change::Decide => {
-                let ([run], [position]) = (&state.data.runs[..], &self.runs[..]) else {
-                    return Err(INVALID.into());
-                };
+            Change::Record(action, id) => {
+                let (position, run) = self
+                    .runs
+                    .iter()
+                    .zip(&state.data.runs)
+                    .find(|(_, run)| run.id == id)
+                    .ok_or(INVALID)?;
                 update(db, w, version, "runs", *position, json!(run)).await?;
-                field(db, w, version, counts, "deciders", &run.id, json!(actor)).await?;
+                if action == Action::Decide {
+                    field(db, w, version, counts, "deciders", &run.id, json!(actor)).await?;
+                }
+                // Cancellation can race with a leased worker. Commit its
+                // terminal attempt with the run, preserving lease evidence.
+                if action == Action::Cancel {
+                    for (pos, attempt) in self.attempts.iter().zip(&state.attempts) {
+                        if attempt.run.0 == id {
+                            update(db, w, version, "attempts", *pos, json!(attempt)).await?;
+                        }
+                    }
+                }
             }
             Change::Worker(None) => return Err(INVALID.into()),
             Change::Worker(Some(id)) => {
@@ -225,6 +239,7 @@ impl Desk {
         if patch.workspace != w {
             return Err("workspace mismatch".into());
         }
+        Self::settle(state, time)?;
         let mut tx = self.pool.begin().await.map_err(err)?;
         let result = if matches!(patch.kind, Change::Enqueue) {
             sqlx::query(

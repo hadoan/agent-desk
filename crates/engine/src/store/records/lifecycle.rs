@@ -8,7 +8,7 @@ use std::collections::{BTreeSet, HashSet};
 #[derive(Clone, Copy)]
 pub(crate) enum RunRead<'a> {
     Start(&'a Args, i64),
-    Review(&'a str),
+    Record(Action, &'a str),
     Dispatch,
     Finish(&'a str),
 }
@@ -45,7 +45,7 @@ struct Patch {
 
 enum Change {
     Enqueue,
-    Decide,
+    Record(Action, String),
     Worker(Option<String>),
 }
 
@@ -57,7 +57,7 @@ async fn positions(
     mode: RunRead<'_>,
     root: &Value,
 ) -> Answer<Vec<i64>> {
-    if let RunRead::Review(id) = mode {
+    if let RunRead::Record(_, id) = mode {
         return sqlx::query_scalar(
             "SELECT position FROM workspace_records WHERE slug=? AND kind='runs'
             AND record_id=? ORDER BY position LIMIT 1",
@@ -237,7 +237,7 @@ async fn fill(
     if matches!(mode, RunRead::Dispatch) {
         maps.push("due");
     }
-    if matches!(mode, RunRead::Review(_)) {
+    if matches!(mode, RunRead::Record(..)) {
         maps.push("grants");
     }
     for kind in maps {
@@ -286,7 +286,10 @@ async fn fill(
         root["scheduled"] = json!(scheduled);
     }
     let mut attempts = Vec::new();
-    if matches!(mode, RunRead::Dispatch | RunRead::Finish(_)) {
+    if matches!(
+        mode,
+        RunRead::Dispatch | RunRead::Finish(_) | RunRead::Record(Action::Cancel, _)
+    ) {
         let mut selected: BTreeSet<i64> = sqlx::query_scalar(
             "SELECT position FROM workspace_records INDEXED BY unfinished_attempts
              WHERE slug=? AND kind='attempts' AND json_extract(payload,'$.ended') IS NULL",
@@ -353,7 +356,11 @@ impl Desk {
         };
         let counts: Counts = serde_json::from_str(&raw).map_err(err)?;
         if counts.get("flows") != Some(&0)
-            || (!safe && matches!(mode, RunRead::Start(..) | RunRead::Review(_)))
+            || (!safe
+                && !matches!(
+                    mode,
+                    RunRead::Dispatch | RunRead::Finish(_) | RunRead::Record(Action::Cancel, _)
+                ))
         {
             return Ok(None);
         }
@@ -366,7 +373,7 @@ impl Desk {
         state.bind_workspace(w)?;
         let kind = match mode {
             RunRead::Start(..) => Change::Enqueue,
-            RunRead::Review(_) => Change::Decide,
+            RunRead::Record(action, id) => Change::Record(action, id.to_owned()),
             RunRead::Dispatch => Change::Worker(None),
             RunRead::Finish(id) => Change::Worker(Some(id.to_owned())),
         };
@@ -450,7 +457,10 @@ mod tests {
             "workspace mismatch"
         );
         assert_eq!(desk.tick("desk").await?["id"], id);
-        let (review, _) = desk.run_scope("desk", RunRead::Review(id)).await?.unwrap();
+        let (review, _) = desk
+            .run_scope("desk", RunRead::Record(Action::Decide, id))
+            .await?
+            .unwrap();
         assert_eq!(review.data.runs.len(), 1);
         assert!(
             review.attempts.is_empty()

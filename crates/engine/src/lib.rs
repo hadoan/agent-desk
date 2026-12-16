@@ -241,10 +241,12 @@ impl Desk {
                 .execute(ctx, self)
                 .await;
         }
-        if a == Action::Decide
-            && let Some((mut state, basis)) = self
-                .run_scope(&w, store::RunRead::Review(get(&args, "id")))
-                .await?
+        if matches!(
+            a,
+            Action::Decide | Action::Cancel | Action::Edit | Action::Result | Action::Receipt
+        ) && let Some((mut state, basis)) = self
+            .run_scope(&w, store::RunRead::Record(a, get(&args, "id")))
+            .await?
         {
             let time = (self.clock)();
             if actor != "owner" {
