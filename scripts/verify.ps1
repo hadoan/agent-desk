@@ -6,6 +6,7 @@ function Invoke-Verified {
     & $cmd @params
     if($LASTEXITCODE -ne 0){throw "Failed $cmd $params"}
 }
+if($IsWindows){Invoke-Verified pwsh -NoProfile -File scripts/source-review.ps1}
 Invoke-Verified pnpm install --frozen-lockfile
 Invoke-Verified cargo fmt --all '--' --check
 Invoke-Verified cargo clippy --workspace --all-targets --locked '--' -D warnings
