@@ -50,7 +50,35 @@ pub struct Company {
     pub attempts: Vec<crate::execution::Attempt>,
     generation: u32,
 }
+fn workflow_access<'a>(
+    state: &'a State,
+    policy: &'a access::Policy,
+    bindings: &'a Args,
+) -> impl Fn(&str, &str, &str) -> bool + 'a {
+    move |actor, task, run| {
+        state.agents.iter().any(|a| {
+            a.id == actor
+                && a.status == "active"
+                && (actor != "owner" || a.kind == "human")
+                && policy.allows(
+                    actor,
+                    task,
+                    bindings.get(run).unwrap_or(&a.skill),
+                    access::Capability::Approve,
+                )
+        })
+    }
+}
 impl Company {
+    pub(crate) fn settle_workflows(&mut self, time: i64) {
+        if self.workspace == self.board.workspace {
+            self.board.settle(
+                &self.data,
+                time,
+                &workflow_access(&self.data, &self.policy, &self.bindings),
+            );
+        }
+    }
     pub fn create(w: &str, a: &Args) -> Answer<Self> {
         let name = get(a, "template");
         let t = if let Some(spec) = a.get("definition") {
@@ -728,7 +756,20 @@ impl Company {
             }
             "worker-start" => self.worker = Some(required(a, "id")?.into()),
             "worker-stop" => self.worker = None,
-            a1 if a1.starts_with("flow_") || a1.starts_with("post_") => {
+            a1 if a1.starts_with("flow_") => {
+                check(
+                    actor == "owner" && self.workspace == self.board.workspace,
+                    "owner required",
+                )?;
+                return self.board.apply_local(
+                    a1,
+                    a,
+                    &self.data,
+                    time,
+                    &workflow_access(&self.data, &self.policy, &self.bindings),
+                );
+            }
+            a1 if a1.starts_with("post_") => {
                 return self.board.apply_as(a1, a, &self.data.agents, time, actor);
             }
             _ => return Err("unknown action".into()),

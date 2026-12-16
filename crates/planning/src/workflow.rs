@@ -1,6 +1,8 @@
 use crate::{Agent, Post, template::valid_id};
+use contracts::State;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(crate) type Args = BTreeMap<String, String>;
@@ -27,6 +29,8 @@ pub struct Flow {
     pub steps: Vec<Step>,
     pub status: FlowStatus,
     pub revision: u32,
+    #[serde(default)]
+    pub blocked: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -57,6 +61,30 @@ pub enum When {
     Rejected,
     Always,
 }
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Automation {
+    #[default]
+    Manual,
+    TaskDone,
+    ApprovedRun,
+    Collect,
+}
+
+/// All evidence comes from the authenticated workspace snapshot. The
+/// predicate rechecks current role, task and pinned skill permissions.
+struct Context<'a> {
+    workspace: &'a str,
+    state: &'a State,
+    now: i64,
+    allowed: &'a dyn Fn(&str, &str, &str) -> bool,
+}
+fn hash(value: impl Serialize) -> String {
+    format!(
+        "{:x}",
+        Sha256::digest(serde_json::to_vec(&value).expect("serializable evidence"))
+    )
+}
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -70,6 +98,12 @@ pub struct StepDefinition {
     pub gate: bool,
     #[serde(default)]
     pub when: When,
+    #[serde(default)]
+    pub automation: Automation,
+    #[serde(default)]
+    pub task: String,
+    #[serde(default)]
+    pub run: String,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -80,10 +114,32 @@ pub struct Step {
     pub evidence: String,
     pub failures: Vec<String>,
     pub updated: i64,
+    #[serde(default)]
+    pub source_digest: String,
+    #[serde(default)]
+    pub recorded_by: String,
 }
 
 impl StepDefinition {
     fn check(&self, agents: &[Agent]) -> Result<(), String> {
+        let valid = match self.automation {
+            Automation::Manual => self.task.is_empty() && self.run.is_empty(),
+            Automation::TaskDone => !self.task.is_empty() && self.run.is_empty(),
+            Automation::ApprovedRun => !self.task.is_empty() && !self.run.is_empty(),
+            Automation::Collect => {
+                self.actor == "owner"
+                    && self.task.is_empty()
+                    && self.run.is_empty()
+                    && !self.after.is_empty()
+            }
+        };
+        if !valid
+            || self.task.len() > 128
+            || self.run.len() > 128
+            || self.automation != Automation::Manual && (self.gate || self.when != When::Success)
+        {
+            return Err("invalid evidence rule or automated human gate".into());
+        }
         if self.actor != "owner"
             && (self.gate
                 || !agents
@@ -93,6 +149,71 @@ impl StepDefinition {
             return Err("unavailable actor or gate requires verified owner".into());
         }
         Ok(())
+    }
+
+    fn source(&self, ctx: &Context<'_>) -> Result<(String, bool), String> {
+        self.check(&ctx.state.agents)?;
+        if !(ctx.allowed)(&self.actor, &self.task, &self.run) {
+            return Err("workflow permission denied".into());
+        }
+        if self.automation == Automation::Collect {
+            return Ok((String::new(), true));
+        }
+        let task = ctx
+            .state
+            .tasks
+            .iter()
+            .find(|t| {
+                t.id == self.task
+                    && t.owner == self.actor
+                    && matches!(t.status.as_str(), "claimed" | "done")
+            })
+            .ok_or("claim the bound task with the selected actor")?;
+        let mut pinned = task.clone();
+        pinned.status.clear();
+        let deps_done = task
+            .dependencies
+            .split(',')
+            .map(str::trim)
+            .filter(|id| !id.is_empty())
+            .all(|id| {
+                ctx.state
+                    .tasks
+                    .iter()
+                    .any(|t| t.id == id && t.status == "done")
+            });
+        if self.automation == Automation::TaskDone {
+            return Ok((
+                hash((ctx.workspace, pinned)),
+                deps_done && task.status == "done",
+            ));
+        }
+        let run = ctx
+            .state
+            .runs
+            .iter()
+            .find(|r| {
+                r.id == self.run
+                    && r.agent == self.actor
+                    && r.task == self.task
+                    && r.status == "succeeded"
+                    && !r.fingerprint.is_empty()
+                    && matches!(r.decision.as_str(), "pending" | "approved" | "delivered")
+                    && (r.decision == "delivered" || r.expires > ctx.now)
+            })
+            .ok_or("missing, expired or invalidated run approval")?;
+        let pin = hash((
+            ctx.workspace,
+            pinned,
+            &run.id,
+            &run.fingerprint,
+            &run.destination,
+            &run.text,
+        ));
+        Ok((
+            pin,
+            deps_done && matches!(run.decision.as_str(), "approved" | "delivered"),
+        ))
     }
 }
 
@@ -132,6 +253,8 @@ impl Flow {
                 evidence: String::new(),
                 failures: vec![],
                 updated: 0,
+                source_digest: String::new(),
+                recorded_by: String::new(),
             });
         }
         let mut flow = Self {
@@ -140,9 +263,91 @@ impl Flow {
             steps: ordered,
             status: FlowStatus::Active,
             revision: 1,
+            blocked: String::new(),
         };
         flow.refresh();
         Ok(flow)
+    }
+
+    fn automated(&self) -> bool {
+        self.steps
+            .iter()
+            .any(|s| s.def.automation != Automation::Manual)
+    }
+    fn pin(&mut self, ctx: &Context<'_>) -> Result<(), String> {
+        for s in &mut self.steps {
+            if s.def.automation != Automation::Manual {
+                s.source_digest = s.def.source(ctx)?.0
+            }
+        }
+        Ok(())
+    }
+
+    // Validate before applying any transitions. A changed destination or
+    // revoked source stops even an already-ready owner decision.
+    fn inspect(&self, ctx: &Context<'_>) -> Result<Vec<bool>, String> {
+        let mut ready = Vec::with_capacity(self.steps.len());
+        for s in &self.steps {
+            if s.status == StepStatus::Skipped || s.def.automation == Automation::Manual {
+                ready.push(false);
+                continue;
+            }
+            let (pin, ok) = s.def.source(ctx)?;
+            if pin != s.source_digest || (s.status == StepStatus::Done && !ok) {
+                return Err("workflow evidence changed, cancel and recreate".into());
+            }
+            ready.push(ok)
+        }
+        Ok(ready)
+    }
+
+    /// The graph is topologically sorted. One pass over at most 64 nodes
+    /// can settle chains and parallel joins. No tools or model requests.
+    fn settle(&mut self, ctx: &Context<'_>) -> bool {
+        if self.status != FlowStatus::Active || !self.automated() || ctx.state.paused {
+            return false;
+        }
+        let ready = match self.inspect(ctx) {
+            Ok(ready) => ready,
+            Err(reason) => {
+                let changed = self.blocked != reason;
+                self.blocked = reason;
+                return changed;
+            }
+        };
+        let mut changed = !self.blocked.is_empty();
+        self.blocked.clear();
+        for (i, ok) in ready.into_iter().enumerate() {
+            let s = &self.steps[i];
+            if !ok || s.status != StepStatus::Ready {
+                continue;
+            }
+            let evidence = match s.def.automation {
+                Automation::Manual => continue,
+                Automation::TaskDone => format!("task {} · {}", s.def.task, s.source_digest),
+                Automation::ApprovedRun => format!("run {} · {}", s.def.run, s.source_digest),
+                Automation::Collect => self.steps[..i]
+                    .iter()
+                    .filter(|p| s.def.after.contains(&p.def.id) && p.status == StepStatus::Done)
+                    .map(|p| {
+                        format!(
+                            "{} · {}",
+                            p.def.id,
+                            hash((&p.evidence, p.updated, &p.recorded_by))
+                        )
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+            };
+            let step = &mut self.steps[i];
+            step.status = StepStatus::Done;
+            step.updated = ctx.now;
+            step.evidence = evidence;
+            step.recorded_by = "local-rule".into();
+            changed = true;
+            self.refresh();
+        }
+        changed
     }
 
     /// Steps are stored topologically so one pass settles skipped branches,
@@ -191,6 +396,9 @@ impl Flow {
             .find(|s| s.def.id == step && s.status == StepStatus::Ready)
             .ok_or("step not ready")?;
         s.def.check(agents)?;
+        if s.def.automation != Automation::Manual {
+            return Err("automatic step requires verified evidence".into());
+        }
         let evidence = required(args, "evidence", 4096)?.to_owned();
         match (s.def.gate, required(args, "decision", 16)?) {
             (false, "done") | (true, "approve") => s.status = StepStatus::Done,
@@ -204,6 +412,7 @@ impl Flow {
         }
         s.updated = now;
         s.evidence = evidence;
+        s.recorded_by = "owner".into();
         self.refresh();
         Ok(())
     }
@@ -250,6 +459,54 @@ impl Board {
         agents: &[Agent],
         now: i64,
     ) -> Result<Value, String> {
+        self.dispatch(action, args, agents, now, None)
+    }
+
+    pub fn apply_local(
+        &mut self,
+        action: &str,
+        args: &Args,
+        state: &State,
+        now: i64,
+        allowed: &dyn Fn(&str, &str, &str) -> bool,
+    ) -> Result<Value, String> {
+        let workspace = self.workspace.clone();
+        let ctx = Context {
+            workspace: &workspace,
+            state,
+            now,
+            allowed,
+        };
+        if action != "flow_cancel" && (state.paused || !(allowed)("owner", "", "")) {
+            return Err("workflow paused or approval denied".into());
+        }
+        self.dispatch(action, args, &state.agents, now, Some(&ctx))
+    }
+
+    pub fn settle(&mut self, state: &State, now: i64, allowed: &dyn Fn(&str, &str, &str) -> bool) {
+        if !(allowed)("owner", "", "") {
+            return;
+        }
+        let ctx = Context {
+            workspace: &self.workspace,
+            state,
+            now,
+            allowed,
+        };
+        for f in &mut self.flows {
+            if f.settle(&ctx) {
+                f.revision = f.revision.saturating_add(1)
+            }
+        }
+    }
+    fn dispatch(
+        &mut self,
+        action: &str,
+        args: &Args,
+        agents: &[Agent],
+        now: i64,
+        ctx: Option<&Context<'_>>,
+    ) -> Result<Value, String> {
         match action {
             "flow_create" => {
                 if self.flows.len() >= 256 {
@@ -257,7 +514,13 @@ impl Board {
                 }
                 let id = format!("flow-{}", self.flows.len() + 1);
                 let name = required(args, "name", 180)?.into();
-                let flow = Flow::new(id.clone(), name, required(args, "steps", 65536)?, agents)?;
+                let mut flow =
+                    Flow::new(id.clone(), name, required(args, "steps", 65536)?, agents)?;
+                if flow.automated() {
+                    let ctx = ctx.ok_or("workspace evidence required")?;
+                    flow.pin(ctx)?;
+                    flow.settle(ctx);
+                }
                 self.flows.push(flow);
                 Ok(json!({"id":id,"revision":1}))
             }
@@ -276,7 +539,14 @@ impl Board {
                 if action == "flow_cancel" {
                     f.status = FlowStatus::Cancelled;
                 } else {
-                    f.advance(args, agents, now)?
+                    if f.automated() {
+                        required(args, "revision", 16)?;
+                        f.inspect(ctx.ok_or("workspace evidence required")?)?;
+                    }
+                    f.advance(args, agents, now)?;
+                    if let Some(ctx) = ctx {
+                        f.settle(ctx);
+                    }
                 }
                 f.revision += 1;
                 Ok(json!({"id":id,"revision":f.revision,"status":f.status}))
@@ -362,5 +632,150 @@ mod tests {
         ] {
             assert!(Flow::new("1".into(), "Flow".into(), &raw, &a).is_err());
         }
+    }
+}
+
+#[cfg(test)]
+mod local_evidence {
+    use super::*;
+    use contracts::{Run, Task};
+    fn state() -> State {
+        State {
+            agents: crate::template("solo").unwrap().agents,
+            tasks: vec![Task {
+                id: "test".into(),
+                title: "Confirm scope".into(),
+                owner: "cpo".into(),
+                status: "claimed".into(),
+                ..Task::default()
+            }],
+            runs: vec![Run {
+                id: "proposal".into(),
+                agent: "cpo".into(),
+                task: "test".into(),
+                status: "succeeded".into(),
+                text: "private evidence".into(),
+                destination: "local".into(),
+                decision: "pending".into(),
+                expires: 500,
+                fingerprint: "exact".into(),
+                ..Run::default()
+            }],
+            ..Default::default()
+        }
+    }
+    fn create() -> Args {
+        Args::from([("name".into(),"Evidence review".into()),("steps".into(),json!([
+            {"id":"work","title":"Wait for completion","automation":"task_done","actor":"cpo","task":"test"},
+            {"id":"proposal","title":"Wait for an approved version","automation":"approved_run","actor":"cpo","task":"test","run":"proposal"},
+            {"id":"join","title":"Join sources","automation":"collect","actor":"owner","after":["work","proposal"]},
+            {"id":"decision","title":"Choose","gate":true,"actor":"owner","after":["join"]},
+            {"id":"close","title":"Record reference","automation":"collect","actor":"owner","after":["decision"]}
+        ]).to_string())])
+    }
+    fn allow(_: &str, _: &str, _: &str) -> bool {
+        true
+    }
+    fn args(step: &str, decision: &str, revision: u32) -> Args {
+        Args::from([
+            ("id".into(), "flow-1".into()),
+            ("step".into(), step.into()),
+            ("revision".into(), revision.to_string()),
+            ("decision".into(), decision.into()),
+            ("evidence".into(), "Owner saw the source".into()),
+        ])
+    }
+    #[test]
+    fn only_observed_changes_can_progress_and_gate_survives_restart() {
+        let mut b = Board::default();
+        let mut s = state();
+        b.apply_local("flow_create", &create(), &s, 1, &allow)
+            .unwrap();
+        assert!(
+            b.apply_local("flow_advance", &args("work", "done", 1), &s, 2, &allow)
+                .is_err()
+        );
+        s.paused = true;
+        s.tasks[0].status = "done".into();
+        b.settle(&s, 3, &allow);
+        assert_eq!(b.flows[0].revision, 1);
+        s.paused = false;
+        b.settle(&s, 4, &allow);
+        assert_eq!(b.flows[0].steps[0].status, StepStatus::Done);
+        assert_eq!(b.flows[0].steps[2].status, StepStatus::Waiting);
+        s.runs[0].decision = "approved".into();
+        b.settle(&s, 5, &allow);
+        let mut b: Board = serde_json::from_slice(&serde_json::to_vec(&b).unwrap()).unwrap();
+        b.settle(&s, 6, &allow);
+        assert_eq!(b.flows[0].revision, 3);
+        assert_eq!(b.flows[0].steps[3].status, StepStatus::Ready);
+        assert!(b.flows[0].steps[2].evidence.contains("proposal"));
+        assert!(
+            !serde_json::to_string(&b)
+                .unwrap()
+                .contains("private evidence")
+        );
+        let confirm = args("decision", "approve", 3);
+        assert!(
+            b.apply_local("flow_advance", &confirm, &s, 500, &allow)
+                .is_err()
+        );
+        assert!(
+            b.apply_local("flow_advance", &confirm, &s, 7, &|actor, _, _| actor
+                != "cpo")
+                .is_err()
+        );
+        let mut changed = s.clone();
+        changed.runs[0].destination = "different".into();
+        assert!(
+            b.apply_local("flow_advance", &confirm, &changed, 7, &allow)
+                .is_err()
+        );
+        changed = s.clone();
+        changed.runs[0].text = "edited".into();
+        assert!(
+            b.apply_local("flow_advance", &confirm, &changed, 7, &allow)
+                .is_err()
+        );
+        let mut rejected = b.clone();
+        rejected
+            .apply_local(
+                "flow_advance",
+                &args("decision", "reject", 3),
+                &s,
+                8,
+                &allow,
+            )
+            .unwrap();
+        assert_eq!(rejected.flows[0].steps[4].status, StepStatus::Skipped);
+        b.apply_local("flow_advance", &confirm, &s, 8, &allow)
+            .unwrap();
+        assert_eq!(b.flows[0].status, FlowStatus::Completed);
+        assert_eq!(b.flows[0].steps[4].updated, 8);
+        assert!(
+            b.apply_local("flow_advance", &confirm, &s, 9, &allow)
+                .is_err()
+        );
+        b.settle(&changed, 10, &allow);
+        assert_eq!(b.flows[0].revision, 4);
+    }
+    #[test]
+    fn invalid_sources_and_automated_gates_are_refused() {
+        let mut s = state();
+        let mut b = Board::default();
+        let mut invalid = create();
+        let mut steps: Value = serde_json::from_str(&invalid["steps"]).unwrap();
+        steps[2]["gate"] = json!(true);
+        invalid.insert("steps".into(), steps.to_string());
+        assert!(
+            b.apply_local("flow_create", &invalid, &s, 1, &allow)
+                .is_err()
+        );
+        s.tasks[0].owner = "cto".into();
+        assert!(
+            b.apply_local("flow_create", &create(), &s, 2, &allow)
+                .is_err()
+        );
+        assert!(b.flows.is_empty());
     }
 }

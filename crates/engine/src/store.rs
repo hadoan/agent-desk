@@ -62,6 +62,7 @@ impl Desk {
         actor: &str,
         time: i64,
     ) -> Answer<()> {
+        state.settle_workflows(time);
         for attempt in state.attempts.iter_mut().filter(|a| a.ended.is_none()) {
             if state
                 .data

@@ -70,7 +70,32 @@ if ($LASTEXITCODE) { throw 'Workflow rejected' }
 & $cli --workspace study action flow_advance id=flow-1 step=finding decision=done 'evidence=Question in sample brief'
 ```
 
-Inspect `action state` for the current board. Repeat with the next ready step and its evidence. Submit `approve` or `reject` for a gate. Only the authenticated local owner may make a gate decision. A non-gate step accepts `done`, `reject` or up to two `retry` outcomes. A `when` value of `rejected` waits for at least one rejected parent. `always` runs when all parents settle. Default success paths skip rejected branches. Optional `revision` rejects stale changes. Cancel with `action flow_cancel id=flow-1`. Each graph is pinned to one manual instance. To change it, start a new one. Advancing records human-supplied evidence and never executes embedded commands.
+Inspect `action state` for the current board. Repeat with the next ready step and its evidence. Submit `approve` or `reject` for a gate. Only the authenticated local owner may make a gate decision. A manual non-gate step accepts `done`, `reject` or up to two `retry` outcomes. A `when` value of `rejected` waits for at least one rejected parent. `always` runs when all parents settle. Default success paths skip rejected branches. Pass the current `revision` to reject stale changes. Cancel with `action flow_cancel id=flow-1`. Each graph is pinned to one instance. To change it, start a new one.
+
+### Advance from local evidence
+
+In Workflows, choose a **Completion rule** for each non-gate step. The engine evaluates these rules in dependency order when the workspace changes. A rule reads existing evidence only. It never schedules a provider, claims work, publishes content or executes a command. Automatic transitions and their triggering workspace change are persisted together. A pause suspends automatic progression.
+
+| `automation` | Inputs | Completion condition |
+|---|---|---|
+| `manual` (default) | Owner-entered evidence | Explicit decision |
+| `task_done` | `task` owned by the step actor | Pinned task and its dependencies are complete |
+| `approved_run` | `task` and an existing successful `run` for the same actor | Pinned draft is approved and unexpired, or has a delivery receipt |
+| `collect` | One or more `after` parents, actor `owner` | Record references and hashes of completed parent evidence |
+
+Automatic steps use the success branch and cannot serve as human gates. A gate always requires an explicit owner decision. An automatic step cannot be marked done by hand. The engine checks active membership, review policy, task binding and current evidence before advancing. Changed or unavailable evidence can block an active instance. Inspect the sources, cancel a stale instance and create a fresh graph. Finished graphs retain their historical outcomes. Use **Compare evidence** to compare two recorded entries line by line. Local rules record source references and digests, leaving the full draft in its original review.
+
+For example, use the following steps in a demo workspace. After saving, complete the assigned task in Work. Inspect the current revision before approving. Automated workflows require `revision` on every `flow_advance`. Replaying an old revision cannot advance a step twice.
+
+```json
+[
+  {"id":"work","title":"Wait for completion","automation":"task_done","actor":"cpo","task":"DEMO-1"},
+  {"id":"review","title":"Check the outcome","actor":"owner","after":["work"],"gate":true},
+  {"id":"record","title":"Collect evidence","actor":"owner","after":["review"],"automation":"collect"}
+]
+```
+
+Run `cargo test --locked -p engine --test workflow` to reproduce the restart and owner-gate check. Run `cargo test --locked -p planning workflow::` for source changes, rejection paths, permission loss, expiry, retry bounds and parallel joins.
 
 ## Release copy and manual delivery
 

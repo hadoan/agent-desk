@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useContext } from "react";
 import { ArrowDown, Plus, Trash2 } from "lucide-react";
 import {
   stamp,
@@ -9,9 +9,62 @@ import {
   type Snapshot,
 } from "./api";
 import { Badge, Field, Json } from "./ui";
-import { useText } from "./i18n";
+import { useText, Locale } from "./i18n";
 import { Submit, lineChanges } from "./Editor";
 
+const workflowText: Record<string, [string, string]> = {
+  "Completion rule": ["Abschlussregel", "Quy tắc hoàn thành"],
+  manual: ["Manueller Nachweis", "Bằng chứng thủ công"],
+  task_done: ["Aufgabe abgeschlossen", "Nhiệm vụ đã hoàn thành"],
+  approved_run: ["Geprüfter Entwurf", "Bản nháp được phê duyệt"],
+  collect: ["Nachweise zusammenführen", "Tổng hợp bằng chứng"],
+  "Manual evidence": ["Manueller Nachweis", "Bằng chứng thủ công"],
+  "Task completed": ["Aufgabe abgeschlossen", "Nhiệm vụ đã hoàn thành"],
+  "Draft approved": ["Entwurf genehmigt", "Bản nháp được phê duyệt"],
+  "Collect evidence": ["Nachweise zusammenführen", "Tổng hợp bằng chứng"],
+  "Existing evidence only. No agent starts automatically.": [
+    "Nur vorhandene Nachweise. Kein Agent startet automatisch.",
+    "Chỉ dùng bằng chứng hiện có. Không tự động chạy tác nhân.",
+  ],
+  "Awaiting local evidence": [
+    "Wartet auf lokalen Nachweis",
+    "Đang chờ bằng chứng cục bộ",
+  ],
+  "Compare evidence": ["Nachweise vergleichen", "So sánh bằng chứng"],
+  "First source": ["Erste Quelle", "Nguồn thứ nhất"],
+  "Second source": ["Zweite Quelle", "Nguồn thứ hai"],
+  "Evidence source": ["Nachweisquelle", "Nguồn bằng chứng"],
+  "Source changed or inaccessible. Check the original evidence before continuing.":
+    [
+      "Quelle geändert oder nicht verfügbar. Prüfen Sie zuerst die ursprünglichen Nachweise.",
+      "Nguồn đã thay đổi hoặc không truy cập được. Hãy kiểm tra bằng chứng gốc trước khi tiếp tục.",
+    ],
+  "Recorded by": ["Erfasst von", "Ghi nhận bởi"],
+  "local-rule": ["Lokale Regel", "Quy tắc cục bộ"],
+};
+function useWorkflowText() {
+  const lang = useContext(Locale);
+  const fallback = useText();
+  return (key: string) =>
+    lang === "en"
+      ? fallback(key)
+      : (workflowText[key]?.[lang === "de" ? 0 : 1] ?? fallback(key));
+}
+const modes = {
+  manual: "Manual evidence",
+  task_done: "Task completed",
+  approved_run: "Draft approved",
+  collect: "Collect evidence",
+};
+type Rule = keyof typeof modes;
+type SourceStep = Flow["steps"][number] & {
+  automation?: Rule;
+  task?: string;
+  run?: string;
+  source_digest?: string;
+  recorded_by?: string;
+  updated?: number;
+};
 const step = (id: string, after: string[]) => ({
   id,
   title: "",
@@ -19,10 +72,16 @@ const step = (id: string, after: string[]) => ({
   after,
   gate: false,
   when: "success",
+  automation: "manual" as Rule,
+  task: "",
+  run: "",
 });
-type GraphNode = ReturnType<typeof step> & { status?: string };
+type GraphNode = Pick<
+  SourceStep,
+  "id" | "gate" | "actor" | "after" | "when" | "title" | "automation"
+> & { status?: string };
 function Graph({ nodes }: { nodes: GraphNode[] }) {
-  const t = useText();
+  const t = useWorkflowText();
   // Both the builder and the engine keep parents before children.
   const levels = new Map<string, number>();
   const rows: GraphNode[][] = [];
@@ -51,6 +110,9 @@ function Graph({ nodes }: { nodes: GraphNode[] }) {
                   {n.id} · {n.title || n.actor}
                 </strong>
                 <small>{n.gate ? t("Human review") : n.actor}</small>
+                {n.automation && n.automation !== "manual" && (
+                  <small>{t(modes[n.automation])}</small>
+                )}
                 {n.after.length > 0 && (
                   <small>
                     {t("After")} {n.after.join(" + ")} · {t(n.when)}
@@ -65,6 +127,50 @@ function Graph({ nodes }: { nodes: GraphNode[] }) {
     </section>
   );
 }
+function CompareEvidence({ steps }: { steps: SourceStep[] }) {
+  const t = useWorkflowText();
+  const options = steps.filter((s) => s.evidence);
+  const [first, selectFirst] = useState("");
+  const [second, selectSecond] = useState("");
+  if (options.length < 2) return null;
+  const left = options.find((n) => n.id === first) ?? options[0];
+  const right =
+    options.find((n) => n.id === second && n.id !== left.id) ??
+    options.find((n) => n.id !== left.id)!;
+  return (
+    <details>
+      <summary>{t("Compare evidence")}</summary>
+      <div className="fields">
+        <label>
+          {t("First source")}
+          <select value={left.id} onChange={(e) => selectFirst(e.target.value)}>
+            {options.map((n) => (
+              <option key={n.id} value={n.id}>
+                {n.id} · {n.title}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          {t("Second source")}
+          <select
+            value={right.id}
+            onChange={(e) => selectSecond(e.target.value)}
+          >
+            {options
+              .filter((n) => n.id !== left.id)
+              .map((n) => (
+                <option key={n.id} value={n.id}>
+                  {n.id} · {n.title}
+                </option>
+              ))}
+          </select>
+        </label>
+      </div>
+      <Json value={lineChanges(left.evidence, right.evidence)} />
+    </details>
+  );
+}
 export function Workflow({
   record: f,
   s,
@@ -74,7 +180,7 @@ export function Workflow({
   s: Snapshot;
   save: Save;
 }) {
-  const t = useText();
+  const t = useWorkflowText();
   const [steps, set] = useState([step("s1", [])]);
   function update(i: number, patch: Partial<ReturnType<typeof step>>) {
     set(
@@ -83,7 +189,14 @@ export function Workflow({
           ? {
               ...x,
               ...patch,
-              ...(patch.after?.length === 0 ? { when: "success" } : {}),
+              ...(patch.after?.length === 0
+                ? {
+                    when: "success",
+                    ...(x.automation === "collect"
+                      ? { automation: "manual" as Rule }
+                      : {}),
+                  }
+                : {}),
             }
           : x,
       ),
@@ -107,6 +220,9 @@ export function Workflow({
           )}
         </p>
         <Graph nodes={steps} />
+        <small>
+          {t("Existing evidence only. No agent starts automatically.")}
+        </small>
         {steps.map((a, i) => (
           <div
             className="node"
@@ -128,9 +244,11 @@ export function Workflow({
             <label>
               {t("Agent")}
               <select
-                disabled={a.gate}
+                disabled={a.gate || a.automation === "collect"}
                 value={a.actor}
-                onChange={(e) => update(i, { actor: e.target.value })}
+                onChange={(e) =>
+                  update(i, { actor: e.target.value, task: "", run: "" })
+                }
               >
                 {s.agents
                   .filter((x) => x.status === "active")
@@ -144,11 +262,96 @@ export function Workflow({
                 type="checkbox"
                 checked={a.gate}
                 onChange={(e) =>
-                  update(i, { gate: e.target.checked, actor: "owner" })
+                  update(i, {
+                    gate: e.target.checked,
+                    actor: "owner",
+                    automation: "manual",
+                    task: "",
+                    run: "",
+                  })
                 }
               />
               {t("Human review")}
             </label>
+            {!a.gate && (
+              <label>
+                {t("Completion rule")}
+                <select
+                  value={a.automation}
+                  onChange={(e) => {
+                    const automation = e.target.value as Rule;
+                    update(i, {
+                      automation,
+                      actor: automation === "collect" ? "owner" : a.actor,
+                      when: "success",
+                      task: "",
+                      run: "",
+                    });
+                  }}
+                >
+                  {Object.entries(modes)
+                    .filter(
+                      ([mode]) => mode !== "collect" || a.after.length > 0,
+                    )
+                    .map(([mode, label]) => (
+                      <option key={mode} value={mode}>
+                        {t(label)}
+                      </option>
+                    ))}
+                </select>
+              </label>
+            )}
+            {(a.automation === "approved_run" ||
+              a.automation === "task_done") && (
+              <label>
+                {t("Task")}
+                <select
+                  required
+                  value={a.task}
+                  onChange={(e) => update(i, { task: e.target.value, run: "" })}
+                >
+                  <option value="">—</option>
+                  {s.tasks
+                    .filter(
+                      (task) =>
+                        task.owner === a.actor &&
+                        ["claimed", "done"].includes(task.status),
+                    )
+                    .map((task) => (
+                      <option key={task.id} value={task.id}>
+                        {task.id} · {task.title}
+                      </option>
+                    ))}
+                </select>
+              </label>
+            )}
+            {a.automation === "approved_run" && (
+              <label>
+                {t("Evidence source")}
+                <select
+                  required
+                  value={a.run}
+                  onChange={(e) => update(i, { run: e.target.value })}
+                >
+                  <option value="">—</option>
+                  {s.runs
+                    .filter(
+                      (run) =>
+                        run.task === a.task &&
+                        run.agent === a.actor &&
+                        run.status === "succeeded" &&
+                        (run.decision === "delivered" ||
+                          (["pending", "approved"].includes(run.decision) &&
+                            run.expires * 1000 > Date.now())),
+                    )
+                    .map((run) => (
+                      <option key={run.id} value={run.id}>
+                        {run.id} · {run.destination} · {t(run.decision)}
+                      </option>
+                    ))}
+                </select>
+              </label>
+            )}
             {i > 0 && (
               <div className="actions">
                 {t("After")}
@@ -168,7 +371,7 @@ export function Workflow({
                     {x.id}
                   </label>
                 ))}
-                {!!a.after.length && (
+                {!!a.after.length && a.automation === "manual" && (
                   <select
                     aria-label={t("Condition")}
                     value={a.when}
@@ -208,17 +411,29 @@ export function Workflow({
             <Plus />
             {t("Add step")}
           </button>
-          <button className="primary">{t("Save")}</button>
+          <button disabled={s.paused} className="primary">
+            {t("Save")}
+          </button>
         </div>
       </form>
     );
+  const blocked = (f as Flow & { blocked?: string }).blocked;
   return (
     <>
       <h3>
         {f.name} · v{f.revision} <Badge>{f.status}</Badge>
       </h3>
       <Graph nodes={f.steps} />
-      {f.steps.map((a) => (
+      {blocked && (
+        <p className="warn" role="alert">
+          {t(
+            "Source changed or inaccessible. Check the original evidence before continuing.",
+          )}{" "}
+          {blocked}
+        </p>
+      )}
+      <CompareEvidence steps={f.steps} />
+      {f.steps.map((a: SourceStep) => (
         <div
           key={a.id}
           className="node"
@@ -236,7 +451,24 @@ export function Workflow({
           <strong>
             {a.id} · {a.title} · {a.actor} <Badge>{a.status}</Badge>
           </strong>
+          {a.automation && a.automation !== "manual" && (
+            <>
+              <p>
+                {t(modes[a.automation])} · {a.task} {a.run}
+              </p>
+              {a.source_digest && <small>{a.source_digest}</small>}
+              {a.status === "ready" && f.status === "active" && (
+                <p>{t("Awaiting local evidence")}</p>
+              )}
+            </>
+          )}
           {a.evidence && <Json value={a.evidence} />}
+          {a.recorded_by && (
+            <small>
+              {t("Recorded by")} · {t(a.recorded_by)}{" "}
+              {a.updated ? stamp(a.updated) : ""}
+            </small>
+          )}
           {!!a.failures?.length && (
             <details>
               <summary>
@@ -247,32 +479,40 @@ export function Workflow({
               ))}
             </details>
           )}
-          {a.status === "ready" && f.status === "active" && (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                const button = (e.nativeEvent as SubmitEvent).submitter;
-                if (!(button instanceof HTMLButtonElement)) return;
-                void save("flow_advance", {
-                  id: f.id,
-                  step: a.id,
-                  evidence: values(e.currentTarget).evidence,
-                  decision: button.value,
-                  revision: String(f.revision),
-                });
-              }}
-            >
-              <Field name="evidence" label="Evidence" required />
-              <div className="actions">
-                <button className="primary" value={a.gate ? "approve" : "done"}>
-                  {t(a.gate ? "Approve" : "Done")}
-                </button>
-                <button value={a.gate ? "reject" : "retry"}>
-                  {t(a.gate ? "Reject" : "Retry")}
-                </button>
-              </div>
-            </form>
-          )}
+          {a.status === "ready" &&
+            f.status === "active" &&
+            (!a.automation || a.automation === "manual") &&
+            !s.paused &&
+            !blocked && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const button = (e.nativeEvent as SubmitEvent).submitter;
+                  if (!(button instanceof HTMLButtonElement)) return;
+                  void save("flow_advance", {
+                    id: f.id,
+                    step: a.id,
+                    evidence: values(e.currentTarget).evidence,
+                    decision: button.value,
+                    revision: String(f.revision),
+                  });
+                }}
+              >
+                <Field name="evidence" label="Evidence" required />
+                <div className="actions">
+                  <button
+                    className="primary"
+                    value={a.gate ? "approve" : "done"}
+                  >
+                    {t(a.gate ? "Approve" : "Done")}
+                  </button>
+                  {!a.gate && (a.failures?.length ?? 0) < 2 && (
+                    <button value="retry">{t("Retry")}</button>
+                  )}
+                  <button value="reject">{t("Reject")}</button>
+                </div>
+              </form>
+            )}
         </div>
       ))}
       {f.status === "active" && (

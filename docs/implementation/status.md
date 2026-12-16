@@ -134,3 +134,7 @@ Shortcut registration, collision, release and persistence and explicit sign-in s
 ## Supervised restricted modules · P4 / AD-02, AD-05, AD-10
 
 Settings and CLI support a digest-pinned local module on an unscheduled Manual handoff. No native executable or external service is contacted. cargo test --locked -p engine --test restricted passed for pin mismatch, stale context, approval replay, hard budget and draft review. Both Connections UI tests passed, including digest mismatch. pwsh -NoProfile -File scripts/restricted.ps1 passed through a real Windows broker with PID 33040 and returned the reviewed fixture as a pending draft. See docs/restricted.md. Native CLI hooks, credentials, sandboxing and live calls remain unverified.
+
+## Local workflow evidence · P6
+
+Verified task completion, reviewed-run and evidence collection rules with explicit manual gates. No model or remote write is launched. The engine checks current local references and policy before advancing. Five workflow rule tests, an engine persistence test and 11 App and Planning UI tests passed, with Clippy, TypeScript and ESLint. See docs/planning.md.
