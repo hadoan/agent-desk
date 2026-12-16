@@ -1,4 +1,5 @@
 //! Owner state windows. These tests run on every supported OS.
+mod history;
 use contracts::{Note, Request, Run, Task};
 use engine::{Answer, Desk};
 use serde_json::{Value, json};
