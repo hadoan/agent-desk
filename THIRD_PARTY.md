@@ -17,6 +17,13 @@ node scripts/inventory.mjs
 if ($LASTEXITCODE) {throw 'inventory'}
 ```
 
+After refreshing the inventory and rebuilding all four Windows files, run `node scripts/sbom.mjs` from the repository root. This offline generator writes two [CycloneDX 1.6](https://cyclonedx.org/docs/1.6/json/) JSON documents under target/release.
+
+- `source.cdx.json` lists the Windows Rust inventory and production frontend dependencies with package URLs. It preserves each reported license string in agentdesk:reported-license, including legacy syntax. This is a flat list without transitive edges.
+- `artifacts.cdx.json` gives release file names, version and SHA-256 values for the desktop, installer, CLI and team server. It covers the four complete files. It does not enumerate resources inside the installer.
+
+The [official schema](https://raw.githubusercontent.com/CycloneDX/specification/1.6/schema/bom-1.6.schema.json) is suitable for independent validation. The reports exclude build paths and generation times for repeatability. They establish inventory and file identity only. Keep the redistribution review separate.
+
 With a reviewed Syft installation use `syft dir:. -o cyclonedx-json=target/source.cdx.json` on a clean locked checkout for a source SBOM. Generate an additional SBOM of staged release files. Review generated identifiers and paths before sharing.
 
 ## Verify the local Windows artifacts

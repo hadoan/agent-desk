@@ -367,3 +367,7 @@ scripts/replies.ps1 passed against the debug and release CLI with a fresh privat
 ## Credential marker regression · P3 / P10 / AD-14
 
 The first artifact check flagged a 52-byte sequence in all three executables. It consisted entirely of two credential detection prefixes followed by the compiled field and display strings Retention, days, until, pinned, false and Extracts. Added explicit line separators to the marker table, plus EC private key and classic GitHub token detection. The case-insensitive detection regression passed. All four rebuilt artifacts passed the unchanged scripts/artifacts.ps1. This is a direct-byte scan with known patterns and does not prove absence of all private data.
+
+## Windows inventory and release file manifest · P10 / AD-14
+
+Regenerated Windows cargo metadata offline and frontend production licenses. The dependency table and frontend notices were unchanged. The separate notice bundle covered 407 Rust packages, 755 references, 282 texts and zero missing packages. The new offline script node scripts/sbom.mjs produced target/release/source.cdx.json with 416 components including nine frontend packages and target/release/artifacts.cdx.json with four files. Both passed [CycloneDX 1.6](https://cyclonedx.org/docs/1.6/json/) Draft 7 schema validation against the published schema (SHA-256 3e92dddbc30cf7f6a02b80f0942b1a4cfd4fb1c26f1dfc4310afa9d613cafb93). Checked unique component references and rehashed all four release files independently. Repeated generation produced identical bytes. See [inventory limits](../../THIRD_PARTY.md).
