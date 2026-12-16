@@ -1,0 +1,33 @@
+.pilot-table {
+  overflow-x: auto;
+  margin: 0.7rem 0;
+}
+.pilot-table table {
+  width: 100%;
+  min-width: 32rem;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.pilot-table th,
+.pilot-table td {
+  text-align: right;
+  padding: 0.45rem 0.65rem;
+  border-bottom: 1px solid currentColor;
+  border-bottom-color: color-mix(in srgb, currentColor 16%, transparent);
+}
+.pilot-table th:first-child {
+  text-align: left;
+}
+.pilot-table td small,
+.pilot-table th small {
+  display: block;
+  font-weight: 400;
+  margin-top: 0.15rem;
+}
+.pilot-table th small {
+  max-width: 16rem;
+  margin-left: auto;
+}
+.pilot-table td:last-child {
+  font-weight: 600;
+}

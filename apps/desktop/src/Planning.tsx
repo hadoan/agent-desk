@@ -11,6 +11,7 @@ import {
 import { Badge, Field, Json } from "./ui";
 import { useText, Locale } from "./i18n";
 import { Submit, lineChanges } from "./Editor";
+import { DeliveryMetrics, MetricFields } from "./Pilot";
 
 const workflowText: Record<string, [string, string]> = {
   "Completion rule": ["Abschlussregel", "Quy tắc hoàn thành"],
@@ -666,20 +667,14 @@ export function Publication({
           label="Record receipt"
         >
           <Field name="receipt" label="Receipt" required />
-          <Field name="qualified" label="Qualified responses" kind="number" />
-          <Field
-            name="prepared_minutes"
-            label="Preparation (min)"
-            kind="number"
-          />
-          <Field name="review_minutes" label="Review (min)" kind="number" />
-          <Field name="corrections" label="Corrections" kind="number" />
+          <MetricFields />
         </Submit>
       )}
       {p.receipt && (
-        <p>
-          {p.receipt} · {t("Qualified responses")} {p.qualified ?? t("Unknown")}
-        </p>
+        <>
+          <p>{t("Receipt")} · {p.receipt}</p>
+          <DeliveryMetrics record={p} save={save} />
+        </>
       )}
       <details>
         <summary>{t("History")}</summary>

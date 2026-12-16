@@ -249,6 +249,7 @@ impl Desk {
             }
             "team-call" if actor == "owner" => return self.team_call(args).await,
             "post_list" => return Ok(state.board.post_list()),
+            "post_report" if actor == "owner" => return Ok(state.board.pilot(time)),
             "worker-status" => return Ok(json!({"worker":state.worker})),
             "tasks" => return Ok(json!(state.data.tasks)),
             "reviews" => {

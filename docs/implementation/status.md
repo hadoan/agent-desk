@@ -146,3 +146,7 @@ Separate owner approval binds one future Manual schedule slot, task, module dige
 ## Activity history · P5 / P10 / AD-11
 
 Migration 4 adds bounded display windows, pagination, private JSON export, confirmed clearing and recovery. The source audit and business records remain. cargo test --locked -p engine --test activity --test upgrade passed three tests. ActivityHistory and App passed 11 tests. Clippy, TypeScript, lint and an isolated CLI walkthrough passed. See docs/activity.md.
+
+## Two-week reporting · P8 / AD-09
+
+Outbox compares two consecutive fourteen-day periods using delivery receipts and explicit owner observations. Coverage distinguishes unknowns from zeros. Corrections preserve original receipt and copy. Two marketing tests, a SQLite pilot test and 14 frontend tests passed, with Clippy, TypeScript and ESLint. No recipients or external services were contacted. See docs/pilot.md.

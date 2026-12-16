@@ -146,6 +146,7 @@ fn allowed(action: &str) -> bool {
             | "post_edit"
             | "post_decide"
             | "post_receipt"
+            | "post_metrics"
             | "post_report"
     )
 }

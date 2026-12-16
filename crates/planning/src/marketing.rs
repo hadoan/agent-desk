@@ -28,12 +28,20 @@ pub struct Post {
     pub submitted: Option<i64>,
     pub decided: Option<i64>,
     pub delivered: Option<i64>,
+    #[serde(default)]
+    pub measurements: Vec<MeasurementChange>,
     pub history: Vec<Decision>,
     #[serde(default)]
     pub revisions: Vec<CopyRevision>,
     /// Absent on local owner attestations, including older workspaces.
     #[serde(default)]
     pub team: Option<ReleaseRecord>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct MeasurementChange {
+    pub actor: String,
+    pub at: i64,
+    pub previous: Value,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -107,6 +115,7 @@ impl Post {
             submitted: None,
             decided: None,
             delivered: None,
+            measurements: vec![],
             history: vec![],
             revisions: vec![],
             team: None,
@@ -200,6 +209,55 @@ impl Post {
             {
                 return Err("receipt requires the approving reviewer".into());
             }
+        }
+        if action == "post_metrics" {
+            if actor != "owner"
+                || self.team.is_some()
+                || self.status != Delivered
+                || self.receipt.is_empty()
+                || self.delivered.is_none_or(|t| t > now)
+                || self.measurements.len() >= 64
+                || required(args, "fingerprint", 64)? != self.fingerprint
+                || self.digest(workspace) != self.fingerprint
+                || required(args, "measurement_version", 4)? != self.measurements.len().to_string()
+            {
+                return Err("unavailable or stale delivery measurements".into());
+            }
+            let update = |key: &str, current| {
+                if args.contains_key(key) {
+                    metric(args, key)
+                } else {
+                    Ok(current)
+                }
+            };
+            let next = (
+                update("qualified", self.qualified)?,
+                update("prepared_minutes", self.prepared_minutes)?,
+                update("review_minutes", self.review_minutes)?,
+                update("corrections", self.corrections)?,
+            );
+            if next
+                == (
+                    self.qualified,
+                    self.prepared_minutes,
+                    self.review_minutes,
+                    self.corrections,
+                )
+            {
+                return Err("measurements unchanged".into());
+            }
+            self.measurements.push(MeasurementChange{
+                actor:actor.into(),at:now,
+                previous:json!({"qualified":self.qualified,"prepared_minutes":self.prepared_minutes,
+                    "review_minutes":self.review_minutes,"corrections":self.corrections})
+            });
+            (
+                self.qualified,
+                self.prepared_minutes,
+                self.review_minutes,
+                self.corrections,
+            ) = next;
+            return Ok(());
         }
         if self.status == Delivered {
             return Err("receipt already recorded".into());
@@ -396,10 +454,8 @@ impl Board {
             self.posts.push(post);
             return Ok(json!({"id":id}));
         }
-        if action == "post_report" {
-            return Ok(
-                json!({"previous":self.window(now.saturating_sub(14*DAY)),"current":self.window(now)}),
-            );
+        if action == "post_report" && actor == "owner" {
+            return Ok(self.pilot(now));
         }
         let id = required(args, "id", 64)?;
         if action == "post_receipt"
@@ -424,28 +480,65 @@ impl Board {
         Ok(json!({"id":id,"status":p.status,"revision":p.revision,"fingerprint":p.fingerprint}))
     }
 
+    pub fn pilot(&self, now: i64) -> Value {
+        let previous = self.window(now.saturating_sub(14 * DAY));
+        let current = self.window(now);
+        let mut delta = json!({});
+        let mut mean_delta = json!({});
+        for key in [
+            "qualified",
+            "prepared_minutes",
+            "review_minutes",
+            "corrections",
+            "approval_seconds",
+        ] {
+            delta[key] = json!(
+                current[key]
+                    .as_i64()
+                    .zip(previous[key].as_i64())
+                    .map(|(new, old)| new - old)
+            );
+            mean_delta[key] = json!(
+                current["mean"][key]
+                    .as_f64()
+                    .zip(previous["mean"][key].as_f64())
+                    .map(|(new, old)| new - old)
+            );
+        }
+        json!({"previous":previous,"current":current,"delta":delta,"mean_delta":mean_delta})
+    }
+
     fn window(&self, end: i64) -> Value {
         let start = end.saturating_sub(14 * DAY);
         let entries = self
             .posts
             .iter()
-            .filter(|p| p.delivered.is_some_and(|t| t > start && t <= end))
+            .filter(|p| {
+                p.status == PostStatus::Delivered
+                    && !p.receipt.is_empty()
+                    && p.delivered.is_some_and(|t| t > start && t <= end)
+            })
             .collect::<Vec<_>>();
-        let sum = |f: fn(&Post) -> Option<u64>| {
-            if entries.is_empty() {
-                None
-            } else {
-                entries.iter().map(|p| f(p)).sum::<Option<u64>>()
-            }
+        let mut result = json!({"from_exclusive":start, "through":end, "deliveries":entries.len(),
+            "ids":entries.iter().map(|p|&p.id).collect::<Vec<_>>(),
+            "coverage":{},"mean":{}});
+        let mut measure = |key: &str, read: fn(&Post) -> Option<u64>| {
+            let values = entries.iter().filter_map(|p| read(p)).collect::<Vec<_>>();
+            let complete = !entries.is_empty() && entries.len() == values.len();
+            let total = complete.then(|| values.iter().sum::<u64>());
+            result[key] = json!(total);
+            result["coverage"][key] = json!(values.len());
+            result["mean"][key] = json!(total.map(|sum| sum as f64 / entries.len() as f64));
         };
-        json!({
-            "from_exclusive":start, "through":end, "deliveries":entries.len(),
-            "qualified":sum(|p|p.qualified.map(u64::from)),
-            "prepared_minutes":sum(|p|p.prepared_minutes.map(u64::from)),
-            "review_minutes":sum(|p|p.review_minutes.map(u64::from)),
-            "corrections":sum(|p|p.corrections.map(u64::from)),
-            "approval_seconds":sum(|p|u64::try_from(p.decided?.checked_sub(p.submitted?)?).ok()),
-        })
+        measure("qualified", |p| p.qualified.map(u64::from));
+        measure("prepared_minutes", |p| p.prepared_minutes.map(u64::from));
+        measure("review_minutes", |p| p.review_minutes.map(u64::from));
+        measure("corrections", |p| p.corrections.map(u64::from));
+        measure("approval_seconds", |p| {
+            let delay = p.decided?.checked_sub(p.submitted?)?;
+            (0..2 * DAY).contains(&delay).then_some(delay as u64)
+        });
+        result
     }
 }
 

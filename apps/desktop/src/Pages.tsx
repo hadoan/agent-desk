@@ -34,6 +34,7 @@ import { Appearance } from "./Preferences";
 import { Permissions } from "./Permissions";
 import { Connections, Spending } from "./Connections";
 import { Engineering } from "./Engineering";
+import { Pilot } from "./Pilot";
 import { Team } from "./Team";
 import { Brief, DecisionRow, decisions } from "./Brief";
 import { ActivityHistory } from "./ActivityHistory";
@@ -574,13 +575,13 @@ export function Pages({
         {page === "Activity" && modes("Activity", "History")}
       </div>
       {page === "Outbox" && (
-        <p className="warn">
-          <TriangleAlert />
-          {t("Manual delivery only")}
-          <button onClick={() => save("post_report")}>
-            {t("14-day report")}
-          </button>
-        </p>
+        <>
+          <p className="warn">
+            <TriangleAlert />
+            {t("Manual delivery only")}
+          </p>
+          <Pilot key={workspace} workspace={workspace} posts={s.board.posts} open={open}/>
+        </>
       )}
       {page === "Schedules" && (
         <details>
