@@ -239,8 +239,11 @@ async fn coalesced_handoffs_move_the_archive_boundary_and_keep_run_evidence() ->
     let owner = f.compare(search("sender", 0)).await?;
     assert_eq!(ids(&owner, "tasks"), ["ticket-0", "tail"]);
     assert_eq!(owner["tasks"][1]["title"], "final-marker");
-    assert_eq!(owner["messages"][0]["text"], "Straße second-transfer");
-    assert_eq!(owner["messages"][1]["id"], new_id);
+    assert_eq!(owner["messages"][0]["text"], "Straße first-transfer");
+    assert_eq!(owner["messages"][0]["sender"], "sender");
+    assert_eq!(owner["messages"][1]["text"], "Straße second-transfer");
+    assert_eq!(owner["messages"][1]["agent"], "sender");
+    assert_eq!(owner["messages"][2]["id"], new_id);
     let handoffs = f.compare(json!({"view":"handoffs","offset":"48"})).await?;
     assert_eq!(handoffs["messages"][0]["text"], "Straße first-transfer");
     assert_eq!(handoffs["messages"][1]["text"], "Straße second-transfer");

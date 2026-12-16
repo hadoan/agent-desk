@@ -30,6 +30,41 @@ mod tools;
 pub use snapshot::*;
 pub use tools::*;
 
+#[derive(Clone, Debug, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct DraftDecision {
+    pub actor: String,
+    #[ts(type = "number")]
+    pub at: i64,
+    pub decision: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct DraftRevision {
+    pub fingerprint: String,
+    pub text: String,
+    pub destination: String,
+    pub editor: String,
+    #[ts(type = "number")]
+    pub edited_at: i64,
+    pub decision: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub review: Option<DraftDecision>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct DraftHistory {
+    pub id: String,
+    pub fingerprint: String,
+    pub revisions: Vec<DraftRevision>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub review: Option<DraftDecision>,
+}
+
 #[derive(Debug, Deserialize, Serialize, TS)]
 #[serde(deny_unknown_fields)]
 pub struct Ack {
@@ -321,6 +356,7 @@ replies! {
     Unschedule => Ack,
     Cancel => Ack,
     Edit => Ack,
+    DraftHistory => DraftHistory,
     Result => Ack,
     Receipt => Ack,
     Quit => (),
@@ -411,6 +447,9 @@ pub(super) fn declarations() -> String {
         PublisherKeys::decl(),
         BillingMatch::decl(),
         BillingReview::decl(),
+        DraftHistory::decl(),
+        DraftDecision::decl(),
+        DraftRevision::decl(),
         Ack::decl(),
         Receipt::decl(),
         Backup::decl(),

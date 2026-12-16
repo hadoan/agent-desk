@@ -49,7 +49,7 @@ def archive(root, revision):
     return digest.digest()
 
 
-def check_write(root, counts, base, rid, key, step):
+def check_write(root, counts, base, rid, key, step, history=False):
     # No scheduler is running. Each process exits before this read-only check.
     # The worker commits running and succeeded in separate transactions.
     with reader(root) as db:
@@ -89,10 +89,20 @@ def check_write(root, counts, base, rid, key, step):
                 (base,),
             )
         }
+    if history and step == 4:
+        evidence = fields.pop(("draft_history", rid, version))
+        record = records[("runs", counts["runs"], rid, version)]
+        assert evidence["id"] == rid and evidence["fingerprint"] == record["fingerprint"]
+        assert evidence["revisions"] == []
+        assert evidence["review"]["actor"] == "owner"
+        assert evidence["review"]["decision"] == record["decision"]
+    actual = json.loads(current)
+    if history:
+        assert actual.pop("draft_history", 0) == counts["keys"] + int(step == 4)
     updated = counts.copy()
     for kind, *_ in [*records, *fields]:
         updated[kind] += 1
-    assert updated == json.loads(current)
+    assert updated == actual
     run = records.pop(("runs", counts["runs"], rid, version))
     assert run["id"] == rid and run["task"] == run_search.TASK
     assert fields.pop(("bindings", rid, base + 1)) == "brief"
@@ -132,10 +142,11 @@ def cycle(client, base, counts, index, decision):
     started, enqueue_ms = call(*client, *request)
     rid = started["id"]
     assert UUID(rid).version == 4
-    queued, _ = check_write(client[1], counts, base, rid, key, 1)
+    history = client[0] == CANDIDATE
+    queued, _ = check_write(client[1], counts, base, rid, key, 1, history)
     result, worker_ms = call(*client, "worker", "once")
     assert result == {"id": rid, "status": "succeeded"}
-    draft, _ = check_write(client[1], counts, base, rid, key, 3)
+    draft, _ = check_write(client[1], counts, base, rid, key, 3, history)
     assert queued["input"] == draft["input"]
     reply, decision_ms = call(
         *client,
@@ -146,7 +157,7 @@ def cycle(client, base, counts, index, decision):
         f"decision={decision}",
     )
     assert reply == {"ok": True}
-    reviewed, updated = check_write(client[1], counts, base, rid, key, 4)
+    reviewed, updated = check_write(client[1], counts, base, rid, key, 4, history)
     assert reviewed == dict(draft, decision=decision)
     if index == 0:
         assert call(*client, *request)[0] == started
@@ -157,7 +168,7 @@ def cycle(client, base, counts, index, decision):
 def measure(pair, control):
     schemas = (11, 11 if control else 12)
     for (cli, root), schema, version in zip(
-        pair, schemas, ("0.1.15", "0.1.15" if control else "0.1.18"), strict=True
+        pair, schemas, ("0.1.15", "0.1.15" if control else "0.1.19"), strict=True
     ):
         info, _ = call(cli, root, "doctor")
         assert (info["version"], info["schema"], info["health"]) == (

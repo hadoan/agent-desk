@@ -114,6 +114,7 @@ fn allowed(action: Action) -> bool {
             | Action::Unschedule
             | Action::Cancel
             | Action::Edit
+            | Action::DraftHistory
             | Action::Result
             | Action::Decide
             | Action::Receipt

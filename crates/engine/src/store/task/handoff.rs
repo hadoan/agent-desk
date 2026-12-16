@@ -26,7 +26,7 @@ pub(in crate::store) async fn prior(
     let rows: Vec<(String, String)> = sqlx::query_as(
         "SELECT record_id,payload FROM workspace_records INDEXED BY messages_by_task
          WHERE slug=? AND kind='messages' AND json_extract(payload,'$.task')=?
-         ORDER BY position LIMIT ?",
+         ORDER BY position DESC LIMIT ?",
     )
     .bind(w)
     .bind(task)
@@ -35,6 +35,7 @@ pub(in crate::store) async fn prior(
     .await
     .map_err(err)?;
     rows.into_iter()
+        .rev()
         .map(|(id, body)| {
             let message: Message = serde_json::from_str(&body).map_err(err)?;
             if message.id != id || message.task != task {

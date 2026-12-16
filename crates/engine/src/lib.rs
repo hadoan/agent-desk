@@ -4,6 +4,7 @@ mod activity;
 mod broker;
 mod connections;
 mod domain;
+mod draft_history;
 mod engineering;
 mod execution;
 mod knowledge;
@@ -180,6 +181,9 @@ impl Desk {
             return self.snapshot_page(&w, &args).await;
         }
         if actor == "owner" {
+            if a == Action::DraftHistory {
+                return self.draft_history(&w, &args).await;
+            }
             if a == Action::Ack
                 && let Some(result) = self.acknowledge(&w, &args).await?
             {
@@ -473,7 +477,10 @@ impl Desk {
                         .collect::<Vec<_>>()
                 ));
             }
-            Action::Brief => return Ok(state.brief()),
+            Action::Brief => {
+                let events = self.activity_rows(&w, v.saturating_add(1), 250).await?;
+                return Ok(state.brief(time, &events));
+            }
             Action::ExportTemplate => {
                 return Ok(json!(planning::export_template(
                     &state.data.agents,

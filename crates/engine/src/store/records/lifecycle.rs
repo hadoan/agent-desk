@@ -330,6 +330,14 @@ async fn fill(
             .bind(w).bind(&keys).fetch_all(&mut *db).await.map_err(err)?;
         root["scheduled"] = json!(scheduled);
     }
+    if let RunRead::Record(Action::Edit | Action::Decide | Action::DraftHistory, id) = mode {
+        let row: Option<String> = sqlx::query_scalar(
+            "SELECT payload FROM workspace_fields WHERE slug=? AND kind='draft_history' AND field=?")
+            .bind(w).bind(id).fetch_optional(&mut *db).await.map_err(err)?;
+        if let Some(raw) = row {
+            root["draft_history"][id] = serde_json::from_str(&raw).map_err(err)?;
+        }
+    }
     let mut attempts = Vec::new();
     if matches!(
         mode,
@@ -668,6 +676,17 @@ mod tests {
             .await?["id"]
             .clone();
         desk.tick("desk").await?;
+        // Simulate a normalized database from before edit evidence was
+        // introduced. There is no map or count in its schema 12 header.
+        sqlx::query("UPDATE spaces SET snapshot=json_remove(snapshot,'$.draft_history')")
+            .execute(&desk.pool)
+            .await
+            .map_err(err)?;
+        sqlx::query("UPDATE workspace_layout SET counts=json_remove(counts,'$.draft_history')")
+            .execute(&desk.pool)
+            .await
+            .map_err(err)?;
+        assert!(desk.load("desk").await?.unwrap().0.draft_history.is_empty());
         for decision in ["changes", "approved"] {
             if decision == "approved" {
                 desk.call(call(
@@ -687,6 +706,22 @@ mod tests {
         }
         let (full, v) = desk.load("desk").await?.unwrap();
         assert_eq!(full.data.runs[1].decision, "approved");
+        let history = &full.draft_history[id.as_str().unwrap()];
+        assert_eq!(history.revisions.len(), 1);
+        assert_eq!(
+            history.revisions[0].review.as_ref().unwrap().decision,
+            "changes"
+        );
+        assert_eq!(history.review.as_ref().unwrap().decision, "approved");
+        let evidence = desk
+            .call(call(
+                "draft-history",
+                json!({"id":id,"fingerprint":full.data.runs[1].fingerprint}),
+            ))
+            .await?;
+        assert_eq!(evidence, json!(history));
+        let public = desk.load_for_projection("desk").await?.unwrap().0;
+        assert!(public.draft_history.is_empty());
         assert_eq!(full.leases["unrelated"], 12);
         assert_eq!(v, 7);
         let (n,idle,safe,base):(i64,bool,bool,i64)=sqlx::query_as(

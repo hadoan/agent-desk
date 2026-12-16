@@ -42,6 +42,7 @@ const MAPS: &[&str] = &[
     "/pins",
     "/grants",
     "/deciders",
+    "/draft_history",
     "/ledger/roles",
     "/ledger/entries",
 ];
@@ -50,6 +51,14 @@ fn name(path: &str) -> &str {
     path.rsplit('/').next().unwrap_or_default()
 }
 type Counts = BTreeMap<String, usize>;
+// Early schema 12 manifests have neither a placeholder nor a count.
+// Only this exact pair is optional. Unexpected rows still fail validation.
+fn legacy_drafts(root: &mut Value, counts: &mut Counts) {
+    if root.get("draft_history").is_none() && !counts.contains_key("draft_history") {
+        root["draft_history"] = Value::Null;
+        counts.insert("draft_history".into(), 0);
+    }
+}
 // The manifest and the selected records must describe the same transaction.
 // record_changes covers the position (part of the WITHOUT ROWID primary key).
 // With unique nonnegative positions, count and maximum detect any gaps.
@@ -61,6 +70,7 @@ async fn validate(
 ) -> Answer<(Value, usize, usize, usize)> {
     let mut root: Value = serde_json::from_str(body).map_err(err)?;
     let mut expected: Counts = serde_json::from_str(counts).map_err(err)?;
+    legacy_drafts(&mut root, &mut expected);
     let tasks = *expected.get("tasks").ok_or(INVALID)?;
     let messages = *expected.get("messages").ok_or(INVALID)?;
     let runs = *expected.get("runs").ok_or(INVALID)?;
@@ -287,6 +297,7 @@ pub(super) async fn read(
 ) -> Answer<Company> {
     let mut root: Value = serde_json::from_str(body).map_err(err)?;
     let mut counts: Counts = serde_json::from_str(counts).map_err(err)?;
+    legacy_drafts(&mut root, &mut counts);
     for &path in ARRAYS {
         let slot = root.pointer_mut(path).ok_or(INVALID)?;
         if !slot.is_null() {
@@ -368,10 +379,11 @@ pub(super) async fn read(
 
     let fields: Vec<(String, String)> = sqlx::query_as(
         "SELECT kind,group_concat(json_quote(field)||':'||payload,',') FROM
-         (SELECT kind,field,payload FROM workspace_fields WHERE slug=? ORDER BY kind,field)
+         (SELECT kind,field,payload FROM workspace_fields WHERE slug=? AND (? OR kind<>'draft_history') ORDER BY kind,field)
          GROUP BY kind",
     )
     .bind(w)
+    .bind(hashes.is_some())
     .fetch_all(&mut *db)
     .await
     .map_err(err)?;
@@ -381,6 +393,20 @@ pub(super) async fn read(
         let slot = root.pointer_mut(path).ok_or(INVALID)?;
         if !slot.is_null() {
             return Err(INVALID.into());
+        }
+        if kind == "draft_history" && hashes.is_none() {
+            let rows: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM workspace_fields WHERE slug=? AND kind='draft_history'",
+            )
+            .bind(w)
+            .fetch_one(&mut *db)
+            .await
+            .map_err(err)?;
+            if counts.remove(kind) != Some(rows as usize) {
+                return Err(INVALID.into());
+            }
+            *slot = json!({});
+            continue;
         }
         let raw = format!("{{{}}}", fields.remove(kind).unwrap_or_default());
         if let Some(hashes) = hashes.as_deref_mut() {

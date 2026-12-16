@@ -15,6 +15,7 @@ import {
 import { Alert, Badge, Field, Json } from "./ui";
 import { useEventText, useStamp, useText } from "./i18n";
 import { Workflow, Publication } from "./Planning";
+import { TaskHandoff } from "./TaskHandoff";
 import {
   AssessmentFields,
   ExpectedOutcome,
@@ -25,6 +26,7 @@ import { Supervise } from "./Connections";
 import { costFor, runtimeOf } from "./usage";
 import { MemoryEditor } from "./Memory";
 import { PublisherCheck } from "./PublisherCheck";
+import { DraftHistory } from "./DraftHistory";
 type Props = {
   workspace: string;
   s: Snapshot;
@@ -450,28 +452,9 @@ function Work({
               </button>
             </div>
           )}
-          <details>
-            <summary>{t("Hand off")}</summary>
-            <Submit
-              command={(pick) => [
-                "handoff",
-                { task: a.id, ...pick("agent", "due", "text") },
-              ]}
-              save={save}
-              label="Hand off"
-            >
-              <Field
-                name="agent"
-                label="Agent"
-                options={s.agents.map((x) => x.id)}
-                required
-              />
-              <Field name="due" label="Due" kind="date" />
-              <Field name="text" label="Message" kind="area" required />
-            </Submit>
-          </details>
         </>
       )}
+      <TaskHandoff key={a.id} s={s} task={a} save={save} />
       {s.runs
         .filter((r) => r.task === a.id)
         .reverse()
@@ -491,10 +474,12 @@ function Result({
   record: r,
   save,
   s,
+  workspace,
 }: {
   record: Run;
   save: Save;
   s: Snapshot;
+  workspace: string;
 }) {
   const stamp = useStamp();
   const t = useText();
@@ -572,6 +557,13 @@ function Result({
             {stamp(r.expires)} · {fingerprint}
           </small>
         </>
+      )}
+      {r.decision && fingerprint && (
+        <DraftHistory
+          key={JSON.stringify([workspace, id, fingerprint, r.decision])}
+          workspace={workspace}
+          run={r}
+        />
       )}
       {r.decision === "pending" && r.expires * 1000 > Date.now() && (
         <div className="actions">
@@ -1126,6 +1118,7 @@ export function Editor({ panel: p, s, workspace, open, save }: Props) {
           <Supervise {...{ s, workspace, save }} r={current ?? p.record} />
           <Result
             s={s}
+            workspace={workspace}
             record={
               current &&
               ["queued", "running", "supervising", "retry_wait"].includes(

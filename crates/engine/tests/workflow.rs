@@ -116,6 +116,12 @@ async fn research_join_requires_current_owner_decision_across_restart() {
     }
     drop(db);
     let db = open().await.unwrap();
+    let brief = db.call(action("brief", &[])).await.unwrap();
+    assert_eq!(
+        brief["decision"],
+        "Review workflow flow-1 · step decision · owner"
+    );
+    assert!(!brief.to_string().contains("Private links"));
     let mut approve = advance("decision", "Proceed with expiry");
     assert!(db.call(approve.clone()).await.is_err());
     approve.args.insert("revision".into(), "4".into());
@@ -127,6 +133,8 @@ async fn research_join_requires_current_owner_decision_across_restart() {
     drop(db);
     let db = open().await.unwrap();
     assert!(db.call(approve).await.is_err());
+    let settled = db.call(action("brief", &[])).await.unwrap();
+    assert_eq!(settled["decision"], "");
     let state = db.call(action("state", &[])).await.unwrap();
     let flow = &state["board"]["flows"][0];
     assert_eq!(flow["revision"], 6);

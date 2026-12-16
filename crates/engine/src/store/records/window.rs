@@ -482,6 +482,7 @@ impl Desk {
             Selection::Run(id) => activity::detail(&mut tx, w, &mut state, id).await?,
             Selection::Work(_) => {}
             Selection::Task(id) => {
+                state.data.messages = task::prior(&mut tx, w, id, messages as i64).await?;
                 let rows: Vec<String> = sqlx::query_scalar(
                     "SELECT payload FROM workspace_records INDEXED BY runs_by_task
                  WHERE slug=? AND kind='runs' AND json_extract(payload,'$.task')=?

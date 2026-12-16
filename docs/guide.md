@@ -1,6 +1,8 @@
 # Operating the local desk
 
-## Upgrade an existing desk to 0.1.18
+## Upgrade an existing desk to 0.1.19
+
+Version 0.1.19 stores handoff chains and the last eight superseded drafts per run. Backups include those drafts. Earlier clients can reject the new message fields or lose review history. Older handoffs remain readable. Start a new chain for them because their original sender and links are unknown.
 
 Version 0.1.18 adds optional input and output token counters, skill assessment evidence and billing reference hashes. Opening these workspaces in an older client can lose that evidence, re-enable an unreviewed revision or permit a repeated charge reference. Older records with no new fields remain readable.
 
@@ -133,8 +135,14 @@ For long task and agent selectors, filter by ID or type the complete ID to bring
 
 Press **Ctrl+K** and type part of a name, task ID, note or message. Results are grouped by section. Search ignores letter case and treats punctuation literally. An accented letter still differs from its unaccented form. The search covers current record values. Use Activity history for audit events.
 
-A new handoff transfers the task to its recipient and adds one unread message in the same workspace update. Search by the recipient ID to see the person or agent, matching tasks and messages. A previous recipient may still match an older message. Completed tasks cannot be handed off. The limit of 12 handoffs per task includes acknowledged messages.
-
-Acknowledging a handoff moves it into the acknowledged group. The message remains searchable by its text and ID. A new search keeps decisions and evidence linked to their current workspace revision.
-
 Open a result to fetch its details. If another action changes the workspace during loading, refresh before continuing. When editing a note, the editor keeps the revision you opened so a background refresh cannot silently replace more recent changes. See [indexed workspace reads](commands.md#indexed-workspace-reads) for the CLI and technical limits.
+
+### Hand off a task
+
+1. In **Work**, open an unfinished task and expand **Hand off**. Check **Sender**. This is the current assignee, or `owner` for unassigned work. The workspace owner initiates the transfer.
+2. Select an active human or agent as **Recipient**. Enter the **Proposed action** and an optional due date. Use **Evidence references** for document IDs or links the recipient is allowed to see. Keep credentials out of the message.
+3. Leave **Override acceptance criteria** blank to use the task criteria, or specify criteria for this handoff only. The limits are 2,048 UTF-8 bytes for references and 4,096 for criteria.
+4. To continue the latest linked message addressed to the current assignee, review it and choose **Continue this handoff chain**. Otherwise the transfer starts a new chain. A chain can contain eight messages. Each task allows twelve handoffs in total, including acknowledged messages.
+5. Choose **Hand off**. The transfer and unread Inbox message are saved together. If the task or selected parent changes while you are writing, check the updated details. **Use current task and clear chain selection** keeps the draft text and recipient. Select the chain again if appropriate.
+
+In **Inbox**, open **Message details** to inspect the message ID, correlation ID, previous message ID, depth, evidence and criteria when available. Older messages can lack these fields and a recorded sender. Search by correlation ID to find related messages, or by recipient ID to find current and past assignments. **Acknowledge** records the acknowledgement and moves the message into the acknowledged group. It stays searchable.

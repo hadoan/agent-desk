@@ -14,6 +14,14 @@ Run `pnpm --dir apps/desktop exec vitest run --environment jsdom src/Accessibili
 
 On a Windows test device, check a narrow window and a full-size window at 100% and 200% text. Use Tab and Shift+Tab through navigation, search, pagination and a review drawer. Verify that focus stays visible near the top and bottom while scrolling. With a Windows contrast theme active, the current page and pressed buttons should have double borders. The focused control should also have a separate solid outline. With Windows animation effects disabled, button colors should change immediately.
 
+## Compare draft revisions
+
+Open an individual run from Activity or Inbox and expand **Draft history**. Choose a previous revision to compare its text and destination with the draft shown for review. The comparison highlights the span from the first difference to the last. A single highlighted span can include unchanged words between edits. The panel shows who edited the draft, when it changed, the prior fingerprint and review status, and any recorded decision with reviewer and time.
+
+The workspace owner can retrieve the same evidence with `agentdesk --workspace sample action draft-history id=<run-id> fingerprint=<current-fingerprint>`. Replace both placeholders. If the draft has changed, reopen it to read the new fingerprint. Approvals apply only to the exact draft reviewed. An edit restarts review even if the earlier draft was approved. Restoring a backup keeps recorded decisions as evidence and invalidates outstanding pending or approved drafts.
+
+Agent Desk retains up to eight superseded drafts per run, starting with edits made in this version. Detected credentials and fields over 65,536 bytes are masked in the historical copy. Current drafts and local backups can contain private text. Keep them on a trusted device. Previous drafts stay out of search, dashboard, lists and shared review responses. Use the same app version across clients once the workspace starts storing history.
+
 ## Configure a drafting provider
 
 Choose **Settings → Connections**. A provider requires an active Manual agent. You can create one in Agents. Select the runtime, agent and model or SHA-256, review the connection, then confirm. Saving a connection replaces any previous connection for that agent and clears its one-time scheduled module grants.

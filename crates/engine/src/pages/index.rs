@@ -135,8 +135,23 @@ impl Index {
                     text,
                     due,
                     ack,
+                    sender,
+                    evidence,
+                    criteria,
+                    parent,
+                    correlation,
+                    depth,
                 } = m.as_ref();
                 self.strings(&mut ids, [id, task, agent, text, due]);
+                for value in [sender, evidence, criteria, parent, correlation]
+                    .into_iter()
+                    .flatten()
+                {
+                    self.strings(&mut ids, [value]);
+                }
+                if let Some(depth) = depth {
+                    ids.push(self.intern(depth.to_string()));
+                }
                 ids.push(self.intern(ack.to_string()));
             }
         }
@@ -359,6 +374,12 @@ mod tests {
             text: "ΛΟΣ ĐIỆN %_".into(),
             due: "Soon".into(),
             ack: true,
+            sender: Some("owner".into()),
+            evidence: Some("Exhibit".into()),
+            criteria: Some("Result".into()),
+            parent: Some("M-6".into()),
+            correlation: Some("M-1".into()),
+            depth: Some(2),
         };
         let mut scratch = Vec::new();
         for row in [

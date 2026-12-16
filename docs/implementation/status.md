@@ -2,7 +2,7 @@
 
 Local delivery · main · Windows x64 · 2026-12-16. The scope was ALL. This ledger distinguishes working subsets from incomplete acceptance criteria. Application tests use synthetic data without live company integrations or company checkouts. Repository publication is recorded separately below.
 
-See [current build evidence and remaining work](#local-reviews-and-reconciliation) at the end. Older builds are historical.
+See [current build evidence and remaining work](#handoff-and-draft-evidence) at the end. Older builds are historical.
 
 ## First verified slice
 
@@ -18,7 +18,7 @@ Commit e9121c5 integrated the shell, commands and independent modules. Git 2.38.
 | P3 knowledge | implemented and verified · folder hashing, same name across IDs, source drift, note isolation, workspace publisher trust, revocation, signed archive checks, archive swap rejection, review and credential checks for skill exports and activity metadata | cargo test -p engine | owner assessments verified. Automated model evaluation, comprehensive secret detection and secure disposal remain open |
 | P4 adapters | simulated · provider decoders and offline HTTP streams. Real import-free module and Windows AppContainer fixture execution, stdio echo and process cancellation verified. MCP authorization, buffered cancellation, long streams and response limits tested offline | cargo test -p adapters | live loopback generation unverified. No verified vendor CLI or authorized paid provider dispatch |
 | P5 worker and calendar | implemented and verified · SQLite version fencing, DST, overnight, recovery, run-count ceiling, scoped manual and scheduled enqueue, cancellation, worker lease and completion, retries and audit rollback | cargo test -p planning -p engine -p agentdesk-cli | automatic matching of owner-supplied charges verified. Sign-in, vendor billing feeds and live tool runners remain open |
-| P6 work and review | implemented and verified · branch and join validation, bounded retries, owner gates, incremental decisions, draft edits, receipts and workflow settlement, concurrent reviewers and restart | cargo test -p planning | native notification verification and automation beyond local evidence rules |
+| P6 work and review | implemented and verified · branch and join validation, bounded retries, owner gates, incremental decisions, draft edits, receipts and workflow settlement, concurrent reviewers, linked handoffs, owner-only draft comparisons, ranked CLI brief and restart | cargo test -p planning -p engine | native notification verification and automation beyond local evidence rules |
 | P7 engineering | implemented and verified · local metadata and temporary Git delivery test. Real adapter against a synthetic loopback registry and gh stand-in | cargo test -p adapters --test tickets | local write workflow and manual PR and Project reconciliation verified. Remote automation and push remain gated |
 | P8 templates | implemented and verified · preset roundtrip, disabled starts, release confirmation, edits, synthetic receipt | cargo test -p planning and docs/planning.md | owner attests facts locally. Distinct verified team reviewers tested. 17 methods and two-window pilot reporting verified with synthetic data. Real pilot results unavailable |
 | P9 shared authority | implemented and verified · two authenticated loopback clients, revocation and expiry | cargo test -p agentdesk-team-server | Synthetic workspace-scoped Windows session enrollment passed. Remote access blocked. Remote deployment and separate device tool runners pending |
@@ -1315,3 +1315,21 @@ python -B -u scripts/desktop_transitions.py --billing --shortcut Ctrl+Shift+F11
 ~~~
 
 **Resume here.** Keep the Windows Sandbox installer lifecycle deferred per owner instruction. See the phase and AD tables for current scope. Further Windows evidence requires an appropriate test environment for real OS notifications, DPI and contrast themes, screen readers, physical focus, tray-menu Quit, separate logins, sign-in, sleep, reboot and power loss. All app preference changes in the synthetic trial were restored. Provider dispatch, vendor billing feeds, remote team and tool deployment, external Git operations, remote integrations and business pilots need authorized environments. No live model, third-party account or company workspace was used. The offline checks do not establish secure erasure or universal redaction. Operator assessments remain distinct from model-based evaluation. Apache-2.0 is proposed. Redistribution approval, signing, security contact and website deployment remain owner decisions. The previously reported GitHub Actions account limit was not retested. Keep external effects off by default.
+
+## Handoff and draft evidence
+
+**0.1.19, schema 12, 2026-12-16.** Continued from cb1458b in local ALL mode. Follow the [upgrade instructions](../guide.md#upgrade-an-existing-desk-to-0119) before opening older workspaces. Keep all clients on this version. Backups may now include previous draft content.
+
+**P6, AD-02, AD-03, AD-06 and AD-11.** The owner initiates a transfer. The prior assignee identifies who held the task. This never grants authority to impersonate that person. Handoffs snapshot acceptance criteria, carry optional evidence and can continue a verified chain. An explicit previous-owner guard protects the desktop against competing transfers. Legacy messages can be acknowledged and read but cannot act as chain parents. Chains stop at eight levels. The task limit remains twelve, including acknowledged messages. The latest twelve appear on the task in creation order, with the full archive in Inbox. Indexed search includes the new fields.
+
+The authenticated owner can compare the current text and destination with the last eight superseded drafts and inspect recorded reviewers and timestamps. Individual history records are persisted alongside edits and decisions. Older records lack reviewer evidence where it was never saved. History stays outside shared reviews, search and dashboard responses. The CLI brief uses the Today deadline order, includes available workflow gates and suppresses superseded failures. See [commands](../commands.md#morning-brief-and-review-evidence).
+
+**Focused checks.** Eight delegation tests covered concurrent writers, legacy messages, ordering, chain limits, search, acknowledgement and audit rollback. Verified the approval and draft comparison after restart and restore. The research workflow reached its human gate after marketing, product and engineering, appeared in the brief, survived restart and accepted one of two concurrent approvals. The first search assertion expected a former owner to disappear from results. Corrected it to verify the two roles and unread order. The window suite passed all 26 tests. Desktop tests covered stale assignments, changed criteria, bounded input, older decisions, comparison and translations.
+
+~~~powershell
+cargo test --locked -p engine --lib --test delegation --test draft_history --test workflow --test windows
+pnpm --dir apps/desktop test TaskHandoff DraftHistory
+pwsh -NoProfile -File scripts/replies.ps1 -Cli .\target\release\agentdesk.exe
+~~~
+
+**Resume here.** Complete release verification. Keep the Windows Sandbox trial deferred.

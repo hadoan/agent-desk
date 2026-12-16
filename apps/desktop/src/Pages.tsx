@@ -21,6 +21,7 @@ import { useEventText, useStamp, useText } from "./i18n";
 import type { Open, Page } from "./navigation";
 import type { Agent, Task, Run, Schedule, EventRow } from "./generated";
 import { Submit } from "./Editor";
+import { HandoffRecord } from "./TaskHandoff";
 import { Pilot } from "./Pilot";
 import { Brief, DecisionRow, decisions, type Decision } from "./Brief";
 import { ActivityHistory } from "./ActivityHistory";
@@ -445,11 +446,7 @@ function PageBody({
                   .sort((a, b) => Number(a.ack) - Number(b.ack)),
             (m) => (
               <div className="block" key={m.id}>
-                <strong>
-                  {m.task} → {m.agent}
-                </strong>{" "}
-                · {m.due}
-                <p>{m.text}</p>
+                <HandoffRecord message={m} />
                 {m.ack ? (
                   <span>
                     <CheckCheck /> {t("Acknowledged")}

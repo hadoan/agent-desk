@@ -123,7 +123,7 @@ commands! {
     Agent "agent" [id, name, kind, status] [manager, runtime, role, goal, department, skill];
     Task "task" [id, title] [owner, criteria, priority, due, dependencies, branch, link, collaborators];
     Release "release" [task, agent] [];
-    Handoff "handoff" [task, agent, text] [due];
+    Handoff "handoff" [task, agent, text] [due, previous, parent, evidence, criteria];
     Ack "ack" [id] [];
     PauseAll "pause-all" [] [];
     Resume "resume" [] [];
@@ -135,6 +135,7 @@ commands! {
     Unschedule "unschedule" [id] [];
     Cancel "cancel" [id] [];
     Edit "edit" [id, destination, text] [fingerprint];
+    DraftHistory "draft-history" [id, fingerprint] [];
     Result "result" [id, text] [];
     Receipt "receipt" [id, fingerprint, text] [];
     Quit "quit" [] [];

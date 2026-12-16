@@ -123,7 +123,7 @@ def changed(root, stage, counts):
                 (version,),
             )
         }
-    if stage != "scheduled":
+    if stage != "scheduled" and not (stage == "edit" and counts.get("draft_history")):
         assert not fields
     return records, fields, audit[0][2]
 
@@ -163,8 +163,21 @@ def check_writes(client, due, counts, prior, times):
         f"fingerprint={draft['fingerprint']}",
     )
     assert reply == {"ok": True}
-    records, _, at = changed(root, "edit", counts)
+    if client[0] == CANDIDATE:
+        counts["draft_history"] = 1
+    records, fields, at = changed(root, "edit", counts)
     edited = records.pop(("runs", 10000, draft["id"]))
+    if client[0] == CANDIDATE:
+        assert fields.pop(("draft_history", draft["id"])) == {
+            "id": draft["id"],
+            "fingerprint": edited["fingerprint"],
+            "revisions": [dict(
+                text=draft["text"], destination=draft["destination"],
+                fingerprint=draft["fingerprint"], decision="pending",
+                edited_at=at, editor="owner",
+            )],
+        }
+        assert not fields
     assert not records and edited["fingerprint"] != draft["fingerprint"]
     assert len(bytes.fromhex(edited["fingerprint"])) == 32
     assert edited == dict(
@@ -264,7 +277,7 @@ def compare(directory, control):
             shutil.copytree(left, right)
             pair = ((BASELINE, left), (cli, right))
             info, _ = call(cli, right, "doctor")
-            assert info["version"] == ("0.1.16" if control else "0.1.18")
+            assert info["version"] == ("0.1.16" if control else "0.1.19")
             assert info["health"] == "ok" and versions(right) == versions(left) == (
                 12,
                 7,

@@ -450,10 +450,19 @@ impl Projection {
                 .into());
             }
             let mut ids = Vec::new();
-            for (i, row) in self.rows.iter().enumerate() {
+            let mut remaining = crate::domain::MAX_HANDOFFS;
+            // Keep the latest custody records even in oversized legacy histories.
+            for (i, row) in self.rows.iter().enumerate().rev() {
                 if match row.path {
                     "/agents" => true,
-                    "/runs" => scope == "task" && row.json()["task"] == record,
+                    "/runs" | "/messages" if scope == "task" => match &row.payload {
+                        Payload::Run(run) => run.task == record,
+                        Payload::Message(msg) => remaining > 0 && msg.task == record,
+                        Payload::Json(v) => {
+                            (row.path != "/messages" || remaining > 0) && v["task"] == record
+                        }
+                        _ => false,
+                    },
                     "/tasks" => scope == "task" && row.id() == record,
                     "/notes" => scope == "note" && row.id() == record,
                     "/note_versions" | "/review_dates" | "/retention" => {
@@ -461,9 +470,13 @@ impl Projection {
                     }
                     _ => false,
                 } {
+                    if row.path == "/messages" {
+                        remaining -= 1;
+                    }
                     ids.push(i);
                 }
             }
+            ids.reverse();
             (ids, 0, 1)
         } else {
             windows.select(&self.rows, scope, query, offset)?

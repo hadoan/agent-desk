@@ -1,3 +1,5 @@
+mod brief;
+mod delegation;
 use super::*;
 use planning::ScheduleRules;
 use serde::{Deserialize, Serialize};
@@ -56,6 +58,8 @@ pub struct Company {
     month: String,
     grants: Args,
     deciders: Args,
+    #[serde(default)]
+    pub draft_history: BTreeMap<String, contracts::responses::DraftHistory>,
     pub history: Vec<Note>,
     pub attempts: Vec<crate::execution::Attempt>,
     generation: u32,
@@ -201,15 +205,6 @@ impl Company {
         v["attempts"] = json!(self.attempts);
         v["board"] = json!(self.board);
         Ok(v)
-    }
-    pub fn brief(&self) -> Value {
-        let d = &self.data;
-        let pending = d
-            .runs
-            .iter()
-            .filter(|r| r.decision == "pending")
-            .collect::<Vec<_>>();
-        json!({"summary":format!("{} open tasks · {} decisions · {} scheduled starts enabled",d.tasks.iter().filter(|t|t.status!="done").count(),pending.len(),self.due.len()),"decision":pending.first().map_or(String::new(),|r|format!("Review {} from {}",r.task,r.agent)),"risks":d.runs.iter().filter(|r|r.status=="failed").map(|r|format!("{} failed for {}",r.task,r.agent)).collect::<Vec<_>>()})
     }
     pub fn authorize(&self, actor: &str, a: Action, args: &Args) -> Answer<()> {
         let role = self.grants.get(actor).ok_or("membership revoked")?;
@@ -660,22 +655,10 @@ impl Company {
                         t.status = "claimed".into()
                     }
                     Action::Handoff => {
-                        check(
-                            t.status != "done"
-                                && self.data.messages.iter().filter(|x| x.task == task).count()
-                                    < MAX_HANDOFFS,
-                            "handoff blocked",
-                        )?;
+                        let message = delegation::prepare(t, &self.data.messages, a)?;
                         t.owner = who.into();
                         t.status = "claimed".into();
-                        self.data.messages.push(Message {
-                            id: uid(),
-                            task: task.into(),
-                            agent: who.into(),
-                            text: required(a, "text")?.into(),
-                            due: f("due"),
-                            ack: false,
-                        })
+                        self.data.messages.push(message);
                     }
                     _ => {
                         check(t.status == "claimed" && t.owner == who, "not claimant")?;
@@ -791,19 +774,21 @@ impl Company {
                             },
                             "not editable",
                         )?;
+                        let text = adapters::runtime::import(required(a, "text")?)?;
                         if action == Action::Edit {
                             check(
                                 a.get("fingerprint").is_none_or(|x| *x == r.fingerprint),
                                 "stale draft",
                             )?;
-                            r.destination = required(a, "destination")?.into()
+                            let destination = required(a, "destination")?;
+                            let history = self.draft_history.entry(id.into()).or_default();
+                            draft_history::before_edit(history, r, actor, time)?;
+                            r.destination = destination.into();
+                            draft(&self.workspace, r, text, time);
+                            history.fingerprint.clone_from(&r.fingerprint);
+                        } else {
+                            draft(&self.workspace, r, text, time);
                         }
-                        draft(
-                            &self.workspace,
-                            r,
-                            adapters::runtime::import(required(a, "text")?)?,
-                            time,
-                        )
                     }
                     Action::Decide => {
                         check(
@@ -817,6 +802,12 @@ impl Company {
                             "stale or invalid review",
                         )?;
                         r.decision = f("decision");
+                        draft_history::decided(
+                            self.draft_history.entry(id.into()).or_default(),
+                            r,
+                            actor,
+                            time,
+                        )?;
                         self.deciders.insert(id.into(), actor.into());
                     }
                     _ => {

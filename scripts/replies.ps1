@@ -89,6 +89,20 @@ if($record.notes[0].text -cne 'hello'){throw 'Incorrect record'}
 Invoke-ReplyCheck state @{view='memory';offset='-1'} invalid_fields
 Invoke-ReplyCheck state @{view='search';known='older'} refresh_required
 $null=Invoke-ReplyCheck agent @{id="cpo";name="Product";kind="agent";status="active";runtime="demo"}
+$null=Invoke-ReplyCheck task @{id='chain';title='Review';criteria='One sample'}
+$transfer=@{task='chain';agent='cpo';previous='';text='Verify the example';evidence='Sample A'}
+$null=Invoke-ReplyCheck handoff $transfer
+Invoke-ReplyCheck handoff $transfer refresh_required
+$task=Invoke-ReplyCheck state @{view='task';record='chain'}
+$message=$task.messages[0]
+if($message.sender -cne 'owner' -or $message.correlation -cne $message.id -or
+   $message.criteria -cne 'One sample' -or $message.evidence -cne 'Sample A'){throw 'Missing custody record'}
+$summary=Invoke-ReplyCheck brief
+if(!$summary.decision.Contains($message.id)){throw 'Missing handoff reference'}
+$null=Invoke-ReplyCheck ack @{id=$message.id}
+$followup=Invoke-ReplyCheck brief
+if($followup.decision){throw 'Acknowledged message remained in the brief'}
+Invoke-ReplyCheck draft-history @{id='private-marker';fingerprint='unknown'} not_found
 $null=Invoke-ReplyCheck spend-config @{currency="EUR";monthly="2000";per_run="100"}
 $hold=Invoke-ReplyCheck spend-reserve @{currency="EUR";agent="cpo";run="trial-1";bound="99"}
 $statement=@{workspace="replies";currency="EUR";rows=@(@{run="trial-1";reference="fixture-1";agent="cpo";month=$hold.month;actual="84"})}|ConvertTo-Json -Depth 4 -Compress

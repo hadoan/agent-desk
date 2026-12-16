@@ -29,7 +29,7 @@ async fn field(
     if result.rows_affected() == 1 {
         *counts.get_mut(kind).ok_or(INVALID)? += 1;
     } else {
-        if !matches!(kind, "leases" | "deciders" | "due") {
+        if !matches!(kind, "leases" | "deciders" | "draft_history" | "due") {
             return Err(INVALID.into());
         }
         sqlx::query(
@@ -177,6 +177,24 @@ impl Patch {
                     .find(|(_, run)| run.id == id)
                     .ok_or(INVALID)?;
                 update(db, w, version, "runs", *position, json!(run)).await?;
+                if matches!(action, Action::Edit | Action::Decide) {
+                    if !counts.contains_key("draft_history") {
+                        sqlx::query("UPDATE spaces SET snapshot=json_set(snapshot,'$.draft_history',NULL) WHERE slug=?")
+                            .bind(w).execute(&mut *db).await.map_err(err)?;
+                        counts.insert("draft_history".into(), 0);
+                    }
+                    let history = state.draft_history.get(&run.id).ok_or(INVALID)?;
+                    field(
+                        db,
+                        w,
+                        version,
+                        counts,
+                        "draft_history",
+                        &run.id,
+                        json!(history),
+                    )
+                    .await?;
+                }
                 if action == Action::Decide {
                     field(db, w, version, counts, "deciders", &run.id, json!(actor)).await?;
                 }

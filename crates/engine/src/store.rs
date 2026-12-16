@@ -349,6 +349,7 @@ impl Desk {
         }
         state.bind_workspace(w)?;
         let mut seen = std::collections::BTreeSet::new();
+        state.validate_draft_history()?;
         for p in packages {
             p.validate()?;
             let saved = state.manifests.get(&p.digest).ok_or("unknown package")?;

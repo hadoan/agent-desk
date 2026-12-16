@@ -47,7 +47,7 @@ def seed(root):
             data["agents"].append(dict(agent, id=name, name=name, runtime="manual"))
         for task in TASKS:
             data["tasks"].append(
-                dict(data["tasks"][0], id=task, title=f"Receive {task}", owner=ORIGIN)
+                dict(data["tasks"][0], id=task, title=f"Receive {task}", owner=ORIGIN, criteria="Two findings")
             )
         for message in data["messages"]:
             message["ack"] = message["id"] in unread.ACKED
@@ -88,13 +88,18 @@ def seed(root):
     )
 
 
-def canonical(reply, ids):
+def canonical(reply, ids, *, enriched):
     # Match the generated UUID by its originating task. Leave every other field
     # intact, and make any change to an ID on later reads fail the comparison.
     for msg in reply["messages"]:
         task = msg["task"]
         if task in TASKS:
             assert msg["id"] == ids[task]
+            if enriched:
+                assert msg.pop("sender") == ORIGIN
+                assert msg.pop("correlation") == msg["id"]
+                assert msg.pop("depth") == 1
+                assert msg.pop("criteria") == "Two findings"
             msg["id"] = task
     return reply
 
@@ -121,7 +126,7 @@ def check_target(reply, tasks, acknowledged):
 
 def compare(pair, generated, *fields):
     replies = [
-        canonical(call(*client, "action", "state", *fields)[0], ids)
+        canonical(call(*client, "action", "state", *fields)[0], ids, enriched=client[0] == CANDIDATE)
         for client, ids in zip(pair, generated, strict=True)
     ]
     assert replies[0] == replies[1], fields
@@ -180,7 +185,7 @@ def resident(pair, control):
                 mid = first["messages"][-1]["id"]
                 assert UUID(mid).version == 4 and mid not in generated[index].values()
                 generated[index][task] = mid
-                replies.append(canonical(first, generated[index]))
+                replies.append(canonical(first, generated[index], enriched=index == 1 and not control))
                 if i:
                     for values, duration in zip(
                         samples.values(), [write_ms, search_ms, repeat_ms], strict=True
@@ -194,7 +199,17 @@ def resident(pair, control):
                 )
             assert replies[0] == replies[1]
             check_target(replies[0], TASKS[: i + 1], set())
-            origin = inbox.identical(pair, "search", f"query={ORIGIN}")
+            origin, updated = [
+                call(*client, *unread.command("search", f"query={ORIGIN}"))[0]
+                for client in pair
+            ]
+            if not control:
+                # The prior owner is now searchable on the new handoffs.
+                canonical(updated, generated[1], enriched=True)
+                assert updated["messages"] == replies[0]["messages"]
+                updated["messages"] = []
+                updated["window"]["total"] -= i + 1
+            assert updated == origin
             assert [t["id"] for t in origin["tasks"]] == TASKS[i + 1 :]
             assert all(
                 t["owner"] == ORIGIN and t["status"] == "claimed"
@@ -250,7 +265,7 @@ if __name__ == "__main__":
         schema, revision = versions(baseline)
         assert schema == 10 and versions(candidate) == (schema, revision)
         info, _ = call(cli, candidate, "doctor")
-        version, target = ("0.1.13", 10) if control else ("0.1.18", 12)
+        version, target = ("0.1.13", 10) if control else ("0.1.19", 12)
         assert (info["version"], info["schema"], info["health"]) == (
             version,
             target,
