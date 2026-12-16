@@ -8,7 +8,7 @@ import {
 } from "lucide-react";
 import { call, values, type Save, type Snapshot } from "./api";
 import type { Task, Responses } from "./generated";
-import { Alert, Card, Field, Json } from "./ui";
+import { Alert, Card, Field, Json, OptionSelect } from "./ui";
 import { Locale, useText } from "./i18n";
 import { GitHandoff } from "./GitHandoff";
 
@@ -642,7 +642,8 @@ export function Engineering({ s, workspace, save }: Props) {
   const claimed = (task: Task) =>
     task.status === "claimed" && active.has(task.owner);
   const choices = s.tasks.filter((a) => claimed(a) || byTask.has(a.id));
-  const task = choices.find((a) => a.id === id);
+  const byId = new Map(choices.map((a) => [a.id, a]));
+  const task = byId.get(id);
   const ticket = task ? byTask.get(task.id) : undefined;
   const submit: Save = async (...command) => {
     if (busy) return;
@@ -668,24 +669,23 @@ export function Engineering({ s, workspace, save }: Props) {
           aria-busy={busy}
           aria-label={t("Local Git tickets")}
         >
-          <label>
-            {t("Task")}
-            <select
-              value={task?.id ?? ""}
-              onChange={(e) => select(e.target.value)}
-            >
-              <option value="">—</option>
-              {choices.map((a) => {
-                const existing = byTask.get(a.id);
-                return (
-                  <option key={a.id} value={a.id}>
-                    {a.id} · {a.title} · {a.owner}
-                    {existing ? " · " + t(existing.status) : ""}
-                  </option>
-                );
-              })}
-            </select>
-          </label>
+          <OptionSelect
+            key={workspace}
+            label={t("Task")}
+            options={Array.from(byId.keys())}
+            value={task?.id ?? ""}
+            select={select}
+            describe={(id) => {
+              const a = byId.get(id)!;
+              const existing = byTask.get(id);
+              return [
+                id,
+                a.title,
+                a.owner,
+                ...(existing ? [t(existing.status)] : []),
+              ].join(" · ");
+            }}
+          />
           {busy && <p role="status">{t("Loading…")}</p>}
           {s.paused && (
             <p className="warn">

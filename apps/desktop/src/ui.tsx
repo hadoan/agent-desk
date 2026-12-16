@@ -8,6 +8,7 @@ import {
 import { faultInfo, problem } from "./api";
 import { ArrowRight, Inbox, X } from "lucide-react";
 import { useText } from "./i18n";
+import { pageSize } from "./Pagination";
 export function Brand() {
   return (
     <div className="brand">
@@ -186,6 +187,99 @@ export function Modal({
     </dialog>
   );
 }
+// The filter is deliberately unnamed. Only the native select participates in
+// form submission, including when its active choice is outside the results.
+export function OptionSelect({
+  label,
+  name,
+  options,
+  value,
+  select,
+  describe,
+  required = false,
+  blank = true,
+  hint,
+}: {
+  label: string;
+  name?: string;
+  options: string[];
+  value: string;
+  select: (id: string) => void;
+  describe?: (id: string) => string;
+  required?: boolean;
+  blank?: boolean;
+  hint?: string;
+}) {
+  const t = useText();
+  const [filter, search] = useState("");
+  const large = options.length > pageSize;
+  const selected = options.includes(value) ? value : "";
+  const term = large ? filter.trim().toLowerCase() : "";
+  const matches = term
+    ? options.filter(
+        (id) =>
+          id.toLowerCase().includes(term) ||
+          describe?.(id).toLowerCase().includes(term),
+      )
+    : options;
+  // Reserve both slots before truncating. Otherwise retaining the selection
+  // could displace an exact match sitting at the page boundary.
+  const pinned = large
+    ? [selected, filter.trim()].filter((id) => id && options.includes(id))
+    : [];
+  const visible = Array.from(
+    new Set([...pinned, ...matches.slice(0, pageSize)]),
+  ).slice(0, pageSize);
+  const choice = (
+    <label>
+      {label}
+      {required ? " *" : ""}
+      <select
+        name={name}
+        required={required}
+        value={selected}
+        onChange={(event) => select(event.target.value)}
+      >
+        {(blank || !selected) && <option value="">—</option>}
+        {visible.map((id) => (
+          <option key={id} value={id}>
+            {describe?.(id) ?? id}
+          </option>
+        ))}
+      </select>
+      {hint && <small>{hint}</small>}
+    </label>
+  );
+  if (!large) return choice;
+  const count = visible.filter((id) => matches.includes(id)).length;
+  return (
+    <div>
+      <label>
+        {t("Filter")} · {label}
+        <input
+          type="search"
+          autoComplete="off"
+          value={filter}
+          onChange={(event) => search(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && !event.nativeEvent.isComposing)
+              event.preventDefault();
+            if (event.key === "Escape" && filter) {
+              event.preventDefault();
+              search("");
+            }
+          }}
+        />
+      </label>
+      <small role="status">
+        {matches.length
+          ? count + " " + t("of") + " " + matches.length
+          : t("No results")}
+      </small>
+      {choice}
+    </div>
+  );
+}
 export function Field({
   label,
   name,
@@ -209,24 +303,32 @@ export function Field({
 }) {
   const t = useText(),
     v = String(value ?? "");
+  const [selection, choose] = useState<string>();
+  if (options)
+    return (
+      <OptionSelect
+        label={t(label)}
+        name={name}
+        options={options}
+        value={selection ?? v}
+        select={choose}
+        describe={(o) =>
+          ["manager", "owner", "task", "agent", "skill"].includes(name) ||
+          (name === "scope" && !["shared", "private"].includes(o))
+            ? o
+            : t(o)
+        }
+        required={required}
+        blank={!required || !v}
+        hint={hint && t(hint)}
+      />
+    );
   const props = { name, required, defaultValue: v, placeholder };
   return (
     <label className={kind === "area" ? "wide" : ""}>
       {t(label)}
       {required ? " *" : ""}
-      {options ? (
-        <select {...props}>
-          {(!required || !v) && <option value="">—</option>}
-          {options.map((o) => (
-            <option key={o} value={o}>
-              {["manager", "owner", "task", "agent", "skill"].includes(name) ||
-              (name === "scope" && !["shared", "private"].includes(o))
-                ? o
-                : t(o)}
-            </option>
-          ))}
-        </select>
-      ) : kind === "area" ? (
+      {kind === "area" ? (
         <textarea {...props} rows={6} maxLength={32768} readOnly={locked} />
       ) : (
         <input

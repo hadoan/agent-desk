@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Card } from "./ui";
+import { Card, OptionSelect } from "./ui";
+import { Pagination, pageSize } from "./Pagination";
 import { useText } from "./i18n";
 import type { Save, Snapshot } from "./api";
 export function Permissions({ s, save }: { s: Snapshot; save: Save }) {
@@ -8,7 +9,7 @@ export function Permissions({ s, save }: { s: Snapshot; save: Save }) {
   const [scope, setScope] = useState("workspace");
   const [selected, select] = useState("");
   if (!policy) return null;
-  const ids =
+  const options = (scope: string) =>
     scope === "workspace"
       ? ["*"]
       : scope === "agent"
@@ -16,7 +17,9 @@ export function Permissions({ s, save }: { s: Snapshot; save: Save }) {
         : scope === "task"
           ? s.tasks.map((a) => a.id)
           : Array.from(new Set(s.skills.map((x) => x.id)));
-  const id = ids.includes(selected) ? selected : ids[0];
+  const ids = options(scope);
+  const id =
+    scope === "workspace" ? "*" : ids.includes(selected) ? selected : "";
   return (
     <Card title="Permissions">
       <p>
@@ -32,7 +35,8 @@ export function Permissions({ s, save }: { s: Snapshot; save: Save }) {
             value={scope}
             onChange={(e) => {
               setScope(e.target.value);
-              select("");
+              const choices = options(e.target.value);
+              select(choices.length <= pageSize ? (choices[0] ?? "") : "");
             }}
           >
             {["workspace", "agent", "task", "skill"].map((x) => (
@@ -43,18 +47,14 @@ export function Permissions({ s, save }: { s: Snapshot; save: Save }) {
           </select>
         </label>
         {scope !== "workspace" && (
-          <label>
-            ID
-            <select
-              aria-label="ID"
-              value={id ?? ""}
-              onChange={(e) => select(e.target.value)}
-            >
-              {ids.map((x) => (
-                <option key={x}>{x}</option>
-              ))}
-            </select>
-          </label>
+          <OptionSelect
+            key={scope}
+            label="ID"
+            value={id}
+            options={ids}
+            select={select}
+            blank={ids.length > pageSize}
+          />
         )}
       </div>
       {id &&
@@ -82,12 +82,16 @@ export function Permissions({ s, save }: { s: Snapshot; save: Save }) {
             </label>
           );
         })}
-      {policy.restrictions.map((r) => (
-        <small key={JSON.stringify(r)}>
-          {t(r.scope[0].toUpperCase() + r.scope.slice(1))} · {r.id} ·{" "}
-          {t(r.capability)} · {t("disabled")}
-        </small>
-      ))}
+      <Pagination label={t("Permissions")} total={policy.restrictions.length}>
+        {(start, end) =>
+          policy.restrictions.slice(start, end).map((r) => (
+            <small key={JSON.stringify(r)}>
+              {t(r.scope[0].toUpperCase() + r.scope.slice(1))} · {r.id} ·{" "}
+              {t(r.capability)} · {t("disabled")}
+            </small>
+          ))
+        }
+      </Pagination>
     </Card>
   );
 }
