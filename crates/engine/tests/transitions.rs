@@ -529,6 +529,51 @@ async fn editing_an_approved_draft_blocks_the_pin_even_after_new_approval() -> A
 }
 
 #[tokio::test]
+async fn later_schedule_cannot_substitute_a_new_run_for_expired_workflow_evidence() -> Answer<()> {
+    for rows in [false, true] {
+        let lab = Lab::new(rows).await?;
+        let d = lab.at(|| 1).await?;
+        let source = pending(&d).await?;
+        d.call(evidence_flow(&source)).await?;
+        d.call(approve(&source)).await?;
+        d.call(daily("DEMO-1")).await?;
+
+        // A scheduled success for the same task and role is also approved.
+        // Its lifetime overlaps the next slot, but the original pin does not.
+        let first = lab.at(|| 60).await?;
+        assert_eq!(first.tick("lab").await?, "scheduled");
+        let dispatch = lab.at(|| 61).await?;
+        assert_eq!(dispatch.tick("lab").await?["status"], "succeeded");
+        let newer = checkpoint(&dispatch).await?["data"]["runs"][1].clone();
+        dispatch.call(approve(&newer)).await?;
+        let before = checkpoint(&dispatch).await?;
+        let ready = &before["board"]["flows"][0];
+        assert_eq!(ready["steps"][1]["status"], "ready");
+        assert_eq!(ready["blocked"], "");
+        assert_eq!(before["scheduled"], json!([newer["id"]]));
+        assert_eq!(source["expires"], 86401);
+        assert_eq!(newer["expires"], 86461);
+
+        let next = lab.at(|| 86460).await?;
+        lab.block("scheduled").await;
+        assert!(next.tick("lab").await.is_err());
+        assert_eq!(checkpoint(&next).await?, before);
+        lab.block("").await;
+        assert_eq!(next.tick("lab").await?, "scheduled");
+        let after = checkpoint(&next).await?;
+        let invalid = &after["board"]["flows"][0];
+        assert_eq!(invalid["revision"], 3);
+        assert!(!invalid["blocked"].as_str().unwrap().is_empty());
+        assert_eq!(invalid["steps"], ready["steps"]);
+        assert!(next.call(gate(&invalid["revision"])).await.is_err());
+        assert_eq!(after["data"]["runs"].as_array().unwrap().len(), 3);
+        assert_eq!(after["scheduled"].as_array().unwrap().len(), 2);
+        assert_eq!(after["due"]["daily"], 172860);
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn workflow_waits_for_dependency_and_preserves_simultaneous_handoffs() -> Answer<()> {
     for rows in [false, true] {
         let lab = Lab::new(rows).await?;
