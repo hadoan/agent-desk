@@ -192,3 +192,63 @@ async fn reviewed_exports_refuse_sensitive_text_and_assets_before_writing() -> A
     }
     Ok(())
 }
+
+#[tokio::test]
+async fn utf16_assets_are_checked_without_transcoding_the_archive() -> Answer<()> {
+    let root = tempfile::tempdir().unwrap();
+    let d = Desk::at(root.path().into(), || 100).await?;
+    call(&d, "init", json!({"template":"demo"})).await?;
+    let folder = root.path().join("evidence");
+    let out = root.path().join("out");
+    std::fs::create_dir(&folder).unwrap();
+    std::fs::create_dir(&out).unwrap();
+    std::fs::write(folder.join("SKILL.md"), TEXT).unwrap();
+    for (i, (little, text)) in [
+        (true, "\u{feff}Review · client_secret = fixture-only"),
+        (false, "ĐIỆN · Authorization:\tBasic fixture-only"),
+        (true, r#"{"refreshToken":"fixture-only"}"#),
+        (
+            false,
+            "\u{feff}Straße · password requirements\r\nNo secrets.",
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let bytes: Vec<u8> = text
+            .encode_utf16()
+            .flat_map(|u| {
+                if little {
+                    u.to_le_bytes()
+                } else {
+                    u.to_be_bytes()
+                }
+            })
+            .collect();
+        std::fs::write(folder.join("notes.txt"), &bytes).unwrap();
+        call(&d, "skill", json!({"id":"brief","path":folder})).await?;
+        let state = call(&d, "state", json!({})).await?;
+        let hash = &state["skills"][i + 1]["digest"];
+        call(&d, "review-skill", json!({"id":"brief","digest":hash})).await?;
+        let before = call(&d, "state", json!({})).await?;
+        let archived = call(
+            &d,
+            "archive-skill",
+            json!({"id":"brief","digest":hash,"parent":out}),
+        )
+        .await;
+        if text.contains("fixture-only") {
+            assert_eq!(archived.unwrap_err(), "credential detected in skill export");
+            assert_eq!(std::fs::read_dir(&out).unwrap().count(), 0);
+        } else {
+            let record = archived?;
+            let package = adapters::skills::from_archive(std::path::Path::new(
+                record["path"].as_str().unwrap(),
+            ))?;
+            assert_eq!(package.files["notes.txt"], bytes);
+            assert_eq!(package.digest, *hash);
+        }
+        assert_eq!(call(&d, "state", json!({})).await?, before);
+    }
+    Ok(())
+}

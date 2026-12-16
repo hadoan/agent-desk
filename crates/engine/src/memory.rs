@@ -4,6 +4,9 @@ use contracts::Action;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+mod credentials;
+pub(crate) use credentials::contains_credential;
+
 #[derive(Clone, Copy, Serialize, Deserialize)]
 pub struct Retention {
     days: u32,
@@ -35,32 +38,6 @@ fn pin(args: &Args) -> Answer<bool> {
     }
 }
 
-// Keep each prefix terminated in the binary as well as in the source.
-// Adjacent string literals can otherwise resemble a single long credential.
-const CREDENTIAL_MARKERS: &str = concat!(
-    "-----begin private key-----\n",
-    "-----begin rsa private key-----\n",
-    "-----begin ec private key-----\n",
-    "-----begin openssh private key-----\n",
-    "authorization: bearer \n",
-    "api_key=\n",
-    "password=\n",
-    "github_pat_\n",
-    "sk-proj-\n",
-    "sk-ant-\n",
-);
-
-pub(crate) fn contains_credential(value: &str) -> bool {
-    let text = value.to_ascii_lowercase();
-    CREDENTIAL_MARKERS
-        .lines()
-        .any(|marker| text.contains(marker))
-        || text.as_bytes().windows(40).any(|s| {
-            matches!(&s[..4], b"ghp_" | b"gho_" | b"ghu_" | b"ghs_" | b"ghr_")
-                && s[4..].iter().all(u8::is_ascii_alphanumeric)
-        })
-}
-
 pub(crate) const MASK: &str = "[redacted credential]";
 
 pub(crate) fn sensitive_note(note: &Note) -> bool {
@@ -70,6 +47,7 @@ pub(crate) fn sensitive_note(note: &Note) -> bool {
         &note.source,
         &note.confidence,
         &note.scope,
+        &note.status,
     ]
     .iter()
     .any(|s| contains_credential(s) || s.as_str() == MASK)
@@ -79,25 +57,6 @@ pub(crate) fn mask_field(field: &mut String) {
     if contains_credential(field) {
         *field = MASK.into();
     }
-}
-
-#[test]
-fn credential_markers_remain_separate_and_case_insensitive() {
-    assert_eq!(CREDENTIAL_MARKERS.lines().count(), 10);
-    for marker in CREDENTIAL_MARKERS.lines() {
-        assert!(!marker.is_empty());
-        assert!(contains_credential(&format!(
-            "Note: {}placeholder",
-            marker.to_uppercase()
-        )));
-    }
-    for kind in ['p', 'o', 'u', 's', 'r'] {
-        assert!(contains_credential(&format!("gh{kind}_{}", "x".repeat(36))));
-    }
-    assert!(!contains_credential(
-        "Check password requirements and the ghp_ prefix."
-    ));
-    assert!(!contains_credential(""));
 }
 
 fn quoted(value: &str) -> String {
@@ -119,6 +78,15 @@ impl Company {
             .any(sensitive_note)
             || self.skill_checks.iter().any(|c| c.sensitive())
             || self.note_versions.keys().any(|id| contains_credential(id))
+            || self
+                .review_dates
+                .iter()
+                .any(|(id, date)| contains_credential(id) || contains_credential(date))
+            || self.retention.keys().any(|id| contains_credential(id))
+            || self
+                .context_notes
+                .values()
+                .any(|refs| refs.keys().any(|id| contains_credential(id)))
     }
 
     // Apply only to disposable projections. Persisting a projection in place
@@ -130,6 +98,7 @@ impl Company {
                 &mut note.source,
                 &mut note.confidence,
                 &mut note.scope,
+                &mut note.status,
             ] {
                 mask_field(field);
             }
@@ -140,6 +109,9 @@ impl Company {
         self.history.retain(|n| !contains_credential(&n.id));
         self.note_versions.retain(|id, _| !contains_credential(id));
         self.review_dates.retain(|id, _| !contains_credential(id));
+        for date in self.review_dates.values_mut() {
+            mask_field(date);
+        }
         self.retention.retain(|id, _| !contains_credential(id));
         self.context_notes
             .retain(|_, refs| !refs.keys().any(|id| contains_credential(id)));

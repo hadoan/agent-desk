@@ -17,6 +17,18 @@ pub(crate) fn check_archive(package: &adapters::skills::Package) -> Answer<()> {
         check_export(name)?;
         // Also detect ASCII markers embedded in non-UTF-8 assets.
         check_export(&String::from_utf8_lossy(bytes))?;
+        // An ASCII marker in a UTF-16 asset always includes zero bytes.
+        // Check both byte orders even without a BOM. Keep all decoding
+        // temporary so an accepted package still exports the original bytes.
+        if bytes.contains(&0) {
+            for decode in [u16::from_le_bytes, u16::from_be_bytes] {
+                let units = bytes.chunks_exact(2).map(|p| decode([p[0], p[1]]));
+                let text: String = char::decode_utf16(units)
+                    .map(|r| r.unwrap_or(char::REPLACEMENT_CHARACTER))
+                    .collect();
+                check_export(&text)?;
+            }
+        }
     }
     Ok(())
 }

@@ -275,3 +275,77 @@ async fn legacy_memory_is_masked_in_projections_and_new_backups_without_rewritin
     assert_eq!(summary["text"], "• Public example");
     Ok(())
 }
+
+#[tokio::test]
+async fn structured_values_are_rejected_or_masked_in_both_memory_files() -> Answer<()> {
+    let (root, d) = setup(|| 100).await;
+    let secret = r#"{"credentials":[{"Client\u0053ecret": "fixture-value"}]}"#;
+    for marker in [
+        secret,
+        "access-token = fixture-value",
+        "Proxy-Authorization:\tBasic fixture-value",
+    ] {
+        assert_eq!(
+            d.call(request("one", "note", note("blocked", "shared", marker)))
+                .await
+                .unwrap_err(),
+            "remove credentials before saving"
+        );
+    }
+    let public = "Straße · Hà Nội · Password rotation: quarterly";
+    d.call(request("one", "note", note("visible", "shared", public)))
+        .await?;
+    d.call(request("one", "note", note("prior", "shared", "old")))
+        .await?;
+    let db = sqlx::SqlitePool::connect_with(
+        sqlx::sqlite::SqliteConnectOptions::new().filename(root.path().join("desk.sqlite")),
+    )
+    .await
+    .unwrap();
+    let raw: String = sqlx::query_scalar("SELECT snapshot FROM spaces WHERE slug='one'")
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    let mut previous: Value = serde_json::from_str(&raw).unwrap();
+    previous["data"]["notes"][1]["text"] = json!(secret);
+    previous["review_dates"]["access_token=fixture-id"] = json!("2030-01-01");
+    previous["context_notes"]["past-run"] = json!({"CLIENT_SECRET = fixture-context":1});
+    let stored = previous.to_string();
+    sqlx::query("UPDATE spaces SET snapshot=? WHERE slug='one'")
+        .bind(&stored)
+        .execute(&db)
+        .await
+        .unwrap();
+    for format in ["markdown", "json"] {
+        let record = d
+            .call(request(
+                "one",
+                "memory-file",
+                json!({"format":format,"scope":"shared","confirm":"one"}),
+            ))
+            .await?;
+        let body = std::fs::read_to_string(record["path"].as_str().unwrap()).unwrap();
+        assert!(body.contains(public));
+        assert!(body.contains("[redacted credential]"));
+        assert!(!body.contains("fixture-"));
+    }
+    // Even when the original note is gone, its auxiliary keys must
+    // trigger masking when saving a new private backup.
+    previous["data"]["notes"].as_array_mut().unwrap().pop();
+    let stored = previous.to_string();
+    sqlx::query("UPDATE spaces SET snapshot=? WHERE slug='one'")
+        .bind(&stored)
+        .execute(&db)
+        .await
+        .unwrap();
+    let backup = d.call(request("one", "backup", json!({}))).await?;
+    let body = std::fs::read_to_string(backup["path"].as_str().unwrap()).unwrap();
+    assert!(body.contains(public));
+    assert!(!body.contains("fixture-"));
+    let after: String = sqlx::query_scalar("SELECT snapshot FROM spaces WHERE slug='one'")
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    assert_eq!(stored, after);
+    Ok(())
+}
