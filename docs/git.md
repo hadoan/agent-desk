@@ -14,12 +14,23 @@ The CLI uses `agentdesk --workspace <workspace> action <action> field=value`. Qu
 |---|---|---|
 | `git-plan` | `task`, `path`, `parent`, positive numeric `issue`, `tests` | Reserve the issue and preview the base, branch, checkout path and test plan |
 | `git-checkout` | `task`, plan `fingerprint` | Approve branch and worktree creation |
-| `git-stage` | `task`, root-level `file`, successful check `evidence` | Stage one existing, tracked text file and return the diff and ticket |
+| `git-diff` | `task`, `list=true` | List new and modified file candidates without changing the index |
+| `git-stage` | `task`, newline-separated `file` paths, successful check `evidence` | Stage the selected text files and return the complete diff and ticket |
 | `git-diff` | `task` | Check and display the current approved candidate |
 | `git-commit` | `task`, staged ticket `fingerprint` | Approve the exact tree and evidence, create one local commit and return its hash as `receipt` |
 | `git-reconcile` | `task` | Inspect an interrupted operation after two minutes without repeating it |
 
-After checkout, edit the linked worktree manually and run the authorized checks independently. Evidence is an owner attestation. Agent Desk never executes a test command from the ticket. Stage again after changes. The filename must start with an ASCII letter or digit, use only ASCII letters, digits, dots, dashes and underscores, have no trailing dot and fit in 128 bytes.
+After checkout, edit the linked worktree manually and run the authorized checks independently. Evidence is an owner attestation. Agent Desk never executes a test command from the ticket. Select **List changes** and check the files to include, or enter one relative path per line. Review every hunk before committing. Stage again after changes. The tool preserves unrelated unstaged edits and rejects unrelated staged changes. Resolve conflicting index entries yourself before retrying.
+
+Select up to 16 new or modified UTF-8 text files, at most 1 MiB per file, 4 MiB total and 256 KiB of diff output. Use forward slashes and up to eight path components. Each component starts with a letter, digit or underscore and can also contain spaces, periods and hyphens. The maximum is 128 UTF-8 bytes per component and 240 per path. Hidden names, duplicate paths, case collisions, devices, links, directories, deletions, binary patches and common sensitive file types are unsupported. These checks do not replace a human review for private data. A file appearing in discovery still has to pass content validation.
+
+For example, after checking the diff and test results locally, use PowerShell to request staging in a disposable workspace. Replace the sample task and filenames with the reviewed selection.
+
+```powershell
+agentdesk --workspace lab action git-diff task=TEST-1 list=true
+$files = "src/main.rs`ntests/regression.rs"
+agentdesk --workspace lab action git-stage task=TEST-1 "file=$files" "evidence=Verified the regression test passes"
+```
 
 Approvals expire after 15 minutes. A different workspace, task, claimant, access policy, target, staged tree or evidence requires fresh review. Refresh an expired plan or stage an expired change again. A Git operation first records its intent and releases the database lock. On interruption, inspect the retained branch and use reconciliation. Unexpected branch history, a changed base or partial checkout requires manual inspection. Never discard work to clear a claim.
 
@@ -28,7 +39,7 @@ Approvals expire after 15 minutes. A different workspace, task, claimant, access
 The first two steps below support the workspace workflow. Delivery to a bare remote and the draft registry remain adapter-level operations tested with disposable repositories and simulated PRs.
 
 1. `git::Ticket::checkout` creates a [linked worktree](https://git-scm.com/docs/git-worktree) outside the primary checkout. Branch creation is exclusive. A pre-existing branch or path requires inspection. Retain the checkout on conflict, expiry or error. Do not delete uncommitted changes.
-2. Stage reviewed edits to individual tracked root files. Inspect the returned diff, review the entire index tree ID and supply verified check results. No untrusted build code runs. The adapter requires an existing repository-local Git identity and does not sign commits. Use a human handoff for repositories requiring sign-off, hooks, signing, special filters or checks unsupported here.
+2. Stage explicitly selected changes. Inspect the returned diff, review the entire index tree ID and supply verified check results. No untrusted build code runs. The adapter requires an existing repository-local Git identity and does not sign commits. Use a human handoff for repositories requiring sign-off, hooks, signing, special filters or checks unsupported here.
 3. Approve an exact head and separate local bare repository. Delivery requires the expected upstream base, checks for an existing ticket branch, sends only the selected reference, and verifies the resulting head. No merge, force push, deployment or write to an integration branch is offered.
 4. A draft registry looks up the branch and exact head before creation and again after ambiguous delivery. Reconcile a timeout by checking the branch, base, expected head and draft receipt before considering another request. Retain the worktree until a human confirms it is clean and no longer needed.
 
@@ -44,6 +55,7 @@ These live operations have no desktop or CLI binding. Before enabling them, add 
 
 ```powershell
 cargo test --locked -p engine --lib engineering:: -- --nocapture
+cargo test --locked -p adapters --lib git::tests
 cargo test --locked -p adapters --test tickets -- --nocapture
 ```
 

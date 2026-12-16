@@ -95,8 +95,7 @@ impl Ticket {
             }
             "git-stage" => {
                 let ticket = self.open()?;
-                ticket.stage(&self.file)?;
-                let (tree, change) = ticket.staged(&self.file)?;
+                let (tree, change) = ticket.stage_selected(&self.file, &self.tree)?;
                 self.tree = tree;
                 self.status = "staged".into();
                 diff = Some(change);
@@ -237,6 +236,14 @@ impl Desk {
         if item.agent != work.owner {
             return Err("ticket belongs to another claimant".into());
         }
+        if action == "git-diff"
+            && get(args, "list") == "true"
+            && matches!(item.status.as_str(), "ready" | "staged")
+        {
+            return tokio::task::spawn_blocking(move || item.open()?.changes())
+                .await
+                .map_err(err)?;
+        }
         let pending = match (action, item.status.as_str()) {
             ("git-checkout", "planned") | ("git-commit", "staged") => {
                 item.verify(&scope, time, args)?;
@@ -248,12 +255,11 @@ impl Desk {
                 }
             }
             ("git-stage", "ready" | "staged") => {
-                item.file = required(args, "file")?.into();
+                item.file = git::selection(required(args, "file")?)?.join("\n");
                 item.evidence = required(args, "evidence")?.into();
-                if item.evidence.len() > 4096 || item.file.len() > 128 {
-                    return Err("evidence or filename too long".into());
+                if item.evidence.len() > 4096 {
+                    return Err("evidence too long".into());
                 }
-                item.tree.clear();
                 item.reviewer.clear();
                 item.fingerprint.clear();
                 "staging"
@@ -421,19 +427,45 @@ mod tests {
             )
         };
         let created = db.call(decide("git-checkout", &target)).await.unwrap();
-        let file = Path::new(created["worktree"].as_str().unwrap()).join("record.md");
+        let checkout = Path::new(created["worktree"].as_str().unwrap());
+        let file = checkout.join("record.md");
+        fs::create_dir(checkout.join("tests")).unwrap();
+        let extra = checkout.join("tests/review case.md");
+        fs::write(&extra, b"additional coverage\n").unwrap();
+        fs::write(checkout.join("unrelated.txt"), b"keep this out\n").unwrap();
+        fs::write(checkout.join(".env"), b"ignored fixture\n").unwrap();
         fs::write(&file, b"new work\n").unwrap();
+        let list = db
+            .call(request("git-diff", &[("task", "DEMO-1"), ("list", "true")]))
+            .await
+            .unwrap();
+        assert_eq!(list["unsupported"], 1);
+        assert!(
+            list["files"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|entry| entry["path"] == "tests/review case.md" && entry["kind"] == "added")
+        );
         let stage = request(
             "git-stage",
             &[
                 ("task", "DEMO-1"),
-                ("file", "record.md"),
+                ("file", "tests/review case.md\r\nrecord.md"),
                 ("evidence", "Reviewed fixture against acceptance criteria"),
             ],
         );
         let first = db.call(stage.clone()).await.unwrap();
         assert!(first["diff"].as_str().unwrap().contains("+new work"));
-        fs::write(&file, b"edited after review\n").unwrap();
+        assert!(
+            first["diff"]
+                .as_str()
+                .unwrap()
+                .contains("+additional coverage")
+        );
+        assert!(!first["diff"].as_str().unwrap().contains("keep this out"));
+        assert_eq!(first["ticket"]["file"], "record.md\ntests/review case.md");
+        fs::write(&extra, b"edited after review\n").unwrap();
         assert!(
             db.call(decide("git-commit", &first["ticket"]))
                 .await

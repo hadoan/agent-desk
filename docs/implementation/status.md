@@ -118,3 +118,7 @@ The release contains application changes through a9974d5. Earlier checksums are 
 ## Restricted host · P4 / AD-05, AD-10
 
 Implemented an import-free, metered WebAssembly ABI in adapters. Registration checks SHA-256, module format, exports and forbidden imports without starting guest code. A fresh interpreter store has no host bindings or WASI, a 2 MiB linear memory ceiling and a bounded instruction budget. cargo test --locked -p adapters --lib restricted:: passed all four tests on Windows including mid-loop cancellation, denied file/network/process imports and invalid output. This milestone covers the adapter only. Native executables remain separate.
+
+## Nested Git review · P7 / AD-08
+
+Verified up to 16 selected new or modified text files under a local ticket worktree. Discovery, literal paths, link and size rejection, stale changes and exact reviewed tree validation are covered. Eight Engineering UI tests, two engine tests, two adapter boundary tests and the two-role ticket integration passed. See docs/git.md. Deletions, binary patches and remote writes stay disabled.

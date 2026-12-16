@@ -123,15 +123,15 @@ describe("local engineering approval", () => {
       fingerprint: ticket.fingerprint,
     });
   });
-  it("requires a root filename and explicit check attestation before staging", async () => {
+  it("requires safe relative paths and explicit check attestation before staging", async () => {
     const { user, save, select } = fixture({
       ...ticket,
       status: "ready",
       file: "",
     });
     await select();
-    const name = screen.getByLabelText(/^Tracked file/);
-    const stage = screen.getByRole("button", { name: "Stage file" });
+    const name = screen.getByLabelText(/^File paths/);
+    const stage = screen.getByRole("button", { name: "Stage files" });
     await user.type(name, "../other");
     await user.type(
       screen.getByLabelText(/^Successful check evidence/),
@@ -139,6 +139,11 @@ describe("local engineering approval", () => {
     );
     await user.click(stage);
     expect(save).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("checkbox"));
+    await user.click(stage);
+    expect(save).not.toHaveBeenCalled();
+    await user.clear(name);
+    await user.type(name, "src/file.rs{Enter}src/FILE.rs");
     await user.click(screen.getByRole("checkbox"));
     await user.click(stage);
     expect(save).not.toHaveBeenCalled();
@@ -151,6 +156,50 @@ describe("local engineering approval", () => {
     expect(save).toHaveBeenCalledWith("git-stage", {
       task: task.id,
       file: ticket.file,
+      evidence: ticket.evidence,
+    });
+  });
+  it("lists changes on demand and stages only the selected paths", async () => {
+    const { user, save, select } = fixture({
+      ...ticket,
+      status: "ready",
+      file: "",
+    });
+    await select();
+    expect(invoke).not.toHaveBeenCalled();
+    vi.mocked(invoke).mockResolvedValueOnce({
+      files: [
+        { path: "src/main.rs", kind: "modified", staged: false },
+        { path: "tests/new case.rs", kind: "added", staged: false },
+        { path: "keep.txt", kind: "modified", staged: false },
+      ],
+      unsupported: 1,
+    });
+    await user.click(screen.getByRole("button", { name: "List changes" }));
+    expect(invoke).toHaveBeenLastCalledWith("desk", {
+      action: "git-diff",
+      workspace: "sample",
+      args: { task: task.id, list: "true" },
+    });
+    expect(await screen.findByText(/Unsupported entries/)).toBeTruthy();
+    await user.click(screen.getByRole("checkbox", { name: /src\/main.rs/ }));
+    await user.type(
+      screen.getByLabelText(/^Successful check evidence/),
+      ticket.evidence,
+    );
+    const confirm = screen.getByRole("checkbox", { name: /I verified/ });
+    await user.click(confirm);
+    await user.click(
+      screen.getByRole("checkbox", { name: /tests\/new case.rs/ }),
+    );
+    const submit = screen.getByRole("button", { name: "Stage files" });
+    await user.click(submit);
+    expect(save).not.toHaveBeenCalled();
+    await user.click(confirm);
+    await user.click(submit);
+    expect(save).toHaveBeenCalledWith("git-stage", {
+      task: task.id,
+      file: "src/main.rs\ntests/new case.rs",
       evidence: ticket.evidence,
     });
   });

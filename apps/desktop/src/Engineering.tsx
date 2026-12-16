@@ -34,6 +34,10 @@ interface Ticket {
 type Props = { s: Snapshot; workspace: string; save: Save };
 type TicketProps = { ticket: Ticket; save: Save; workspace: string };
 type ReviewedChange = { ticket: Ticket; diff: string };
+type Changes = {
+  files: { path: string; kind: "added" | "modified"; staged: boolean }[];
+  unsupported: number;
+};
 
 const translations: Record<string, [string, string]> = {
   "Local Git tickets": ["Lokale Git-Tickets", "Phiếu Git cục bộ"],
@@ -65,16 +69,27 @@ const translations: Record<string, [string, string]> = {
     ],
   "Base revision": ["Basisrevision", "Phiên bản gốc"],
   Worktree: ["Worktree", "Worktree"],
-  "Edit the tracked file in this worktree and run your checks manually.": [
-    "Bearbeiten Sie die versionierte Datei in diesem Worktree und führen Sie Ihre Prüfungen manuell aus.",
-    "Chỉnh sửa tệp được theo dõi trong worktree này và tự chạy các bước kiểm tra.",
+  "Edit or add text files in this worktree and run your checks manually.": [
+    "Bearbeiten oder ergänzen Sie Textdateien in diesem Worktree und führen Sie die Prüfungen manuell aus.",
+    "Chỉnh sửa hoặc thêm tệp văn bản trong worktree này và tự chạy kiểm tra.",
   ],
-  "Tracked file": ["Versionierte Datei", "Tệp được theo dõi"],
-  "Root-level text file only. Use letters A–Z, digits, dot, dash or underscore.":
-    [
-      "Nur Textdateien im Stammordner. Verwenden Sie A–Z, Ziffern, Punkt, Bindestrich oder Unterstrich.",
-      "Chỉ dùng tệp văn bản ở thư mục gốc. Dùng chữ A–Z, số, dấu chấm, gạch nối hoặc gạch dưới.",
-    ],
+  "File paths": ["Dateipfade", "Đường dẫn tệp"],
+  "List changes": ["Änderungen anzeigen", "Liệt kê thay đổi"],
+  "Use one relative path per line, up to 16 files. Separate folders with /.": [
+    "Ein relativer Pfad pro Zeile, maximal 16 Dateien. Ordner mit / trennen.",
+    "Nhập mỗi đường dẫn tương đối trên một dòng, tối đa 16 tệp. Dùng / để phân tách thư mục.",
+  ],
+  "Check paths for duplicates or unsupported names.": [
+    "Prüfen Sie die Pfade auf Duplikate oder unzulässige Namen.",
+    "Kiểm tra tên không hợp lệ hoặc đường dẫn trùng lặp.",
+  ],
+  "No candidate files.": ["Keine passenden Dateien.", "Không có tệp phù hợp."],
+  "Unsupported entries": [
+    "Nicht unterstützte Einträge",
+    "Mục không được hỗ trợ",
+  ],
+  added: ["Neu", "Đã thêm"],
+  modified: ["Geändert", "Đã sửa"],
   "Successful check evidence": [
     "Nachweis erfolgreicher Prüfungen",
     "Bằng chứng kiểm tra thành công",
@@ -83,7 +98,7 @@ const translations: Record<string, [string, string]> = {
     "Ich habe die Änderung anhand der Abnahmekriterien geprüft.",
     "Tôi đã đối chiếu thay đổi với các tiêu chí nghiệm thu.",
   ],
-  "Stage file": ["Datei vormerken", "Đưa tệp vào vùng chờ"],
+  "Stage files": ["Dateien vormerken", "Đưa các tệp vào vùng chờ"],
   "Stage again": ["Erneut vormerken", "Đưa lại vào vùng chờ"],
   "Review staged diff": [
     "Vorgemerkte Änderungen prüfen",
@@ -285,43 +300,138 @@ function Approval({
   );
 }
 
-function Stage({ ticket, save }: Pick<TicketProps, "ticket" | "save">) {
+function validPaths(paths: string[]) {
+  return (
+    paths.length > 0 &&
+    paths.length <= 16 &&
+    new Set(paths.map((p) => p.toUpperCase())).size === paths.length &&
+    paths.every((p) => {
+      const parts = p.split("/");
+      return (
+        new TextEncoder().encode(p).length <= 240 &&
+        parts.length <= 8 &&
+        parts.every(
+          (part) =>
+            new TextEncoder().encode(part).length <= 128 &&
+            /^[\p{L}\p{N}_][\p{L}\p{N}_. -]*$/u.test(part) &&
+            !/[. ]$/.test(part) &&
+            !/^(?:con|nul|aux|prn|(?:com|lpt)[0-9¹²³]|credentials|secrets|id_rsa|id_ed25519|id_ecdsa) *(?:\.|$)/i.test(
+              part,
+            ) &&
+            !/(?:^|\.)(?:key|pem|pfx|p12|db|sqlite|sqlite3|env)$/i.test(part),
+        )
+      );
+    })
+  );
+}
+function Stage({ ticket, save, workspace }: TicketProps) {
   const t = useGitText();
   const [verified, attest] = useState(false);
+  const [text, update] = useState(ticket.file);
+  const [changes, setChanges] = useState<Changes>();
+  const [busy, wait] = useState(false);
+  const [error, fail] = useState<unknown>();
+  const paths = text ? text.replace(/\n$/, "").split("\n") : [];
+  const valid = validPaths(paths);
+  function edit(value: string) {
+    attest(false);
+    update(value);
+  }
+  async function inspect() {
+    wait(true);
+    fail(undefined);
+    attest(false);
+    setChanges(undefined);
+    try {
+      setChanges(
+        await call<Changes>(workspace, "git-diff", {
+          task: ticket.task,
+          list: "true",
+        }),
+      );
+    } catch (error) {
+      fail(error);
+    } finally {
+      wait(false);
+    }
+  }
   return (
     <form
       className="fields"
-      aria-label={t("Stage file")}
+      aria-label={t("Stage files")}
       onSubmit={(e) => {
         e.preventDefault();
-        if (!verified) return;
+        if (!verified || !valid || busy) return;
         attest(false);
         void save("git-stage", {
           ...values(e.currentTarget),
+          file: paths.join("\n"),
           task: ticket.task,
         });
       }}
     >
       <p className="wide">
         {t(
-          "Edit the tracked file in this worktree and run your checks manually.",
+          "Edit or add text files in this worktree and run your checks manually.",
         )}
       </p>
+      <div className="wide">
+        <button type="button" disabled={busy} onClick={inspect}>
+          <FileDiff />
+          {t(busy ? "Loading…" : "List changes")}
+        </button>
+        {error !== undefined && <Alert error={error} />}
+        {changes && (
+          <>
+            {changes.files.length === 0 && <p>{t("No candidate files.")}</p>}
+            {changes.files.map(({ path, kind, staged }) => (
+              <label key={path} className="check">
+                <input
+                  type="checkbox"
+                  checked={paths.includes(path)}
+                  disabled={paths.length >= 16 && !paths.includes(path)}
+                  onChange={(e) =>
+                    edit(
+                      (e.target.checked
+                        ? [...paths, path]
+                        : paths.filter((p) => p !== path)
+                      ).join("\n"),
+                    )
+                  }
+                />
+                <code>{path}</code> · {t(kind)} {staged && " · " + t("staged")}
+              </label>
+            ))}
+            {changes.unsupported > 0 && (
+              <p className="warn">
+                {t("Unsupported entries")} · {changes.unsupported}
+              </p>
+            )}
+          </>
+        )}
+      </div>
       <label className="wide">
-        {t("Tracked file")}
-        <input
+        {t("File paths")}
+        <textarea
           name="file"
-          onChange={() => attest(false)}
-          pattern="[A-Za-z0-9](?:[A-Za-z0-9._\-]*[A-Za-z0-9_\-])?"
-          maxLength={128}
+          onChange={(e) => edit(e.target.value)}
+          rows={4}
+          maxLength={4096}
+          aria-invalid={!!text && !valid}
           required
-          defaultValue={ticket.file}
+          value={text}
+          placeholder={"src/main.rs\ntests/regression.rs"}
         />
         <small>
           {t(
-            "Root-level text file only. Use letters A–Z, digits, dot, dash or underscore.",
+            "Use one relative path per line, up to 16 files. Separate folders with /.",
           )}
         </small>
+        {text && !valid && (
+          <small className="warn">
+            {t("Check paths for duplicates or unsupported names.")}
+          </small>
+        )}
       </label>
       <label className="wide">
         {t("Successful check evidence")}
@@ -343,8 +453,8 @@ function Stage({ ticket, save }: Pick<TicketProps, "ticket" | "save">) {
           />
           {t("I verified the change against the acceptance criteria.")}
         </label>
-        <button>
-          {t(ticket.status === "staged" ? "Stage again" : "Stage file")}
+        <button disabled={!verified || !valid || busy}>
+          {t(ticket.status === "staged" ? "Stage again" : "Stage files")}
         </button>
       </div>
     </form>
@@ -389,9 +499,8 @@ function Review({ workspace, ticket, save }: TicketProps) {
   }
   return (
     <>
-      <p>
-        {t("Tracked file")} · {ticket.file}
-      </p>
+      <p>{t("File paths")}</p>
+      <Json value={ticket.file} />
       <small>
         {t("Staged tree")} · {ticket.tree}
       </small>
@@ -423,9 +532,14 @@ function Review({ workspace, ticket, save }: TicketProps) {
           <Approval ticket={ticket} save={save} commit />
         </>
       )}
-      <details onChange={() => show("")}>
+      <details
+        onChange={() => show("")}
+        onToggle={(e) => {
+          if (e.currentTarget.open) show("");
+        }}
+      >
         <summary>{t("Stage again")}</summary>
-        <Stage ticket={ticket} save={save} />
+        <Stage ticket={ticket} save={save} workspace={workspace} />
       </details>
     </>
   );
@@ -448,9 +562,8 @@ function TicketDetails({
       <>
         <p>{t("Local commit")}</p>
         <Json value={ticket.receipt} />
-        <small>
-          {t("Tracked file")} · {ticket.file}
-        </small>
+        <p>{t("File paths")}</p>
+        <Json value={ticket.file} />
         {ticket.reviewer && (
           <small>
             {t("Reviewer")} · {ticket.reviewer}
@@ -498,7 +611,8 @@ function TicketDetails({
         </details>
       </>
     );
-  else if (ticket.status === "ready") action = <Stage {...{ ticket, save }} />;
+  else if (ticket.status === "ready")
+    action = <Stage {...{ ticket, save, workspace }} />;
   else if (ticket.status === "staged")
     action = <Review {...{ workspace, ticket, save }} />;
   return (

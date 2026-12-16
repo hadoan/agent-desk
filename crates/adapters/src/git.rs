@@ -4,11 +4,134 @@ use crate::process::{exchange, read_limited};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
+    collections::BTreeSet,
+    fs::{File, OpenOptions},
+    io::Read,
     path::{Path, PathBuf},
     process::Command,
     sync::atomic::AtomicBool,
 };
 type Outcome<T> = Result<T, String>;
+const MAX_PATHS: usize = 16;
+const MAX_FILE_BYTES: usize = 1024 * 1024;
+const MAX_TOTAL_BYTES: usize = 4 * MAX_FILE_BYTES;
+
+/// One UTF-8 repository-relative path per line. Use literal pathspecs when
+/// passing them to Git. In particular, never accept pathspec magic, Windows
+/// drive syntax, NTFS streams, DOS devices, hidden names, or escaping links.
+fn validate_path(path: &str) -> Outcome<()> {
+    if path.len() > 240 || path.split('/').count() > 8 {
+        return Err("path exceeds 240 bytes or 8 components".into());
+    }
+    for part in path.split('/') {
+        let upper = part.to_uppercase();
+        let stem = upper.split('.').next().unwrap_or_default().trim_end();
+        let device = matches!(stem, "CON" | "AUX" | "PRN" | "NUL")
+            || stem
+                .strip_prefix("COM")
+                .or_else(|| stem.strip_prefix("LPT"))
+                .is_some_and(|tail| {
+                    matches!(
+                        tail,
+                        "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"
+                    )
+                });
+        if part.len() > 128
+            || !part.starts_with(|c: char| c.is_alphanumeric() || c == '_')
+            || part.ends_with(['.', ' '])
+            || !part
+                .chars()
+                .all(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | '.' | ' '))
+            || device
+            || matches!(
+                stem,
+                "CREDENTIALS" | "SECRETS" | "ID_RSA" | "ID_ED25519" | "ID_ECDSA"
+            )
+            || ["KEY", "PEM", "PFX", "P12", "DB", "SQLITE", "SQLITE3", "ENV"]
+                .contains(&upper.rsplit('.').next().unwrap_or_default())
+        {
+            return Err("unsupported or sensitive repository path".into());
+        }
+    }
+    Ok(())
+}
+pub fn selection(input: &str) -> Outcome<Vec<&str>> {
+    if input.is_empty() || input.len() > 4096 {
+        return Err("select 1 to 16 text files".into());
+    }
+    let mut keys = BTreeSet::new();
+    let mut paths = Vec::new();
+    for name in input.lines() {
+        validate_path(name)?;
+        if paths.len() >= MAX_PATHS || !keys.insert(name.to_uppercase()) {
+            return Err("select at most 16 distinct paths".into());
+        }
+        paths.push(name);
+    }
+    paths.sort_unstable();
+    Ok(paths)
+}
+
+#[cfg(windows)]
+fn ordinary(file: &File) -> Outcome<bool> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{
+        BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle,
+    };
+    let mut info = std::mem::MaybeUninit::<BY_HANDLE_FILE_INFORMATION>::uninit();
+    // SAFETY: the File owns a live native handle for the duration of this
+    // call and the destination has the layout required by Win32.
+    if unsafe { GetFileInformationByHandle(file.as_raw_handle(), info.as_mut_ptr()) } == 0 {
+        return Err("cannot verify file links".into());
+    }
+    // SAFETY: GetFileInformationByHandle initialized the structure on success.
+    let info = unsafe { info.assume_init() };
+    Ok(info.nNumberOfLinks == 1 && info.dwFileAttributes & 0x400 == 0)
+}
+#[cfg(unix)]
+fn ordinary(file: &File) -> Outcome<bool> {
+    use std::os::unix::fs::MetadataExt;
+    let info = file.metadata().map_err(|_| "cannot verify file links")?;
+    Ok(info.is_file() && info.nlink() == 1)
+}
+fn visible(text: &str) -> bool {
+    !text.chars().any(|c|(c.is_control() && !matches!(c,'\n'|'\r'|'\t')) ||
+        matches!(c,'\u{061c}'|'\u{200e}'|'\u{200f}'|'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}'))
+}
+fn validate_sources(root: &Path, paths: &[&str]) -> Outcome<()> {
+    let mut remaining = MAX_TOTAL_BYTES;
+    let resolved = local(root)?;
+    for name in paths {
+        let path = root.join(name);
+        let parent = path.parent().ok_or("invalid path")?;
+        if !local(parent)?.starts_with(&resolved)
+            || !path.symlink_metadata().is_ok_and(|m| m.is_file())
+        {
+            return Err("ordinary worktree files only".into());
+        }
+        let mut options = OpenOptions::new();
+        options.read(true);
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            options.custom_flags(0x00200000).share_mode(1);
+        }
+        let file = options.open(&path).map_err(|_| "file unavailable")?;
+        if !ordinary(&file)? {
+            return Err("linked file rejected".into());
+        }
+        let mut text = String::new();
+        let limit = MAX_FILE_BYTES.min(remaining);
+        file.take(limit as u64 + 1)
+            .read_to_string(&mut text)
+            .map_err(|_| "UTF-8 text files only")?;
+        if text.len() > limit || !visible(&text) || text.contains("PRIVATE KEY-----") {
+            return Err("oversized, binary, hidden or sensitive content".into());
+        }
+        remaining -= text.len();
+    }
+    Ok(())
+}
 
 pub(crate) fn command(root: &Path, args: &[&str]) -> Outcome<Command> {
     #[cfg(windows)]
@@ -281,34 +404,85 @@ impl Ticket {
         Ok(ticket)
     }
 
+    /// Enumerate candidate paths only. Selection never follows automatically.
+    pub fn changes(&self) -> Outcome<Value> {
+        if self.current()? != self.base {
+            return Err("stale_target".into());
+        }
+        let rows = raw(
+            &self.worktree,
+            &[
+                "status",
+                "--porcelain=v1",
+                "-z",
+                "--no-renames",
+                "--untracked-files=all",
+            ],
+        )?;
+        let mut files = vec![];
+        let mut unsupported = 0;
+        for (i, row) in rows.split_terminator('\0').enumerate() {
+            if i >= 256 {
+                return Err("too many changes to inspect safely".into());
+            }
+            let path = row.get(3..).ok_or("invalid status")?;
+            let code = row.get(..2).ok_or("invalid status")?;
+            if validate_path(path).is_err()
+                || !matches!(code, "??" | " M" | "M " | "MM" | "A " | "AM")
+            {
+                unsupported += 1;
+                continue;
+            }
+            files.push(
+                json!({"path":path,"kind":if code.starts_with(['?','A']){"added"}else{"modified"},
+                "staged":code.starts_with(['M','A'])}),
+            );
+        }
+        Ok(json!({"files":files,"unsupported":unsupported}))
+    }
+
+    fn changed(&self, tree: &str) -> Outcome<Vec<String>> {
+        let raw = raw(
+            &self.worktree,
+            &[
+                "diff",
+                "--no-renames",
+                "--no-ext-diff",
+                "--no-textconv",
+                "--name-only",
+                "-z",
+                &self.base,
+                tree,
+            ],
+        )?;
+        let mut paths = raw
+            .split_terminator('\0')
+            .map(String::from)
+            .collect::<Vec<_>>();
+        paths.sort_unstable();
+        Ok(paths)
+    }
+
+    fn dirty(&self, paths: &[&str]) -> Outcome<bool> {
+        let mut args = vec![
+            "--literal-pathspecs",
+            "diff",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--name-only",
+            "-z",
+            "--",
+        ];
+        args.extend_from_slice(paths);
+        Ok(!raw(&self.worktree, &args)?.is_empty())
+    }
+
     pub fn staged(&self, file: &str) -> Outcome<(String, String)> {
+        let paths = selection(file)?;
+        validate_sources(&self.worktree, &paths)?;
         let tree = self.tree()?;
-        if self.current()? != self.base
-            || git(
-                &self.worktree,
-                &[
-                    "diff",
-                    "--no-ext-diff",
-                    "--no-textconv",
-                    "--name-only",
-                    "-z",
-                    &self.base,
-                    &tree,
-                ],
-            )? != format!("{file}\0")
-            || !git(
-                &self.worktree,
-                &[
-                    "diff",
-                    "--no-ext-diff",
-                    "--no-textconv",
-                    "--name-only",
-                    "-z",
-                ],
-            )?
-            .is_empty()
-        {
-            return Err("stage exactly one tracked change and review it again".into());
+        if self.current()? != self.base || self.changed(&tree)? != paths || self.dirty(&paths)? {
+            return Err("selected files changed or index includes unrelated files".into());
         }
         let diff = raw(
             &self.worktree,
@@ -317,6 +491,7 @@ impl Ticket {
                 "--no-ext-diff",
                 "--no-textconv",
                 "--binary",
+                "--no-renames",
                 &self.base,
                 &tree,
             ],
@@ -324,10 +499,8 @@ impl Ticket {
         if diff.is_empty()
             || diff.contains("GIT binary patch")
             || self.tree()? != tree
-            || diff.chars().any(|c| {
-                (c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
-                    || matches!(c,'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}')
-            })
+            || !visible(&diff)
+            || diff.contains("PRIVATE KEY-----")
         {
             return Err("unsupported or stale diff".into());
         }
@@ -393,29 +566,41 @@ impl Ticket {
         }
         head(&self.worktree, "HEAD")
     }
-    /// Only existing tracked, simple root-level files are eligible.
+    /// Stage only explicitly selected paths, preserving any unrelated index.
     pub fn stage(&self, file: &str) -> Outcome<String> {
-        if self.current()? != self.base
-            || file.len() > 128
-            || !file.starts_with(|c: char| c.is_ascii_alphanumeric())
-            || !file
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
-            || file.ends_with('.')
-            || !self
-                .worktree
-                .join(file)
-                .symlink_metadata()
-                .is_ok_and(|m| m.is_file())
+        self.stage_selected(file, "").map(|(_, diff)| diff)
+    }
+
+    pub fn stage_selected(&self, file: &str, previous: &str) -> Outcome<(String, String)> {
+        let paths = selection(file)?;
+        if self.current()? != self.base {
+            return Err("stale_target".into());
+        }
+        validate_sources(&self.worktree, &paths)?;
+        let tree = self.tree()?;
+        let indexed = self.changed(&tree)?;
+        if indexed.iter().any(|p| !paths.contains(&p.as_str()))
+            || (!indexed.is_empty()
+                && tree != previous
+                && self.dirty(&indexed.iter().map(String::as_str).collect::<Vec<_>>())?)
         {
-            return Err("unsupported_file".into());
+            return Err("inspect unrelated or partially staged edits before continuing".into());
         }
-        let tracked = git(&self.worktree, &["ls-tree", &self.base, "--", file])?;
-        if !tracked.starts_with("100644 blob ") && !tracked.starts_with("100755 blob ") {
-            return Err("tracked text file required".into());
+        let mut args = vec!["--literal-pathspecs", "ls-tree", "-z", &self.base, "--"];
+        args.extend_from_slice(&paths);
+        let entries = raw(&self.worktree, &args)?;
+        for record in entries.split_terminator('\0') {
+            if !record.starts_with("100644 blob ") && !record.starts_with("100755 blob ") {
+                return Err("only ordinary files may be edited".into());
+            }
         }
-        git(&self.worktree, &["add", "-u", "--", file])?;
-        self.diff()
+        let mut add = vec!["--literal-pathspecs", "add", "--"];
+        add.extend_from_slice(&paths);
+        if tree != self.tree()? {
+            return Err("index changed".into());
+        }
+        git(&self.worktree, &add)?;
+        self.staged(file)
     }
     pub fn diff(&self) -> Outcome<String> {
         git(
@@ -542,4 +727,72 @@ impl Ticket {
 pub trait DraftRegistry {
     fn find(&self, branch: &str, head: &str) -> Outcome<Option<String>>;
     fn create(&mut self, issue: u64, branch: &str, head: &str) -> Outcome<()>;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn path_boundaries() {
+        assert_eq!(
+            selection("src/main.rs\r\ndocs/đồ mới.md").unwrap(),
+            ["docs/đồ mới.md", "src/main.rs"]
+        );
+        for name in [
+            "",
+            "../secret",
+            "src/../../file",
+            "assets\\file",
+            "C:/test.md",
+            "//host/a",
+            "a//b",
+            "a/b.",
+            "a/b ",
+            ".git/config",
+            "a/.env",
+            "a/private.pem",
+            "src/credentials.json",
+            "com1.md",
+            "tmp/NUL.txt",
+            ":(exclude)foo",
+            "--all",
+            "a/*.rs",
+            "a.txt\nA.TXT",
+            "a/b/c/d/e/f/g/h/i",
+            "src/\u{202e}other",
+        ] {
+            assert!(selection(name).is_err(), "accepted {name}");
+        }
+        let too_many = (0..17)
+            .map(|i| format!("file{i}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(selection(&too_many).is_err());
+    }
+    #[test]
+    fn only_ordinary_bounded_reviewable_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let base = dir.path();
+        fs::create_dir(base.join("src")).unwrap();
+        let file = base.join("src/fixture.md");
+        for bad in [
+            b"bad\0data".as_slice(),
+            b"\xff",
+            b"-----BEGIN PRIVATE KEY-----",
+        ] {
+            fs::write(&file, bad).unwrap();
+            assert!(validate_sources(base, &["src/fixture.md"]).is_err());
+        }
+        File::create(&file)
+            .unwrap()
+            .set_len(MAX_FILE_BYTES as u64 + 1)
+            .unwrap();
+        assert!(validate_sources(base, &["src/fixture.md"]).is_err());
+        fs::write(&file, b"ordinary").unwrap();
+        validate_sources(base, &["src/fixture.md"]).unwrap();
+        fs::hard_link(&file, base.join("alias")).unwrap();
+        assert!(validate_sources(base, &["src/fixture.md"]).is_err());
+    }
 }
