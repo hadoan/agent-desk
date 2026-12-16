@@ -1,6 +1,64 @@
 use super::*;
 use crate::store::{RunRead, RunVersion};
 use execution::{Attempt, Offline, Outcome, Runtime};
+pub(super) fn schedule_args(s: &Schedule, due: i64) -> Args {
+    let task = if s.task.is_empty() {
+        format!("routine-{}", s.id)
+    } else {
+        s.task.clone()
+    };
+    Args::from([
+        ("agent".into(), s.agent.clone()),
+        ("task".into(), task),
+        (
+            "key".into(),
+            format!("schedule:{}:{}:{due}", s.id, s.revision),
+        ),
+    ])
+}
+
+// The scoped and full paths share slot consumption and authorization rules.
+fn advance_schedule(
+    c: &mut Company,
+    s: &Schedule,
+    due: i64,
+    time: i64,
+    blocked: bool,
+) -> Answer<(&'static str, Option<String>)> {
+    c.due.remove(&s.id);
+    if let Some(next) = planning::next(s, time + 1)?.first() {
+        c.due.insert(s.id.clone(), next.utc);
+    }
+    if blocked {
+        return Ok(("local-slot-blocked", None));
+    }
+    if time - due >= 300 {
+        return Ok(("missed", None));
+    }
+    let args = schedule_args(s, due);
+    let task = get(&args, "task");
+    if s.task.is_empty() && c.agent(&s.agent).is_ok() && !c.data.tasks.iter().any(|t| t.id == task)
+    {
+        c.data.tasks.push(Task {
+            id: task.into(),
+            title: c.agent(&s.agent)?.goal.clone(),
+            owner: s.agent.clone(),
+            status: "claimed".into(),
+            ..Default::default()
+        });
+    }
+    if c.verify_source(&args).is_ok()
+        && c.replay(&args)?.is_none()
+        && let Ok(started) = c.apply(Action::Start, &args, time, "scheduler")
+    {
+        Ok((
+            "scheduled",
+            Some(started["id"].as_str().ok_or("missing run")?.to_owned()),
+        ))
+    } else {
+        Ok(("blocked", None))
+    }
+}
 impl Desk {
     pub async fn tick_all(&self) {
         if let Ok(list) = self.spaces().await {
@@ -28,11 +86,10 @@ impl Desk {
         if let Some(status) = self.idle_tick(w).await? {
             return Ok(status);
         }
-        if let Some((state, basis)) = self.run_scope(w, RunRead::Dispatch).await? {
-            let time = (self.clock)();
+        let time = (self.clock)();
+        if let Some((mut state, basis)) = self.run_scope(w, RunRead::Dispatch(time)).await? {
             // The aggregate owns timed maintenance and supervised recovery.
             if !state.data.runs.iter().any(|r| r.status == "supervising")
-                && !state.due.values().any(|due| *due <= time)
                 && !state.data.notes.iter().any(|n| {
                     matches!(n.status.as_str(), "active" | "proposed")
                         && state.note_due(&n.id, time)
@@ -40,6 +97,14 @@ impl Desk {
             {
                 if state.data.paused {
                     return Ok(json!("paused"));
+                }
+                if let Some((id, due)) = state.due.first_key_value() {
+                    let schedule = state.schedule(id)?.clone();
+                    let due = *due;
+                    let (action, _) = advance_schedule(&mut state, &schedule, due, time, false)?;
+                    self.save_run(basis, &mut state, action, "scheduler", time)
+                        .await?;
+                    return Ok(json!(action));
                 }
                 return self.dispatch_offline(w, state, basis, time).await;
             }
@@ -129,48 +194,11 @@ impl Desk {
             } else {
                 None
             };
-            c.due.remove(&id);
-            if let Some(next) = planning::next(&s, time + 1)?.first() {
-                c.due.insert(id.clone(), next.utc);
-            }
-            let mut action = "missed";
-            if matches!(slot, Some(Err(_))) {
-                action = "local-slot-blocked";
-            } else if time - due < 300 {
-                let task = if s.task.is_empty() {
-                    format!("routine-{id}")
-                } else {
-                    s.task.clone()
-                };
-                if s.task.is_empty()
-                    && c.agent(&s.agent).is_ok()
-                    && !c.data.tasks.iter().any(|t| t.id == task)
-                {
-                    c.data.tasks.push(Task {
-                        id: task.clone(),
-                        title: c.agent(&s.agent)?.goal.clone(),
-                        owner: s.agent.clone(),
-                        status: "claimed".into(),
-                        ..Default::default()
-                    })
-                }
-                let args = Args::from([
-                    ("agent".into(), s.agent),
-                    ("task".into(), task),
-                    ("key".into(), format!("schedule:{id}:{}:{due}", s.revision)),
-                ]);
-                action = if c.verify_source(&args).is_ok()
-                    && c.replay(&args)?.is_none()
-                    && let Ok(started) = c.apply(contracts::Action::Start, &args, time, "scheduler")
-                {
-                    if let Some(Ok(mut dispatch)) = slot {
-                        dispatch.id = started["id"].as_str().ok_or("missing run")?.to_owned();
-                        return self.dispatch_draft(w, c, v, time, dispatch).await;
-                    }
-                    "scheduled"
-                } else {
-                    "blocked"
-                };
+            let (action, started) =
+                advance_schedule(&mut c, &s, due, time, matches!(slot, Some(Err(_))))?;
+            if let (Some(Ok(mut dispatch)), Some(started)) = (slot, started) {
+                dispatch.id = started;
+                return self.dispatch_draft(w, c, v, time, dispatch).await;
             }
             self.save(w, v, &mut c, action, "scheduler", time).await?;
             return Ok(json!(action));

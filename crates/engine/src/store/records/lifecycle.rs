@@ -9,7 +9,7 @@ use std::collections::{BTreeSet, HashSet};
 pub(crate) enum RunRead<'a> {
     Start(&'a Args, i64),
     Record(Action, &'a str),
-    Dispatch,
+    Dispatch(i64),
     Finish(&'a str),
 }
 
@@ -45,6 +45,7 @@ struct Patch {
 
 enum Change {
     Enqueue,
+    Schedule { id: String, tasks: usize },
     Record(Action, String),
     Worker(Option<String>),
 }
@@ -114,7 +115,7 @@ async fn load_tasks(
 ) -> Answer<()> {
     let ids = match mode {
         RunRead::Start(args, _) => vec![get(args, "task")],
-        RunRead::Dispatch => root["data"]["runs"]
+        RunRead::Dispatch(_) => root["data"]["runs"]
             .as_array()
             .ok_or(INVALID)?
             .iter()
@@ -170,7 +171,7 @@ async fn fill(
     root: &mut Value,
     mode: RunRead<'_>,
 ) -> Answer<Option<(Vec<i64>, Vec<i64>)>> {
-    let inputs = matches!(mode, RunRead::Start(..) | RunRead::Dispatch);
+    let inputs = matches!(mode, RunRead::Start(..) | RunRead::Dispatch(_));
     if !matches!(mode, RunRead::Finish(_)) {
         for path in [
             "/data/agents",
@@ -234,9 +235,7 @@ async fn fill(
             "snapshot_pins",
         ]);
     }
-    if matches!(mode, RunRead::Dispatch) {
-        maps.push("due");
-    }
+
     if matches!(mode, RunRead::Record(..)) {
         maps.push("grants");
     }
@@ -288,7 +287,7 @@ async fn fill(
     let mut attempts = Vec::new();
     if matches!(
         mode,
-        RunRead::Dispatch | RunRead::Finish(_) | RunRead::Record(Action::Cancel, _)
+        RunRead::Dispatch(_) | RunRead::Finish(_) | RunRead::Record(Action::Cancel, _)
     ) {
         let mut selected: BTreeSet<i64> = sqlx::query_scalar(
             "SELECT position FROM workspace_records INDEXED BY unfinished_attempts
@@ -359,13 +358,58 @@ impl Desk {
             || (!safe
                 && !matches!(
                     mode,
-                    RunRead::Dispatch | RunRead::Finish(_) | RunRead::Record(Action::Cancel, _)
+                    RunRead::Dispatch(_) | RunRead::Finish(_) | RunRead::Record(Action::Cancel, _)
                 ))
         {
             return Ok(None);
         }
         let (mut root, ..) = validate(&mut tx, w, &body, &raw).await?;
-        let Some((runs, attempts)) = fill(&mut tx, w, &mut root, mode).await? else {
+        // Resolve the first due schedule in the same snapshot used for its
+        // budget, replay key, active runs, manager evidence and task.
+        let mut scheduled = None;
+        let slot_args;
+        let mut selection = mode;
+        if let RunRead::Dispatch(now) = mode
+            && counts["due"] > 0
+        {
+            let due: Option<(String, i64)> = sqlx::query_as(
+                "SELECT field,json_extract(payload,'$') FROM workspace_fields
+                 WHERE slug=? AND kind='due' AND json_extract(payload,'$')<=?
+                 ORDER BY field LIMIT 1",
+            )
+            .bind(w)
+            .bind(now)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(err)?;
+            if let Some((id, time)) = due {
+                // A local grant can consume authority and dispatch a module.
+                // Keep those effects and any interrupted work in the aggregate.
+                if counts["local_slots"] > 0 || !safe {
+                    return Ok(None);
+                }
+                let raw: Option<String> = sqlx::query_scalar(
+                    "SELECT payload FROM workspace_records WHERE slug=? AND kind='schedules'
+                     AND record_id=? ORDER BY position LIMIT 1",
+                )
+                .bind(w)
+                .bind(&id)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(err)?;
+                let Some(raw) = raw else { return Ok(None) };
+                let schedule: Schedule = serde_json::from_str(&raw).map_err(err)?;
+                if schedule.id != id {
+                    return Err(INVALID.into());
+                }
+                slot_args = worker::schedule_args(&schedule, time);
+                root["data"]["schedules"] = json!([schedule]);
+                root["due"][&id] = json!(time);
+                scheduled = Some(id);
+                selection = RunRead::Start(&slot_args, now);
+            }
+        }
+        let Some((runs, attempts)) = fill(&mut tx, w, &mut root, selection).await? else {
             return Ok(None);
         };
         tx.commit().await.map_err(err)?;
@@ -374,7 +418,13 @@ impl Desk {
         let kind = match mode {
             RunRead::Start(..) => Change::Enqueue,
             RunRead::Record(action, id) => Change::Record(action, id.to_owned()),
-            RunRead::Dispatch => Change::Worker(None),
+            RunRead::Dispatch(_) => match scheduled {
+                Some(id) => Change::Schedule {
+                    id,
+                    tasks: state.data.tasks.len(),
+                },
+                None => Change::Worker(None),
+            },
             RunRead::Finish(id) => Change::Worker(Some(id.to_owned())),
         };
         Ok(Some((
@@ -446,7 +496,10 @@ mod tests {
                 .unwrap_err(),
             "version conflict, refresh and retry"
         );
-        let (mut queued, basis) = desk.run_scope("desk", RunRead::Dispatch).await?.unwrap();
+        let (mut queued, basis) = desk
+            .run_scope("desk", RunRead::Dispatch(100))
+            .await?
+            .unwrap();
         assert_eq!(queued.data.runs.len(), 1);
         assert!(queued.attempts.is_empty() && queued.transmissions.is_empty());
         queued.workspace = "other".into();

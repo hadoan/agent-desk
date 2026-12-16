@@ -29,7 +29,7 @@ async fn field(
     if result.rows_affected() == 1 {
         *counts.get_mut(kind).ok_or(INVALID)? += 1;
     } else {
-        if !matches!(kind, "leases" | "deciders") {
+        if !matches!(kind, "leases" | "deciders" | "due") {
             return Err(INVALID.into());
         }
         sqlx::query(
@@ -111,8 +111,32 @@ impl Patch {
     ) -> Answer<()> {
         let w = &state.workspace;
         let counts = &mut self.counts;
+        if let Change::Schedule { id, tasks } = &self.kind {
+            if let Some(next) = state.due.get(id) {
+                field(db, w, version, counts, "due", id, json!(next)).await?;
+            } else {
+                let deleted = sqlx::query(
+                    "DELETE FROM workspace_fields WHERE slug=? AND kind='due' AND field=?",
+                )
+                .bind(w)
+                .bind(id)
+                .execute(&mut *db)
+                .await
+                .map_err(err)?;
+                if deleted.rows_affected() != 1 {
+                    return Err(INVALID.into());
+                }
+                *counts.get_mut("due").ok_or(INVALID)? -= 1;
+            }
+            match &state.data.tasks[*tasks..] {
+                [] => {}
+                [task] => insert(db, w, version, counts, "tasks", json!(task)).await?,
+                _ => return Err(INVALID.into()),
+            }
+        }
         match self.kind {
-            Change::Enqueue => {
+            Change::Schedule { .. } if state.data.runs.len() == self.runs.len() => {}
+            Change::Enqueue | Change::Schedule { .. } => {
                 let [run] = &state.data.runs[self.runs.len()..] else {
                     return Err(INVALID.into());
                 };
@@ -122,6 +146,12 @@ impl Patch {
                     return Err(INVALID.into());
                 }
                 insert(db, w, version, counts, "runs", json!(run)).await?;
+                if matches!(self.kind, Change::Schedule { .. }) {
+                    if !state.scheduled.contains(id) {
+                        return Err(INVALID.into());
+                    }
+                    insert(db, w, version, counts, "scheduled", json!(id)).await?;
+                }
                 for (kind, key, value) in [
                     ("keys", key, json!(record)),
                     (
@@ -241,7 +271,7 @@ impl Desk {
         }
         Self::settle(state, time)?;
         let mut tx = self.pool.begin().await.map_err(err)?;
-        let result = if matches!(patch.kind, Change::Enqueue) {
+        let result = if matches!(patch.kind, Change::Enqueue | Change::Schedule { .. }) {
             sqlx::query(
                 "UPDATE spaces SET version=version+1,
                 snapshot=json_set(snapshot,'$.month',?,'$.data.used',?) WHERE slug=? AND version=?",
