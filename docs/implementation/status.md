@@ -2,7 +2,7 @@
 
 Local delivery · main · Windows x64 · 2026-12-16. The scope was ALL. This ledger distinguishes working subsets from incomplete acceptance criteria. No live integrations, company checkouts or external writes were used. All examples and tests use synthetic data.
 
-See [current build evidence and remaining work](#cold-hydration-and-native-updates) at the end. Older builds are historical.
+See [current build evidence and remaining work](#agent-desk-by-corely) at the end. Older builds are historical.
 
 ## First verified slice
 
@@ -601,4 +601,34 @@ node scripts/sbom.mjs
 | CLI | B8947100F46E0939424FF21EE3DAAA35E1D9807A7DCFA9CAA3106275FF5EFC0B |
 | Team server | CE2A9FB41BD792ED866EBDAFB9597F0CF0A7CA501303E9767B363699FE828396 |
 
-**Resume here.** Keep the Windows Sandbox installer lifecycle deferred. Further local performance work can target loading only the rows required for a cold task detail or dashboard while retaining the current generation, redaction and summary checks. Windows forced colors, physical DPI, screen reader, separate logins, sign-in notifications, actual sleep and reboot and complete localization remain open. The queue workload measures local activity polling. Live streaming providers, remote integrations, multi-host team deployment and real pilot evidence remain unverified. No customer accounts or workspaces were accessed. Owner decisions remain on license approval, repository ownership, security contact, signing and third-party redistribution review.
+**Historical follow-up.** Keep the Windows Sandbox installer lifecycle deferred. Further local performance work can target loading only the rows required for a cold task detail or dashboard while retaining the current generation, redaction and summary checks. Windows forced colors, physical DPI, screen reader, separate logins, sign-in notifications, actual sleep and reboot and complete localization remain open. The queue workload measures local activity polling. Live streaming providers, remote integrations, multi-host team deployment and real pilot evidence remain unverified. No customer accounts or workspaces were accessed. Owner decisions remain on license approval, repository ownership, security contact, signing and third-party redistribution review.
+
+## Agent Desk by Corely
+
+2026-12-16 on local main. Unsigned Windows x64 candidate 0.1.6. Commit ddc721e updates the [project identity](../../README.md), desktop, CLI help, package metadata and release inventories. The P0–P10 and AD-01–AD-14 tables above still apply.
+
+**Identity and boundaries.** The product remains Agent Desk. Corely is the public byline and Windows publisher. The website and repository supplied by the owner are metadata only. The desktop displays them in Settings → About Agent Desk without network requests. There is no dependency on Corely accounts, infrastructure, code or services. The Windows application identifier, command name, data root and schema 5 remain unchanged. The installer publisher field does not confer code signing. Apache-2.0 is proposed and LICENSE.candidate is unchanged. No remote was configured or contacted for publication.
+
+**Evidence.** Setup and Settings tests cover the byline, description, project addresses, proposed license and localization. The CLI help regression checks that requesting help leaves the workspace directory absent. The release executable reports Agent Desk, Corely and 0.1.6 in its Windows version metadata. The generated NSIS script has the requested manufacturer and homepage. Direct artifact checks, embedded payload inspection, the 0.1.5 to 0.1.6 CLI rehearsal, 22 release CLI checks and the eight-job synthetic workload passed. CycloneDX schema checks passed for 416 dependencies and four files. Both inventories include the publisher, website and repository, with no active product license asserted.
+
+| 0.1.6 artifact | SHA-256 |
+| --- | --- |
+| Agent Desk_0.1.6_x64-setup.exe | F3B297E17152B206A8B40EF4A5957CF63E0BBE74330EF985428C9886B6D24C95 |
+| Desktop inside NSIS | 6A89C558A8929AD40562EF8E9A5FF2606F52B17B709047EC4038D9A75D2EE1F5 |
+| Standalone desktop | 1490F2C26B3DAE93CA0ABAAF28E17DD708153074056FCB9D6EF77837EBBB6C4D |
+| CLI | 1B09D827A75BE001AC8D94839E1940063D6FF06F5D5ADBAA0C90DACEF7525471 |
+| Team server | 0E26568121B9DAA61EFD6E2086470DD43CF9B555DD8397CA27975404F5148C5A |
+
+~~~powershell
+.\target\release\agentdesk.exe --help
+cargo test --locked -p agentdesk-cli --test commands
+pnpm --dir apps/desktop exec vitest run --environment jsdom src/SettingsWindow.test.tsx src/App.test.tsx
+pwsh -NoProfile -File scripts/verify.ps1
+pwsh -NoProfile -File scripts/package.ps1
+pwsh -NoProfile -File scripts/release-test.ps1 -Inspect
+pwsh -NoProfile -File scripts/release-test.ps1 -RehearseCli -BaselineRoot .\target\baseline-0.1.5
+~~~
+
+**Final verification.** The full verification script exited 0 with 168 Rust tests and 157 frontend tests in 22 files. Both opt-in Windows checks passed separately. Formatting, strict lint, frozen dependencies, generated bindings, the production build, smoke checks, restricted runtimes and forced exit recovery passed. The source review covered 256 entries and 19 fixtures. All six optional local-name substring findings were reviewed and confined to the owner-supplied GitHub address. No scanner rules changed.
+
+**Resume here.** Keep the application independent and use the new public identity. Site deployment, repository publication, signing, licensing approval, the security contact and redistribution review remain separate work. The native UI evidence above is for 0.1.5. The 0.1.6 branding was verified through automated UI tests, release builds and Windows metadata. Keep the Windows Sandbox lifecycle trial deferred. Earlier open acceptance work on physical accessibility, separate sessions, sign-in, sleep, real provider and pilot checks remains outstanding.
