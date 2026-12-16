@@ -144,6 +144,15 @@ fn received_bytes<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<u32>,
 
 #[derive(Debug, Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
+pub struct SkillEvaluation {
+    pub output: String,
+    pub reason: String,
+    pub passed: bool,
+    pub fingerprint: String,
+}
+
+#[derive(Debug, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
 pub struct SkillCheck {
     pub id: String,
     pub digest: String,
@@ -152,6 +161,12 @@ pub struct SkillCheck {
     pub input: String,
     pub expected: String,
     pub passed: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub outcome: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub evaluation: Option<SkillEvaluation>,
 }
 
 #[derive(Debug, Serialize, Deserialize, TS)]
@@ -882,6 +897,7 @@ pub(super) fn declarations() -> String {
         format!("export {}\n", LocalGrant::decl()),
         format!("export {}\n", Connection::decl()),
         format!("export {}\n", Transmission::decl()),
+        format!("export {}\n", SkillEvaluation::decl()),
         format!("export {}\n", SkillCheck::decl()),
         format!("export {}\n", Policy::decl()),
         format!("export {}\n", Restriction::decl()),

@@ -29,7 +29,7 @@ Invoke-DeskLedger spend-settle run=sample-01 currency=EUR actual=98
 Invoke-DeskLedger spend-reserve run=sample-02 agent=cmo currency=EUR bound=100
 Invoke-DeskLedger spend-release run=sample-02 reason=not-dispatched
 Invoke-DeskLedger spend-view
-Remove-Item Env:AGENTDESK_DATA_DIR
+# Keep this temporary root only for the statement example below.
 ```
 
 ## Interpret the result
@@ -43,3 +43,38 @@ Remove-Item Env:AGENTDESK_DATA_DIR
 * Repeating the same reservation returns its current status without another hold. A different amount, currency or agent conflicts. Repeating an identical final settlement or release is safe. If two clients race, the workspace version check can reject one save. Refresh the entry and workspace before retrying. Never infer that a provider failed from a missing response.
 
 Run `cargo test --locked -p engine spend::tests` for arithmetic, rollover, unknown charges, replay, finalization and competing SQLite reservations.
+
+## Reconcile a verified statement
+
+In **Settings → Access and limits → Spending limits**, choose the workspace scope and open **Reconcile a statement**. Paste a statement you have verified independently. Choose **Match charges**. Review the run IDs, UTC reservation months, original bounds and amounts. Confirm the workspace ID before recording charges. The desktop and CLI use the same local owner command. Agent Desk never fetches a bill or initiates a payment.
+
+Each JSON document identifies exactly one workspace and its configured currency. Supply 1–100 rows and at most 65,536 UTF-8 bytes. Each row needs a unique opaque invoice line reference, an existing reservation key, the exact agent, its original UTC month and a confirmed amount as an integer string in minor units. Keep identifiers short and free of whitespace. Omit uncertain charges and personal information. A missing row leaves its hold intact. Include zero only when confirmed.
+
+To try the CLI after the practice session above, keep its temporary data directory selected. Use a fresh reservation for this example.
+
+~~~powershell
+$hold = & $cli --workspace trial action spend-reserve run=sample-03 agent=cmo currency=EUR bound=120 | ConvertFrom-Json
+if ($LASTEXITCODE) { throw 'Reservation failed' }
+$statement = @{
+    workspace='trial'
+    currency='EUR'
+    rows=@(@{reference='sample-line-03'; run='sample-03'; agent='cmo'; month=$hold.month; actual='98'})
+} | ConvertTo-Json -Depth 4 -Compress
+$review = @{statement=$statement} | ConvertTo-Json -Compress |
+    & $cli --workspace trial action spend-preview --stdin | ConvertFrom-Json
+if ($LASTEXITCODE) { throw 'Statement does not match' }
+$review.rows | Format-Table
+~~~
+
+After comparing every row with the original statement, submit the unchanged statement and review fingerprint.
+
+~~~powershell
+@{statement=$statement; fingerprint=$review.fingerprint; confirm='trial'} |
+    ConvertTo-Json -Compress | & $cli --workspace trial action spend-reconcile --stdin
+if ($LASTEXITCODE) { throw 'Recheck the workspace and preview again' }
+Remove-Item Env:AGENTDESK_DATA_DIR
+~~~
+
+One conflicting row rejects the entire batch. Any change to the workspace version invalidates the preview. Preview again after a lost reply. An exact repeated charge is marked `already_matched` and creates no second debit. The displayed total includes these lines. Reusing the same reference for a different run fails. Manual final settlements and releases cannot be replaced. The ledger records a hash of the external reference with the confirmed amount. The raw statement is not saved. Restore keeps the current ledger. A charge above its reservation remains visible and blocks new reservations for the affected month.
+
+This is automatic matching of owner-supplied evidence. The owner verifies the statement's origin and accuracy. Unsupported paid dispatch stays blocked. Unknown token counts do not establish an amount.

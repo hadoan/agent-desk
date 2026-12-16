@@ -88,4 +88,17 @@ $record=Invoke-ReplyCheck state @{view='note';record='source';known=$token}
 if($record.notes[0].text -cne 'hello'){throw 'Incorrect record'}
 Invoke-ReplyCheck state @{view='memory';offset='-1'} invalid_fields
 Invoke-ReplyCheck state @{view='search';known='older'} refresh_required
-"PASS $($refs.Count) versioned CLI replies / typed failures / publisher proof / separate unapproved import"
+$null=Invoke-ReplyCheck agent @{id="cpo";name="Product";kind="agent";status="active";runtime="demo"}
+$null=Invoke-ReplyCheck spend-config @{currency="EUR";monthly="2000";per_run="100"}
+$hold=Invoke-ReplyCheck spend-reserve @{currency="EUR";agent="cpo";run="trial-1";bound="99"}
+$statement=@{workspace="replies";currency="EUR";rows=@(@{run="trial-1";reference="fixture-1";agent="cpo";month=$hold.month;actual="84"})}|ConvertTo-Json -Depth 4 -Compress
+$review=Invoke-ReplyCheck spend-preview @{statement=$statement}
+if($review.total -cne "84" -or $review.rows[0].already_matched -or $review.fingerprint.Length -ne 64){throw "Unexpected preview"}
+$approval=@{statement=$statement;fingerprint=$review.fingerprint;confirm="replies"}
+$null=Invoke-ReplyCheck spend-reconcile $approval
+Invoke-ReplyCheck spend-reconcile $approval refresh_required
+$matched=Invoke-ReplyCheck spend-preview @{statement=$statement}
+if(!$matched.rows[0].already_matched){throw 'Missing statement evidence'}
+$charge=Invoke-ReplyCheck spend-entry @{run="trial-1"}
+if($charge.actual -cne "84" -or $charge.status -cne "settled"){throw 'Settlement mismatch'}
+"PASS $($refs.Count) versioned CLI replies / typed failures / publisher proof / separate unapproved import / statement review"

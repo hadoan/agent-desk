@@ -88,6 +88,7 @@ fn allowed(action: Action) -> bool {
             | Action::ArchiveSkill
             | Action::ExportSkill
             | Action::SkillTest
+            | Action::EvaluateSkill
             | Action::ReviewSkill
             | Action::RestoreSkill
             | Action::Note
@@ -127,6 +128,8 @@ fn allowed(action: Action) -> bool {
             | Action::GitHandoff
             | Action::SpendEntry
             | Action::SpendView
+            | Action::SpendPreview
+            | Action::SpendReconcile
             | Action::SpendConfig
             | Action::SpendReserve
             | Action::SpendSettle

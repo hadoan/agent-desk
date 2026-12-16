@@ -4,6 +4,7 @@ import type { Save, Snapshot, SpendTotals } from "./api";
 import { Locale, useText } from "./i18n";
 import { Badge, Card, Field } from "./ui";
 import { Submit } from "./Editor";
+import { Billing } from "./Billing";
 
 const currencies = ["EUR", "USD", "GBP", "VND"];
 
@@ -128,6 +129,14 @@ export function Spending({ s, save }: { s: Snapshot; save: Save }) {
             <p>{t("This agent uses the workspace limits.")}</p>
           )}
         </>
+      )}
+      {configured && currency && !scope && (
+        <Billing
+          key={s.board.workspace}
+          workspace={s.board.workspace}
+          currency={currency}
+          save={save}
+        />
       )}
       <details key={scope || "workspace"}>
         <summary>{t(configured ? "Edit limits" : "Set limits")}</summary>

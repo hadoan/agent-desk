@@ -1,5 +1,6 @@
-//! Local, literal instruction checks, separate from model evaluation.
+//! Local instruction checks and explicit human outcome assessments.
 use super::*;
+use contracts::responses::SkillEvaluation;
 use serde::{Deserialize, Serialize};
 
 // A reviewed revision must remain byte-exact. Reject the export instead
@@ -42,19 +43,63 @@ pub struct Check {
     input: String,
     expected: String,
     passed: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    outcome: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    evaluation: Option<SkillEvaluation>,
 }
 
 impl Check {
     pub(crate) fn sensitive(&self) -> bool {
         [&self.input, &self.expected]
-            .iter()
+            .into_iter()
+            .chain(self.outcome.iter())
+            .chain(self.evaluation.iter().flat_map(|e| [&e.output, &e.reason]))
             .any(|s| memory::contains_credential(s) || s.as_str() == memory::MASK)
     }
 
     pub(crate) fn mask_example(&mut self) {
         memory::mask_field(&mut self.input);
         memory::mask_field(&mut self.expected);
+        if let Some(outcome) = &mut self.outcome {
+            memory::mask_field(outcome);
+        }
+        if let Some(e) = &mut self.evaluation {
+            memory::mask_field(&mut e.output);
+            memory::mask_field(&mut e.reason);
+        }
     }
+
+    fn fingerprint(&self, evidence: &SkillEvaluation) -> String {
+        digest(
+            json!([
+                "operator-v1",
+                self.id,
+                self.digest,
+                self.base,
+                self.run,
+                self.input,
+                self.expected,
+                self.outcome,
+                evidence.output,
+                evidence.reason,
+                evidence.passed
+            ])
+            .to_string(),
+        )
+    }
+}
+
+fn sanitized(a: &Args, key: &str, limit: usize) -> Answer<String> {
+    let value = required(a, key)?;
+    if value.len() > limit
+        || value == memory::MASK
+        || memory::contains_credential(value)
+        || adapters::runtime::import(value).is_err()
+    {
+        return Err("use a short sanitized example and expected instruction".into());
+    }
+    Ok(value.into())
 }
 
 fn matches_body(text: &str, expected: &str) -> bool {
@@ -111,7 +156,7 @@ impl Company {
         )
     }
     pub fn capture_check(&mut self, a: &Args, candidate: &Skill) -> Answer<()> {
-        if !["run", "base", "input", "expected"]
+        if !["run", "base", "input", "expected", "outcome"]
             .iter()
             .any(|k| a.contains_key(*k))
         {
@@ -139,7 +184,57 @@ impl Company {
             input: input.into(),
             expected: expected.into(),
             passed: matches_body(&candidate.text, expected),
+            outcome: a
+                .contains_key("outcome")
+                .then(|| sanitized(a, "outcome", 1024))
+                .transpose()?,
+            evaluation: None,
         });
+        Ok(())
+    }
+    pub fn evaluate_skill(&mut self, a: &Args) -> Answer<()> {
+        let candidate = self.selected_skill(a)?;
+        let base = required(a, "base")?;
+        let run = required(a, "run")?;
+        if candidate.reviewed
+            || self.revision(&candidate.id)?.digest != base
+            || self.bindings.get(run) != Some(&candidate.id)
+            || self.pins.get(run).map(String::as_str) != Some(base)
+        {
+            return Err("stale or invalid review".into());
+        }
+        let index = self
+            .skill_checks
+            .iter()
+            .position(|c| {
+                c.id == candidate.id
+                    && c.digest == candidate.digest
+                    && c.base == base
+                    && c.run == run
+                    && c.input == get(a, "input")
+                    && c.outcome.as_deref() == Some(get(a, "outcome"))
+            })
+            .ok_or("stale or invalid review")?;
+        let check = &self.skill_checks[index];
+        if !check.passed
+            || !matches_body(&candidate.text, &check.expected)
+            || check.evaluation.is_some()
+            || check.sensitive()
+        {
+            return Err("stale or invalid review".into());
+        }
+        let mut evidence = SkillEvaluation {
+            output: sanitized(a, "output", 4096)?,
+            reason: sanitized(a, "reason", 1024)?,
+            passed: match required(a, "verdict")? {
+                "pass" => true,
+                "fail" => false,
+                _ => return Err("invalid decision".into()),
+            },
+            fingerprint: String::new(),
+        };
+        evidence.fingerprint = check.fingerprint(&evidence);
+        self.skill_checks[index].evaluation = Some(evidence);
         Ok(())
     }
     pub fn activate_skill(&mut self, a: &Args, restore: bool) -> Answer<()> {
@@ -162,17 +257,34 @@ impl Company {
         if restore && (!known || get(a, "confirm") != "restore-snapshot") {
             return Err("confirm a previously reviewed snapshot".into());
         }
+        let mut evaluated = false;
         for check in self
             .skill_checks
             .iter()
             .filter(|x| x.id == id && x.digest == hash)
         {
-            if check.sensitive()
+            if !check.passed
+                || check.sensitive()
                 || !matches_body(&candidate.text, &check.expected)
                 || (!known && current.as_deref() != Some(&check.base))
             {
                 return Err("failed check or superseded proposal base".into());
             }
+            if check.outcome.is_some() || check.evaluation.is_some() {
+                let evidence = check.evaluation.as_ref().ok_or("approval required")?;
+                if check.outcome.is_none()
+                    || !evidence.passed
+                    || check.fingerprint(evidence) != evidence.fingerprint
+                    || ((!known || a.contains_key("evaluation"))
+                        && get(a, "evaluation") != evidence.fingerprint)
+                {
+                    return Err("stale or invalid review".into());
+                }
+                evaluated = true;
+            }
+        }
+        if a.contains_key("evaluation") && !evaluated {
+            return Err("stale or invalid review".into());
         }
         let changed =
             current.as_deref() != Some(hash) || self.snapshot_pins.contains_key(id) != restore;

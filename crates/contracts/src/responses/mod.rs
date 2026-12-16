@@ -3,6 +3,28 @@
 use super::*;
 use serde_json::Value;
 
+#[derive(Debug, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct BillingMatch {
+    pub reference: String,
+    pub run: String,
+    pub agent: String,
+    pub month: String,
+    pub bound: String,
+    pub actual: String,
+    pub exceeded_bound: bool,
+    pub already_matched: bool,
+}
+#[derive(Debug, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct BillingReview {
+    pub workspace: String,
+    pub currency: String,
+    pub fingerprint: String,
+    pub total: String,
+    pub rows: Vec<BillingMatch>,
+}
+
 mod snapshot;
 mod tools;
 pub use snapshot::*;
@@ -335,6 +357,7 @@ replies! {
     ArchiveSkill => FileExport,
     ExportSkill => SkillExport,
     SkillTest => SkillTestReport,
+    EvaluateSkill => Ack,
     ReviewSkill => Ack,
     RestoreSkill => Ack,
     Note => NoteResult,
@@ -355,6 +378,8 @@ replies! {
     GitHandoff => Option<GitHandoff>,
     SpendEntry => SpendEntry,
     SpendView => SpendView,
+    SpendPreview => BillingReview,
+    SpendReconcile => BillingReview,
     SpendConfig => SpendView,
     SpendReserve => SpendEntry,
     SpendSettle => SpendEntry,
@@ -384,6 +409,8 @@ pub(super) fn declarations() -> String {
     [
         PublisherProof::decl(),
         PublisherKeys::decl(),
+        BillingMatch::decl(),
+        BillingReview::decl(),
         Ack::decl(),
         Receipt::decl(),
         Backup::decl(),

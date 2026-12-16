@@ -121,6 +121,9 @@ it("proposes only against the exact run binding, without copying private task me
   expect((body as HTMLTextAreaElement).value).toBe(original.text);
   fireEvent.change(body, { target: { value: candidate.text } });
   enterExample();
+  fireEvent.change(screen.getByLabelText(/Expected outcome/), {
+    target: { value: "Answer accurately." },
+  });
   fireEvent.click(
     screen.getByRole("button", { name: "Propose skill revision" }),
   );
@@ -131,7 +134,61 @@ it("proposes only against the exact run binding, without copying private task me
     text: candidate.text,
     input: check.input,
     expected: check.expected,
+    outcome: "Answer accurately.",
   });
+});
+it("records an owner assessment before approval and binds the approval to its evidence", () => {
+  const proposal = { ...check, outcome: "Answer accurately." };
+  const save = show(candidate, { skillChecks: [proposal] });
+  expect(screen.queryByRole("button", { name: /Approve/ })).toBeNull();
+  fireEvent.change(screen.getByLabelText("Example answer"), {
+    target: { value: "A summary." },
+  });
+  fireEvent.change(screen.getByLabelText("Assessment rationale"), {
+    target: { value: "Preserves all findings." },
+  });
+  fireEvent.change(screen.getByRole("combobox", { name: /Does the answer/ }), {
+    target: { value: "pass" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Record assessment" }));
+  expect(save).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+  expect(save).toHaveBeenCalledWith("evaluate-skill", {
+    id: "draft",
+    digest: "two",
+    run: "r1",
+    base: "one",
+    input: check.input,
+    outcome: proposal.outcome,
+    output: "A summary.",
+    reason: "Preserves all findings.",
+    verdict: "pass",
+  });
+  cleanup();
+  for (const passed of [false, true]) {
+    const evaluation = {
+      output: "A summary.",
+      reason: "Assessment notes.",
+      passed,
+      fingerprint: "confirmed",
+    };
+    const approve = show(candidate, {
+      skillChecks: [{ ...proposal, evaluation }],
+    });
+    expect(screen.getByText(evaluation.reason)).toBeTruthy();
+    expect(screen.queryByText("Record assessment")).toBeNull();
+    if (passed) {
+      fireEvent.click(screen.getByRole("button", { name: /Approve/ }));
+      expect(approve).toHaveBeenCalledWith("review-skill", {
+        id: "draft",
+        digest: "two",
+        evaluation: "confirmed",
+      });
+    } else {
+      expect(screen.queryByRole("button", { name: /Approve/ })).toBeNull();
+    }
+    cleanup();
+  }
 });
 it("requires a binding and an active digest even for unique legacy attempts", () => {
   for (const override of [

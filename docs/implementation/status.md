@@ -2,7 +2,7 @@
 
 Local delivery · main · Windows x64 · 2026-12-16. The scope was ALL. This ledger distinguishes working subsets from incomplete acceptance criteria. Application tests use synthetic data without live company integrations or company checkouts. Repository publication is recorded separately below.
 
-See [current build evidence and remaining work](#scheduled-runs-and-workflows-release) at the end. Older builds are historical.
+See [current build evidence and remaining work](#local-reviews-and-reconciliation) at the end. Older builds are historical.
 
 ## First verified slice
 
@@ -1265,3 +1265,13 @@ python -B -u scripts/desktop_transitions.py --shortcut Ctrl+Shift+F11
 **Resume here.** Keep the Windows Sandbox installer lifecycle deferred per owner instruction. See phase and AD tables above. The scoped writer covers ordinary schedules, run transitions, linked tasks, handoffs and workflow gates. Full-state handling remains for timed memory review, privileged local slots, supervised reconciliation, authority changes, restoring state and some writes with unfinished attempts. Preserve their atomic invalidation and accounting rules. The board remains bounded, manifest counts still scale with record count, and run preparation loads knowledge and policy inputs.
 
 Physical Windows checks remain for notification delivery, DPI and contrast themes, screen readers, tray-menu Quit, focus inside the WebView, separate logins, sign-in, sleep, reboot and power loss. Broader dynamic translations, model-based evaluation beyond literal skill examples, secure disposal guarantees, live runners and billing reconciliation remain outside the verified subset. No live vendor calls, remote team deployment, external Git operations or business pilot took place. Keep those integrations gated. Apache-2.0 is proposed. Redistribution review, signing, security contact and website deployment remain owner decisions. The previously reported GitHub Actions account limit was not retested.
+
+## Local reviews and reconciliation
+
+Windows x64, 2026-12-16. Local delivery. Keep the Sandbox lifecycle deferred.
+
+- ea02aee expanded heuristic credential checks in free text, structured data and UTF-16 skill assets. Checked legacy references, display masking and unchanged accepted bytes.
+- d520e0b removed blocked workflows from actionable decisions, badge counts and alerts. Preserved evidence and cancellation. The native 0.1.17 trial above reported six reviews because a historical ready step remained in the count. The corrected synthetic case should have five actionable decisions.
+- Added revision-bound [skill assessments](../skills.md) and [statement matching](../spend.md#reconcile-a-verified-statement). The owner supplies and evaluates the example answer. Existing literal checks remain available. No model was invoked. Matching a verified billing statement requires an exact workspace, currency, reservation, agent and month. Approval binds the version and charge details. Conflicts and failed audits roll back all changes. The owner still verifies the statement source.
+
+Recheck with `cargo test --locked -p engine --test billing --test skill_outcome --test memory --test skill_review`, `pnpm test` and `pwsh -NoProfile -File scripts/replies.ps1`. The updated CLI check passed 37 typed replies. Finish native release verification before using the candidate.

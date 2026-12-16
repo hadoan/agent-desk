@@ -15,6 +15,12 @@ import {
 import { Alert, Badge, Field, Json } from "./ui";
 import { useEventText, useStamp, useText } from "./i18n";
 import { Workflow, Publication } from "./Planning";
+import {
+  AssessmentFields,
+  ExpectedOutcome,
+  OutcomeEvidence,
+  useOutcomeText,
+} from "./SkillOutcome";
 import { Supervise } from "./Connections";
 import { costFor, runtimeOf } from "./usage";
 import { MemoryEditor } from "./Memory";
@@ -304,14 +310,18 @@ function Work({
   const stamp = useStamp();
   const t = useText();
   const [choice, pick] = useState("");
-  const agent = a.owner || s.agents.find((x) => x.id === choice)?.id ||
-    s.agents.find((x) => x.kind === "agent")?.id || "";
+  const agent =
+    a.owner ||
+    s.agents.find((x) => x.id === choice)?.id ||
+    s.agents.find((x) => x.kind === "agent")?.id ||
+    "";
   const person = s.agents.find((x) => x.id === agent);
   const [inspected, show] = useState<{
     token?: string;
     result: Responses["preview"];
   }>();
-  const preview = inspected?.token === s.window?.token ? inspected?.result : undefined;
+  const preview =
+    inspected?.token === s.window?.token ? inspected?.result : undefined;
   const [error, fail] = useState<unknown>();
   const [key] = useState(() => crypto.randomUUID());
   const args = { agent, task: a.id };
@@ -648,6 +658,7 @@ function CheckFields() {
 
 function SkillReview({ s, a, save }: { a: Skill } & Pick<Props, "s" | "save">) {
   const t = useText();
+  const outcomeText = useOutcomeText();
   const status = skillStatus(s, a);
   const pinned = status === "Offline snapshot";
   const previous = status === "Previously approved";
@@ -657,14 +668,28 @@ function SkillReview({ s, a, save }: { a: Skill } & Pick<Props, "s" | "save">) {
   const incompatible = s.manifests?.[a.digest]?.mode === "incompatible";
   const stale =
     !previous && !a.reviewed && checks.some((x) => x.base !== active?.digest);
-  const blocked = incompatible || stale || checks.some((x) => !x.passed);
+  const blocked =
+    incompatible ||
+    stale ||
+    checks.some((x) => !x.passed || (x.outcome && !x.evaluation?.passed));
+  const evaluation = checks.find((x) => x.outcome)?.evaluation?.fingerprint;
   const restore = previous || (a.reviewed && !!a.path && !pinned);
   const approve = !a.reviewed || (pinned && !!a.path);
   const revision = { id: a.id, digest: a.digest };
   return (
     <>
       {checks.map((check, index) => (
-        <section key={index}>
+        <section
+          key={JSON.stringify([
+            index,
+            check.id,
+            check.digest,
+            check.run,
+            check.base,
+            check.input,
+            check.outcome,
+          ])}
+        >
           <h3>
             {t(check.passed ? "Instruction found" : "Instruction missing")}
           </h3>
@@ -675,6 +700,32 @@ function SkillReview({ s, a, save }: { a: Skill } & Pick<Props, "s" | "save">) {
           <Json value={check.input} />
           <p>{t("Expected instruction")}</p>
           <Json value={check.expected} />
+          {check.outcome && <OutcomeEvidence check={check} />}
+          {check.outcome &&
+            check.passed &&
+            !check.evaluation &&
+            !stale &&
+            !incompatible &&
+            !a.reviewed && (
+              <Submit
+                command={(pick) => [
+                  "evaluate-skill",
+                  {
+                    ...revision,
+                    base: check.base,
+                    run: check.run,
+                    input: check.input,
+                    outcome: check.outcome!,
+                    ...pick("output", "reason", "verdict"),
+                  },
+                ]}
+                save={save}
+                label={outcomeText("Record assessment")}
+                confirm
+              >
+                <AssessmentFields />
+              </Submit>
+            )}
           {!check.passed && (
             <p role="alert">
               {t(
@@ -722,7 +773,12 @@ function SkillReview({ s, a, save }: { a: Skill } & Pick<Props, "s" | "save">) {
       {!blocked && approve && (
         <button
           className="primary"
-          onClick={() => save("review-skill", revision)}
+          onClick={() =>
+            save(
+              "review-skill",
+              evaluation ? { ...revision, evaluation } : revision,
+            )
+          }
         >
           {pinned
             ? t("Approve and track folder again")
@@ -1084,7 +1140,7 @@ export function Editor({ panel: p, s, workspace, open, save }: Props) {
                       id: revision.id,
                       run: current.id,
                       base: revision.digest,
-                      ...pick("text", "input", "expected"),
+                      ...pick("text", "input", "expected", "outcome"),
                     },
                   ]}
                   save={save}
@@ -1106,6 +1162,7 @@ export function Editor({ panel: p, s, workspace, open, save }: Props) {
                     value={revision.text}
                   />
                   <CheckFields />
+                  <ExpectedOutcome />
                 </Submit>
               </details>
             )}

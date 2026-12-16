@@ -162,7 +162,7 @@ commands! {
     Claim "claim" [task, agent] [];
     Complete "complete" [task, agent] [version];
     Decide "decide" [id, fingerprint, decision] [];
-    Skill "skill" [id] [text, path, archive, repo, revision, subdir, run, base, input, expected, expected_digest, manifest, public_key];
+    Skill "skill" [id] [text, path, archive, repo, revision, subdir, run, base, input, expected, outcome, expected_digest, manifest, public_key];
     VerifyPublisher "verify-publisher" [archive, manifest, public_key] [];
     PublisherKeys "publisher-keys" [] [];
     TrustPublisher "trust-publisher" [archive, manifest, public_key, publisher, fingerprint, revision, confirm] [];
@@ -171,7 +171,8 @@ commands! {
     ArchiveSkill "archive-skill" [id, digest, parent] [];
     ExportSkill "export-skill" [id] [];
     SkillTest "skill-test" [id, input, expected] [digest];
-    ReviewSkill "review-skill" [id, digest] [];
+    EvaluateSkill "evaluate-skill" [id, digest, run, base, input, outcome, output, verdict, reason] [];
+    ReviewSkill "review-skill" [id, digest] [evaluation];
     RestoreSkill "restore-skill" [id, digest, confirm] [];
     Note "note" [id, status] [scope, text, source, confidence, pinned, review_date, retention_days, version, confirm];
     NoteHistory "note-history" [id] [];
@@ -191,6 +192,8 @@ commands! {
     GitHandoff "git-handoff" [task, head, version, phase] [account, repository, repository_id, project, project_id, observation, fingerprint];
     SpendEntry "spend-entry" [run] [];
     SpendView "spend-view" [] [];
+    SpendPreview "spend-preview" [statement] [];
+    SpendReconcile "spend-reconcile" [statement, fingerprint, confirm] [];
     SpendConfig "spend-config" [currency, monthly, per_run] [alert_percent, agent];
     SpendReserve "spend-reserve" [run, agent, currency, bound] [];
     SpendSettle "spend-settle" [run, currency, actual] [];

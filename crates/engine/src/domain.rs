@@ -696,6 +696,7 @@ impl Company {
                     .ok_or("unknown message")?
                     .ack = true
             }
+            Action::EvaluateSkill => self.evaluate_skill(a)?,
             Action::ReviewSkill | Action::RestoreSkill => {
                 self.activate_skill(a, action == Action::RestoreSkill)?
             }

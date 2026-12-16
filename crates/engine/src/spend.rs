@@ -1,6 +1,7 @@
 //! A workspace's single-currency, integer minor-unit accounting ledger.
 //! Mutations join the caller's versioned workspace save. A reservation is an
 //! accounting hold only. It never authorizes or invokes a provider.
+mod reconciliation;
 use crate::{Answer, Args, get, required};
 use contracts::Action;
 use serde::{Deserialize, Serialize};
@@ -36,6 +37,10 @@ struct Entry {
     bound: u64,
     month: String,
     charge: Charge,
+    // Preserve the deduplication key without copying statement identifiers
+    // or raw billing data into activity, snapshots or exports.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    reference_hash: Option<String>,
 }
 
 impl Entry {
@@ -227,6 +232,7 @@ impl Ledger {
             month: month.into(),
             bound,
             charge: Charge::Reserved,
+            reference_hash: None,
         };
         let receipt = entry.receipt(run, &self.currency);
         self.entries.insert(run.to_owned(), entry);

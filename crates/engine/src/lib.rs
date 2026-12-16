@@ -403,6 +403,26 @@ impl Desk {
             }
             Action::SpendEntry => return state.ledger.entry(required(&args, "run")?),
             Action::SpendView => return Ok(state.ledger.view(time)),
+            Action::SpendPreview | Action::SpendReconcile => {
+                if actor != "owner" {
+                    return Err("permission denied".into());
+                }
+                let review = state
+                    .ledger
+                    .match_statement(&w, v, required(&args, "statement")?)?;
+                if a == Action::SpendReconcile {
+                    if required(&args, "confirm")? != w {
+                        return Err("confirm workspace slug".into());
+                    }
+                    if required(&args, "fingerprint")? != review.fingerprint {
+                        return Err("stale version".into());
+                    }
+                    if state.ledger.reconcile(&review)? {
+                        self.save(&w, v, &mut state, a.name(), actor, time).await?;
+                    }
+                }
+                return Ok(json!(review));
+            }
             Action::ProviderModels => return connections::discover(&args).await,
             Action::IdentifyCli => {
                 return tokio::task::spawn_blocking(move || connections::identify(&args))
