@@ -28,8 +28,16 @@ pub(crate) fn command(root: &Path, args: &[&str]) -> Outcome<Command> {
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .env("GIT_CONFIG_GLOBAL", empty)
         .env("GIT_TERMINAL_PROMPT", "0")
-        .env("GIT_ALLOW_PROTOCOL", "file")
+        .env(
+            "GIT_ALLOW_PROTOCOL",
+            if args.first() == Some(&"push") {
+                "file"
+            } else {
+                ""
+            },
+        )
         .env("GIT_NO_LAZY_FETCH", "1")
+        .env("GIT_NO_REPLACE_OBJECTS", "1")
         .env("LC_ALL", "C")
         .args([
             "--no-optional-locks",
@@ -49,12 +57,15 @@ pub(crate) fn command(root: &Path, args: &[&str]) -> Outcome<Command> {
 }
 
 fn git(root: &Path, args: &[&str]) -> Outcome<String> {
+    raw(root, args).map(|s| s.trim_end().to_owned())
+}
+fn raw(root: &Path, args: &[&str]) -> Outcome<String> {
     exchange(
         &mut command(root, args)?,
         &AtomicBool::new(false),
         |stdin, out| {
             drop(stdin);
-            read_limited(out).map(|s| s.trim_end().to_owned())
+            read_limited(out)
         },
     )
 }
@@ -62,6 +73,21 @@ fn git(root: &Path, args: &[&str]) -> Outcome<String> {
 fn local(root: &Path) -> Outcome<PathBuf> {
     if !root.is_absolute() || (cfg!(windows) && root.to_string_lossy().starts_with(['\\', '/'])) {
         return Err("select_absolute_local_directory".into());
+    }
+    for ancestor in root.ancestors() {
+        let info = ancestor
+            .symlink_metadata()
+            .map_err(|_| "directory_unavailable")?;
+        if info.is_symlink() {
+            return Err("linked_directory".into());
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::MetadataExt;
+            if info.file_attributes() & 0x400 != 0 {
+                return Err("linked_directory".into());
+            }
+        }
     }
     let resolved = root.canonicalize().map_err(|_| "directory_unavailable")?;
     if !resolved.is_dir() || resolved.to_string_lossy().starts_with(r"\\?\UNC\") {
@@ -125,6 +151,75 @@ fn check_config(root: &Path) -> Outcome<()> {
 fn clean(root: &Path) -> Outcome<bool> {
     Ok(git(root, &["status", "--porcelain", "--ignore-submodules=all"])?.is_empty())
 }
+fn common_dir(root: &Path) -> Outcome<PathBuf> {
+    let path = git(
+        root,
+        &["rev-parse", "--path-format=absolute", "--git-common-dir"],
+    )?;
+    local(Path::new(&path))
+}
+
+/// Pin the selected local repository, branch, remote configuration, and
+/// worktree parent. No remote is contacted or returned to the caller.
+pub fn target(root: &Path, parent: &Path) -> Outcome<(String, String)> {
+    check_root(root)?;
+    let repository = common_dir(root)?;
+    let parent = local(parent)?;
+    if parent.starts_with(local(root)?) {
+        return Err("separate_worktree_root_required".into());
+    }
+    let branch = git(root, &["branch", "--show-current"])?;
+    if branch.is_empty() {
+        return Err("choose_a_base_branch".into());
+    }
+    let remotes = git(root, &["remote", "-v"])?;
+    let hooks = repository.join("hooks");
+    if hooks.try_exists().map_err(|_| "check repository hooks")? {
+        for item in std::fs::read_dir(hooks).map_err(|_| "check repository hooks")? {
+            if !item
+                .map_err(|_| "check repository hooks")?
+                .file_name()
+                .to_string_lossy()
+                .ends_with(".sample")
+            {
+                return Err("repository hooks require manual handoff".into());
+            }
+        }
+    }
+    let name = git(root, &["config", "--local", "--get", "user.name"])
+        .map_err(|_| "repository-local user.name required")?;
+    let email = git(root, &["config", "--local", "--get", "user.email"])
+        .map_err(|_| "repository-local user.email required")?;
+    if name.trim().is_empty() || email.trim().is_empty() {
+        return Err("repository Git identity required".into());
+    }
+    let id = Sha256::digest(
+        serde_json::to_vec(&(repository, parent, branch, remotes, name, email))
+            .map_err(|_| "invalid_path")?,
+    );
+    Ok((head(root, "HEAD")?, format!("{id:x}")))
+}
+
+pub fn available(root: &Path, parent: &Path, issue: u64) -> Outcome<()> {
+    if issue == 0
+        || parent
+            .join(format!("ticket-{issue}"))
+            .try_exists()
+            .map_err(|_| "inaccessible")?
+        || !git(
+            root,
+            &[
+                "for-each-ref",
+                "--format=%(objectname)",
+                &format!("refs/heads/desk/ticket-{issue}"),
+            ],
+        )?
+        .is_empty()
+    {
+        return Err("existing_ticket_or_worktree".into());
+    }
+    Ok(())
+}
 
 /// Only public metadata. URLs can contain credentials, so return fingerprints.
 pub fn inspect(root: &Path) -> Outcome<Value> {
@@ -168,6 +263,91 @@ fn head(root: &Path, name: &str) -> Outcome<String> {
 }
 
 impl Ticket {
+    pub fn reopen(root: &Path, parent: &Path, issue: u64, base: &str) -> Outcome<Self> {
+        check_root(root)?;
+        let worktree = parent.join(format!("ticket-{issue}"));
+        check_root(&worktree)?;
+        if local(root)? == local(&worktree)? || common_dir(root)? != common_dir(&worktree)? {
+            return Err("worktree_mismatch".into());
+        }
+        let ticket = Self {
+            root: root.into(),
+            worktree,
+            branch: format!("desk/ticket-{issue}"),
+            base: base.into(),
+            issue,
+        };
+        ticket.current()?;
+        Ok(ticket)
+    }
+
+    pub fn staged(&self, file: &str) -> Outcome<(String, String)> {
+        let tree = self.tree()?;
+        if self.current()? != self.base
+            || git(
+                &self.worktree,
+                &[
+                    "diff",
+                    "--no-ext-diff",
+                    "--no-textconv",
+                    "--name-only",
+                    "-z",
+                    &self.base,
+                    &tree,
+                ],
+            )? != format!("{file}\0")
+            || !git(
+                &self.worktree,
+                &[
+                    "diff",
+                    "--no-ext-diff",
+                    "--no-textconv",
+                    "--name-only",
+                    "-z",
+                ],
+            )?
+            .is_empty()
+        {
+            return Err("stage exactly one tracked change and review it again".into());
+        }
+        let diff = raw(
+            &self.worktree,
+            &[
+                "diff",
+                "--no-ext-diff",
+                "--no-textconv",
+                "--binary",
+                &self.base,
+                &tree,
+            ],
+        )?;
+        if diff.is_empty()
+            || diff.contains("GIT binary patch")
+            || self.tree()? != tree
+            || diff.chars().any(|c| {
+                (c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
+                    || matches!(c,'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}')
+            })
+        {
+            return Err("unsupported or stale diff".into());
+        }
+        Ok((tree, diff))
+    }
+
+    pub fn reconcile(&self, tree: &str) -> Outcome<Option<String>> {
+        let revision = self.current()?;
+        if revision == self.base {
+            return Ok(None);
+        }
+        let actual = git(
+            &self.worktree,
+            &["show", "--no-patch", "--format=%P%n%T%n%s", &revision],
+        )?;
+        if actual != format!("{}\n{}\nResolve ticket #{}", self.base, tree, self.issue) {
+            return Err("unexpected_commit".into());
+        }
+        Ok(Some(revision))
+    }
     pub fn checkout(root: &Path, parent: &Path, issue: u64, base: &str) -> Outcome<Self> {
         check_root(root)?;
         if issue == 0 || head(root, "HEAD")? != base {
@@ -230,6 +410,10 @@ impl Ticket {
         {
             return Err("unsupported_file".into());
         }
+        let tracked = git(&self.worktree, &["ls-tree", &self.base, "--", file])?;
+        if !tracked.starts_with("100644 blob ") && !tracked.starts_with("100755 blob ") {
+            return Err("tracked text file required".into());
+        }
         git(&self.worktree, &["add", "-u", "--", file])?;
         self.diff()
     }
@@ -257,12 +441,33 @@ impl Ticket {
         {
             return Err("review_required".into());
         }
+        // Commit the immutable, reviewed tree. A concurrent index edit can
+        // never silently enter this commit. Update only the pinned branch,
+        // conditional on it still pointing to the expected base.
+        let created = git(
+            &self.worktree,
+            &[
+                "commit-tree",
+                reviewed_tree,
+                "-p",
+                &self.base,
+                "-m",
+                &format!("Resolve ticket #{}", self.issue),
+            ],
+        )?;
         git(
             &self.worktree,
-            &["commit", "-m", &format!("Resolve ticket #{}", self.issue)],
+            &[
+                "update-ref",
+                &format!("refs/heads/{}", self.branch),
+                &created,
+                &self.base,
+            ],
         )?;
         let revision = self.current()?;
-        if git(&self.worktree, &["rev-parse", "HEAD^{tree}"])? != reviewed_tree {
+        if revision != created
+            || git(&self.worktree, &["rev-parse", "HEAD^{tree}"])? != reviewed_tree
+        {
             return Err("reconcile".into());
         }
         Ok(revision)

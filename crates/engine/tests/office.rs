@@ -25,6 +25,44 @@ fn plan() -> Value {
     json!({"task":"DEMO-1","agent":"cpo","runtime":"demo","key":"first"})
 }
 #[tokio::test]
+async fn no_supervised_send_without_exact_context() -> Answer<()> {
+    let (_tmp, d) = office().await;
+    let v = call(&d, "state", json!({})).await?;
+    let mut role = v["agents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["id"] == "cpo")
+        .unwrap()
+        .clone();
+    role["runtime"] = json!("manual");
+    call(&d, "agent", role).await?;
+    let mut cmd = plan();
+    cmd["runtime"] = json!("manual");
+    let id = call(&d, "start", cmd).await?;
+    d.tick("one").await?;
+    assert!(call(&d, "supervised-preview", id.clone()).await.is_err());
+    let mut connection = json!({"agent":"cpo","provider":"ollama","model":"offline-fixture","confirm":"unknown-destination"});
+    call(&d, "connect", connection.clone()).await?;
+    let p = call(&d, "supervised-preview", id.clone()).await?;
+    let approve = json!({"id":id["id"],"fingerprint":p["fingerprint"],"expires":p["expires"],"confirm":"send-once"});
+    connection["model"] = json!("replaced");
+    call(&d, "connect", connection).await?;
+    assert!(call(&d, "supervise", approve).await.is_err());
+    call(
+        &d,
+        "spend-config",
+        json!({"monthly":"200","per_run":"100","currency":"EUR","agent":""}),
+    )
+    .await?;
+    assert!(call(&d, "supervised-preview", id).await.is_err());
+    assert_eq!(
+        call(&d, "state", json!({})).await?["runs"][0]["status"],
+        "manual"
+    );
+    Ok(())
+}
+#[tokio::test]
 async fn immutable_assets_survive_source_edits_and_restore() -> Answer<()> {
     let (tmp, d) = office().await;
     let path = tmp.path().join("evidence");

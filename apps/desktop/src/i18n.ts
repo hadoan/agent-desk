@@ -12,6 +12,18 @@ export function useText() {
 const dictionary: Record<string, string[]> = Object.fromEntries(
   `
 Today|Heute|Hôm nay
+Connections|Verbindungen|Kết nối
+Only Manual agents can use supervised drafting. No automatic sends.|Nur manuelle Agenten können beaufsichtigte Entwürfe nutzen. Kein automatischer Versand.|Chỉ tác nhân thủ công có thể soạn thảo có giám sát. Không tự động gửi.
+A local service may relay requests remotely. Processing location and billing are unknown.|Ein lokaler Dienst kann Anfragen weiterleiten. Verarbeitungsort und Kosten sind unbekannt.|Dịch vụ cục bộ có thể chuyển yêu cầu ra ngoài. Chưa rõ nơi xử lý và chi phí.
+List models|Modelle anzeigen|Liệt kê mô hình
+Disconnect|Trennen|Ngắt kết nối
+Identify CLI executable|CLI-Datei prüfen|Kiểm tra tệp CLI
+Send once|Einmal senden|Gửi một lần
+Spending limits|Ausgabenlimits|Hạn mức chi tiêu
+Integer minor units. A configured limit blocks unpriced model calls.|Ganze Beträge in kleinster Währungseinheit. Ein Limit sperrt Aufrufe mit unbekannten Kosten.|Nhập số nguyên theo đơn vị tiền tệ nhỏ nhất. Hạn mức sẽ chặn yêu cầu chưa rõ giá.
+Currency|Währung|Tiền tệ
+Monthly|Monatlich|Hàng tháng
+Per run|Pro Ausführung|Mỗi lần chạy
 Package details|Paketdetails|Chi tiết gói
 Unencrypted. Includes scripts and assets.|Unverschlüsselt. Skripte und Dateien eingeschlossen.|Không mã hóa. Bao gồm tập lệnh và tài nguyên.
 Destination folder|Zielordner|Thư mục đích

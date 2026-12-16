@@ -26,6 +26,22 @@ impl Desk {
         }
         let (mut c, v) = self.load(w).await?.ok_or("unknown workspace")?;
         let time = (self.clock)();
+        if let Some(run) =
+            c.data.runs.iter_mut().find(|r| {
+                r.status == "supervising" && c.leases.get(&r.id).is_none_or(|t| *t <= time)
+            })
+        {
+            run.status = "needs_reconciliation".into();
+            if let Some(a) = c
+                .attempts
+                .iter_mut()
+                .find(|a| a.run.0 == run.id && a.ended.is_none())
+            {
+                a.finish(time, Outcome::Interrupted)?;
+            }
+            self.save(w, v, &mut c, "uncertain", "worker", time).await?;
+            return Ok(json!("needs_reconciliation"));
+        }
         if c.data.paused {
             return Ok(json!("paused"));
         }

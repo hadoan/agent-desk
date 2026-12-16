@@ -15,6 +15,7 @@ import {
 import { Alert, Badge, Field, Json } from "./ui";
 import { useText } from "./i18n";
 import { Workflow, Publication } from "./Planning";
+import { Supervise } from "./Connections";
 type Props = {
   workspace: string;
   s: Snapshot;
@@ -445,7 +446,7 @@ function Result({ record: r, save }: { record: Run; save: Save }) {
         <summary>{t("Preview")}</summary>
         <Json value={r.input} />
       </details>
-      {["queued", "running", "manual"].includes(r.status) && (
+      {["queued", "running", "manual", "supervising"].includes(r.status) && (
         <button className="danger" onClick={() => save("cancel", { id })}>
           {t("Cancel")}
         </button>
@@ -799,9 +800,11 @@ export function Editor({ panel: p, s, workspace, open, save }: Props) {
                 · {t("Cost unknown")}
               </small>
             ))}
+          <Supervise {...{ s, workspace, save }} r={current ?? p.record} />
           <Result
             record={
-              current && ["queued", "running"].includes(p.record.status)
+              current &&
+              ["queued", "running", "supervising"].includes(p.record.status)
                 ? current
                 : p.record
             }

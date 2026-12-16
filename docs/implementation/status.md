@@ -82,3 +82,7 @@ P2/P6 implemented and verified with pnpm run typecheck, lint, test and build. Ei
 ## Continuation · portable skills
 
 P3/AD-06/11 implemented and verified for selected folder discovery, pinned local Git tree reads, bounded archives and private immutable package bytes. Migration 3 persists a package in the revision transaction. Backups include binary assets. cargo test --locked -p adapters --lib skills:: and cargo test --locked -p engine --test office passed, including original bytes after edit and restore, hardlinks, invalid archives and dirty worktrees. No script execution or network registry. See docs/skills.md.
+
+## Continuation · connections, budgets and local Git
+
+P4/P5/P7 AD-05/08/10. Implemented and verified loopback connection registration, fingerprint rejection on model changes, refusal under a hard budget, atomic monetary holds and unknown-cost reconciliation. Real HTTP generation remains implemented but unverified. Only explicit supervised one-shot loopback requests are connected, with no scheduled sends. No live model or paid request. The monetary ledger accepts operator-entered liabilities separately from the monthly start count. Local Git plan, branch, stage, diff, commit and interrupted receipt reconciliation passed an isolated real worktree test. Network writes remain gated. See docs/providers.md, docs/spend.md and docs/git.md. cargo test --locked -p engine passed and pnpm test passed 14 tests including six mocked Git UI checks.

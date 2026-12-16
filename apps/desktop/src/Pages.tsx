@@ -32,6 +32,8 @@ import type { Agent, Task, Run, Schedule, EventRow } from "./generated";
 import { Submit } from "./Editor";
 import { Appearance } from "./Preferences";
 import { Permissions } from "./Permissions";
+import { Connections, Spending } from "./Connections";
+import { Engineering } from "./Engineering";
 import { Brief, DecisionRow, decisions } from "./Brief";
 
 function Next({
@@ -143,6 +145,8 @@ function Settings({
           </div>
         </Card>
         <Permissions s={s} save={save} />
+        <Spending s={s} save={save} />
+        <Connections s={s} save={save} workspace={workspace} />
         <Card title="Git">
           <form
             onSubmit={(e) => {
@@ -154,6 +158,7 @@ function Settings({
             <button>{t("Preview")}</button>
           </form>
         </Card>
+        <Engineering {...{ s, workspace, save }} />
         <Card title="Workspace">
           <button onClick={() => save("export-template")}>
             {t("Export template")}

@@ -1,0 +1,482 @@
+//! Owner-mediated local ticket actions. Persist an exact intent before each
+//! Git mutation. If saving the outcome races another command, recovery inspects
+//! the existing worktree. No external operation is replayed automatically.
+use super::*;
+use adapters::git;
+use serde::{Deserialize, Serialize};
+use std::path::Path;
+
+#[derive(Default, Serialize, Deserialize)]
+pub struct Projects {
+    tickets: Vec<Ticket>,
+}
+
+#[derive(Clone, Default, Serialize, Deserialize)]
+struct Ticket {
+    task: String,
+    agent: String,
+    path: String,
+    parent: String,
+    issue: String,
+    base: String,
+    branch: String,
+    worktree: String,
+    tests: String,
+    file: String,
+    evidence: String,
+    tree: String,
+    fingerprint: String,
+    expires: i64,
+    status: String,
+    receipt: String,
+    target: String,
+    scope: String,
+    revision: String,
+    started: i64,
+    reviewer: String,
+}
+impl Projects {
+    pub fn freeze(&mut self) {
+        for ticket in &mut self.tickets {
+            ticket.fingerprint.clear();
+            ticket.expires = 0;
+        }
+    }
+    fn put(&mut self, ticket: &Ticket) {
+        self.tickets.retain(|t| t.task != ticket.task);
+        self.tickets.push(ticket.clone())
+    }
+}
+impl Ticket {
+    fn seal(&mut self, scope: &str, time: i64) -> Answer<()> {
+        self.scope = scope.into();
+        self.revision = uid();
+        self.expires = time + 900;
+        self.fingerprint.clear();
+        self.fingerprint = digest(serde_json::to_vec(self).map_err(err)?);
+        Ok(())
+    }
+    fn verify(&self, scope: &str, time: i64, args: &Args) -> Answer<()> {
+        let mut current = self.clone();
+        let fingerprint = std::mem::take(&mut current.fingerprint);
+        if scope != self.scope
+            || time >= self.expires
+            || required(args, "fingerprint")? != fingerprint
+            || digest(serde_json::to_vec(&current).map_err(err)?) != fingerprint
+        {
+            return Err("expired or changed Git approval, preview again".into());
+        }
+        Ok(())
+    }
+    fn open(&self) -> Answer<git::Ticket> {
+        let root = Path::new(&self.path);
+        let parent = Path::new(&self.parent);
+        let issue = self.issue.parse().map_err(err)?;
+        if git::target(root, parent)? != (self.base.clone(), self.target.clone()) {
+            return Err("repository or base changed".into());
+        }
+        git::Ticket::reopen(root, parent, issue, &self.base)
+    }
+    fn apply(&mut self, action: &str) -> Answer<Option<String>> {
+        let mut diff = None;
+        match action {
+            "git-checkout" => {
+                self.status = "planned".into();
+                let root = Path::new(&self.path);
+                let parent = Path::new(&self.parent);
+                if git::target(root, parent)? != (self.base.clone(), self.target.clone()) {
+                    return Err("repository changed".into());
+                }
+                let issue = self.issue.parse().map_err(err)?;
+                git::available(root, parent, issue)?;
+                self.status = "checking-out".into();
+                git::Ticket::checkout(root, parent, issue, &self.base)?;
+                self.status = "ready".into()
+            }
+            "git-stage" => {
+                let ticket = self.open()?;
+                ticket.stage(&self.file)?;
+                let (tree, change) = ticket.staged(&self.file)?;
+                self.tree = tree;
+                self.status = "staged".into();
+                diff = Some(change);
+            }
+            "git-commit" | "git-diff" => {
+                if action == "git-commit" {
+                    self.status = "ready".into()
+                }
+                let ticket = self.open()?;
+                let (tree, change) = ticket.staged(&self.file)?;
+                if self.tree != tree {
+                    return Err("staged tree changed".into());
+                }
+                if action == "git-commit" {
+                    self.status = "committing".into();
+                    self.receipt = ticket.commit(&self.tree, true)?;
+                    self.status = "committed".into()
+                } else {
+                    diff = Some(change)
+                }
+            }
+            "git-reconcile" => {
+                if self.status == "checking-out" {
+                    let root = Path::new(&self.path);
+                    let parent = Path::new(&self.parent);
+                    if git::target(root, parent)? == (self.base.clone(), self.target.clone())
+                        && git::available(root, parent, self.issue.parse().map_err(err)?).is_ok()
+                    {
+                        self.status = "planned".into();
+                        self.fingerprint.clear();
+                        self.expires = 0;
+                        return Ok(None);
+                    }
+                }
+                let ticket = self.open()?;
+                match ticket.reconcile(&self.tree)? {
+                    Some(revision) if self.status == "committing" => {
+                        self.status = "committed".into();
+                        self.receipt = revision
+                    }
+                    None => self.status = "ready".into(),
+                    _ => return Err("inspect unexpected Git history manually".into()),
+                }
+                self.fingerprint.clear();
+                self.expires = 0;
+            }
+            _ => return Err("unsupported Git action".into()),
+        }
+        Ok(diff)
+    }
+}
+
+impl Desk {
+    pub(crate) async fn engineering(
+        &self,
+        w: &str,
+        mut company: Company,
+        mut v: i64,
+        action: &str,
+        args: &Args,
+        time: i64,
+    ) -> Answer {
+        let task = required(args, "task")?;
+        let work = company
+            .data
+            .tasks
+            .iter()
+            .find(|t| t.id == task && t.status == "claimed")
+            .ok_or("claim task first")?;
+        let member = company.agent(&work.owner)?;
+        if company.workspace != w
+            || company.data.paused
+            || company.agent("owner")?.kind != "human"
+            || !company
+                .policy
+                .allows(&member.id, task, &member.skill, access::Capability::Git)
+        {
+            return Err("workspace paused or approval restricted".into());
+        }
+        let scope = digest(serde_json::to_vec(&(w, work, member, &company.policy)).map_err(err)?);
+        let existing = company
+            .engineering
+            .tickets
+            .iter()
+            .find(|t| t.task == task)
+            .cloned();
+        if action == "git-plan" {
+            if existing.is_some_and(|t| t.status != "planned") {
+                return Err("ticket already reserved".into());
+            }
+            let path = PathBuf::from(required(args, "path")?);
+            let parent = PathBuf::from(required(args, "parent")?);
+            let issue = required(args, "issue")?
+                .parse::<u64>()
+                .map_err(|_| "positive ticket number required")?;
+            let tests = required(args, "tests")?;
+            if tests.len() > 4096
+                || issue == 0
+                || path.as_os_str().len() > 1024
+                || parent.as_os_str().len() > 1024
+            {
+                return Err("invalid ticket details".into());
+            }
+            let worktree = parent.join(format!("ticket-{issue}"));
+            let mut item = Ticket {
+                agent: work.owner.clone(),
+                task: task.into(),
+                path: required(args, "path")?.into(),
+                parent: required(args, "parent")?.into(),
+                issue: issue.to_string(),
+                branch: format!("desk/ticket-{issue}"),
+                tests: tests.into(),
+                worktree: worktree.to_str().ok_or("invalid path")?.into(),
+                status: "planned".into(),
+                ..Default::default()
+            };
+            (item.base, item.target) = tokio::task::spawn_blocking(move || {
+                let pin = git::target(&path, &parent)?;
+                git::available(&path, &parent, issue)?;
+                Ok::<_, String>(pin)
+            })
+            .await
+            .map_err(err)??;
+            if company
+                .engineering
+                .tickets
+                .iter()
+                .any(|t| t.task != task && t.issue == item.issue && t.path == item.path)
+            {
+                return Err("issue already reserved".into());
+            }
+            item.seal(&scope, time)?;
+            company.engineering.put(&item);
+            self.save(w, v, &mut company, action, "owner", time).await?;
+            return Ok(json!(item));
+        }
+        let mut item = existing.ok_or("plan a ticket first")?;
+        if item.agent != work.owner {
+            return Err("ticket belongs to another claimant".into());
+        }
+        let pending = match (action, item.status.as_str()) {
+            ("git-checkout", "planned") | ("git-commit", "staged") => {
+                item.verify(&scope, time, args)?;
+                item.reviewer = "owner".into();
+                if action == "git-checkout" {
+                    "checking-out"
+                } else {
+                    "committing"
+                }
+            }
+            ("git-stage", "ready" | "staged") => {
+                item.file = required(args, "file")?.into();
+                item.evidence = required(args, "evidence")?.into();
+                if item.evidence.len() > 4096 || item.file.len() > 128 {
+                    return Err("evidence or filename too long".into());
+                }
+                item.tree.clear();
+                item.reviewer.clear();
+                item.fingerprint.clear();
+                "staging"
+            }
+            ("git-diff", "staged") => "",
+            ("git-reconcile", "checking-out" | "committing" | "staging") => {
+                if time < item.started + 120 {
+                    return Err(
+                        "operation may still be running, reconcile after two minutes".into(),
+                    );
+                }
+                ""
+            }
+            ("git-commit", "committed") | ("git-checkout", "ready")
+                if !item.fingerprint.is_empty() && get(args, "fingerprint") == item.fingerprint =>
+            {
+                return Ok(json!(item));
+            }
+            _ => return Err("invalid ticket transition".into()),
+        };
+        if !pending.is_empty() {
+            item.started = time;
+            item.status = pending.into();
+            company.engineering.put(&item);
+            self.save(
+                w,
+                v,
+                &mut company,
+                &format!("{action}-intent"),
+                "owner",
+                time,
+            )
+            .await?;
+            v += 1;
+        }
+        let operation = action.to_owned();
+        let (mut item, result) = tokio::task::spawn_blocking(move || {
+            let result = item.apply(&operation);
+            (item, result)
+        })
+        .await
+        .map_err(err)?;
+        let diff = match result {
+            Ok(change) => change,
+            Err(reason)
+                if action == "git-stage"
+                    || (!pending.is_empty()
+                        && matches!(item.status.as_str(), "planned" | "ready")) =>
+            {
+                if action == "git-stage" {
+                    item.status = "ready".into();
+                }
+                item.fingerprint.clear();
+                item.expires = 0;
+                company.engineering.put(&item);
+                self.save(
+                    w,
+                    v,
+                    &mut company,
+                    &format!("{action}-failed"),
+                    "owner",
+                    time,
+                )
+                .await?;
+                return Err(reason);
+            }
+            Err(reason) => return Err(reason),
+        };
+        if action == "git-stage" {
+            item.seal(&scope, time)?
+        }
+        if action != "git-diff" {
+            company.engineering.put(&item);
+            self.save(w, v, &mut company, action, "owner", time).await?;
+        }
+        Ok(if let Some(diff) = diff {
+            json!({"ticket":item,"diff":diff})
+        } else {
+            json!(item)
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    fn request(action: &str, args: &[(&str, &str)]) -> Request {
+        Request {
+            workspace: "lab".into(),
+            action: action.into(),
+            args: args
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect(),
+        }
+    }
+
+    // One deterministic synthetic Git commit containing record.md. Keeping
+    // the fixture as loose objects avoids any shell entry point in engine.
+    fn make_repo(path: &Path) {
+        let git = path.join(".git");
+        fs::create_dir_all(git.join("refs/heads")).unwrap();
+        fs::write(git.join("config"),"[core]\n\trepositoryformatversion = 0\n\tbare = false\n[user]\n\tname = Fixture\n\temail = fixture@example.invalid\n").unwrap();
+        fs::write(git.join("HEAD"), "ref: refs/heads/main\n").unwrap();
+        fs::write(
+            git.join("refs/heads/main"),
+            "de40ca0dd6763351d6aeb8ff90d205f0b782d257\n",
+        )
+        .unwrap();
+        for (hash, encoded) in [
+            (
+                "e79c5e8f964493290a409888d5413a737e8e5dd5",
+                "789c4bcac94f52b060c8cccb2cc94ccce10200282d04ec",
+            ),
+            (
+                "b46b6137546382e31bccf9966d058ba9a35af50b",
+                "789c2b294a4d5530366730343030333151284a4dce2f4ad1cb4d61783e27ae7f9acb644d2e87191d571dad8aebfa62af02004ba11079",
+            ),
+            (
+                "de40ca0dd6763351d6aeb8ff90d205f0b782d257",
+                "789c4bcecfcdcd2c513034376128294a4d554832314b3233343637353133b6304a35364c4a4e4eb3b434334b3130b5484ab44c34364d4c333548e24a2c2dc9c82f5270cbac28292d4a55b04983301c522b12730b7252f532f3ca12733253ec140ccd0da040411b44722583ad2c49254b331754291700dd4c3972",
+            ),
+        ] {
+            let directory = git.join("objects").join(&hash[..2]);
+            fs::create_dir_all(&directory).unwrap();
+            let bytes = (0..encoded.len())
+                .step_by(2)
+                .map(|p| u8::from_str_radix(&encoded[p..p + 2], 16).unwrap())
+                .collect::<Vec<_>>();
+            fs::write(directory.join(&hash[2..]), bytes).unwrap()
+        }
+        fs::write(path.join("record.md"), b"dirty primary").unwrap()
+    }
+
+    #[tokio::test]
+    async fn local_ticket_is_scoped_and_exact() {
+        let folder = tempfile::tempdir().unwrap();
+        let base = folder.path();
+        let repo = base.join("primary");
+        make_repo(&repo);
+        let db = Desk::at(base.join("data"), || 1234).await.unwrap();
+        db.call(request("init", &[("template", "demo")]))
+            .await
+            .unwrap();
+        let plan = request(
+            "git-plan",
+            &[
+                ("task", "DEMO-1"),
+                ("path", repo.to_str().unwrap()),
+                ("parent", base.to_str().unwrap()),
+                ("tests", "Review fixture"),
+                ("issue", "115"),
+            ],
+        );
+        assert!(db.as_member(plan.clone(), "cpo").await.is_err());
+        let target = db.call(plan).await.unwrap();
+        let decide = |action: &str, ticket: &Value| {
+            request(
+                action,
+                &[
+                    ("task", "DEMO-1"),
+                    ("fingerprint", ticket["fingerprint"].as_str().unwrap()),
+                ],
+            )
+        };
+        let created = db.call(decide("git-checkout", &target)).await.unwrap();
+        let file = Path::new(created["worktree"].as_str().unwrap()).join("record.md");
+        fs::write(&file, b"new work\n").unwrap();
+        let stage = request(
+            "git-stage",
+            &[
+                ("task", "DEMO-1"),
+                ("file", "record.md"),
+                ("evidence", "Reviewed fixture against acceptance criteria"),
+            ],
+        );
+        let first = db.call(stage.clone()).await.unwrap();
+        assert!(first["diff"].as_str().unwrap().contains("+new work"));
+        fs::write(&file, b"edited after review\n").unwrap();
+        assert!(
+            db.call(decide("git-commit", &first["ticket"]))
+                .await
+                .is_err()
+        );
+        let second = db.call(stage).await.unwrap();
+        assert!(
+            db.call(decide("git-commit", &first["ticket"]))
+                .await
+                .is_err()
+        );
+        let commit = decide("git-commit", &second["ticket"]);
+        let receipt = db.call(commit.clone()).await.unwrap();
+        assert_eq!(receipt["status"], "committed");
+        assert_eq!(receipt["receipt"].as_str().unwrap().len(), 40);
+        let reopened = Desk::at(base.join("data"), || 1234).await.unwrap();
+        assert_eq!(reopened.call(commit).await.unwrap(), receipt);
+        assert_eq!(fs::read(repo.join("record.md")).unwrap(), b"dirty primary");
+        let (mut state, v) = reopened.load("lab").await.unwrap().unwrap();
+        let item = &mut state.engineering.tickets[0];
+        item.status = "committing".into();
+        item.receipt.clear();
+        item.started = 0;
+        reopened
+            .save("lab", v, &mut state, "interrupted", "owner", 100)
+            .await
+            .unwrap();
+        let found = reopened
+            .call(request("git-reconcile", &[("task", "DEMO-1")]))
+            .await
+            .unwrap();
+        assert_eq!(found["receipt"], receipt["receipt"]);
+    }
+
+    #[test]
+    fn exact_owner_approval_expires() {
+        let mut item = Ticket::default();
+        item.seal("lab", 10).unwrap();
+        let args = Args::from([("fingerprint".into(), item.fingerprint.clone())]);
+        assert!(item.verify("lab", 909, &args).is_ok());
+        assert!(item.verify("lab", 910, &args).is_err());
+        assert!(item.verify("other", 11, &args).is_err());
+        item.evidence = "edited".into();
+        assert!(item.verify("lab", 11, &args).is_err());
+    }
+}

@@ -21,6 +21,10 @@ fn check(ok: bool, msg: &str) -> Answer<()> {
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Company {
+    pub engineering: crate::engineering::Projects,
+    pub ledger: crate::spend::Ledger,
+    pub connections: BTreeMap<String, crate::connections::Connection>,
+    pub transmissions: BTreeMap<String, Value>,
     pub manifests: BTreeMap<String, Value>,
     #[serde(skip)]
     pub pending_packages: Vec<adapters::skills::Package>,
@@ -123,6 +127,9 @@ impl Company {
     pub fn view(&self) -> Answer {
         let mut v = json!(self.data);
         v["grants"] = json!(self.grants);
+        v["engineering"] = json!(self.engineering);
+        v["connections"] = json!(self.connections);
+        v["transmissions"] = json!(self.transmissions);
         v["manifests"] = json!(self.manifests);
         v["policy"] = self.policy.view();
         v["attempts"] = json!(self.attempts);
@@ -202,7 +209,9 @@ impl Company {
         self.data.paused = true;
         self.worker = None;
         self.board.freeze();
+        self.engineering.freeze();
         self.grants.clear();
+        self.connections.clear();
         for r in &mut self.data.runs {
             if live(r) {
                 r.status = "cancelled".into()
@@ -350,6 +359,26 @@ impl Company {
         match action {
             "init" | "restore" | "skill" => {}
             "permission" => self.change_access(a)?,
+            "connect" => self.connect(a)?,
+            "disconnect" => {
+                self.connections.remove(required(a, "agent")?);
+                for r in &mut self.data.runs {
+                    if r.agent == who && r.status == "supervising" {
+                        r.status = "cancelled".into()
+                    }
+                }
+            }
+            "spend-config" | "spend-reserve" | "spend-release" | "spend-settle" => {
+                if (!who.is_empty() || action == "spend-reserve")
+                    && self.agent(who)?.kind != "agent"
+                {
+                    return Err("select an active agent".into());
+                }
+                if action == "spend-reserve" && self.data.paused {
+                    return Err("workspace paused".into());
+                }
+                return self.ledger.apply(action, a, time);
+            }
             "grant" => {
                 check(
                     self.agent(id)?.kind == "human"
@@ -708,7 +737,10 @@ impl Company {
     }
 }
 pub fn live(r: &Run) -> bool {
-    matches!(r.status.as_str(), "queued" | "manual" | "running")
+    matches!(
+        r.status.as_str(),
+        "queued" | "manual" | "running" | "supervising"
+    )
 }
 pub fn draft(w: &str, r: &mut Run, text: String, time: i64) {
     r.status = "succeeded".into();

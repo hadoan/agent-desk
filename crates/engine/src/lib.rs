@@ -1,9 +1,12 @@
 mod access;
 #[cfg(windows)]
 mod broker;
+mod connections;
 mod domain;
+mod engineering;
 mod execution;
 mod knowledge;
+mod spend;
 mod store;
 mod worker;
 #[cfg(windows)]
@@ -187,7 +190,27 @@ impl Desk {
                     .history(&w, get(&args, "before").parse().unwrap_or(i64::MAX))
                     .await;
             }
-            "state" => return state.view(),
+            "git-plan" | "git-checkout" | "git-stage" | "git-diff" | "git-commit"
+            | "git-reconcile"
+                if actor == "owner" =>
+            {
+                return self.engineering(&w, state, v, &a, &args, time).await;
+            }
+            "spend-entry" => return state.ledger.entry(required(&args, "run")?),
+            "spend-view" => return Ok(state.ledger.view(time)),
+            "provider-models" => return connections::discover(&args).await,
+            "identify-cli" => {
+                return tokio::task::spawn_blocking(move || connections::identify(&args))
+                    .await
+                    .map_err(err)?;
+            }
+            "supervised-preview" => return state.preview_supervised(required(&args, "id")?, time),
+            "supervise" => return self.supervise(&w, state, v, &args, time).await,
+            "state" => {
+                let mut data = state.view()?;
+                data["spend"] = state.ledger.view(time);
+                return Ok(data);
+            }
             "post_list" => return Ok(state.board.post_list()),
             "worker-status" => return Ok(json!({"worker":state.worker})),
             "tasks" => return Ok(json!(state.data.tasks)),

@@ -191,6 +191,7 @@ export function Desk({
       if (
         [
           "inspect",
+          "identify-cli",
           "backup",
           "doctor",
           "post_report",

@@ -1,6 +1,6 @@
 # Runtimes and tools
 
-The desktop and CLI have an offline default. A run produces draft text for human review. The adapters crate also has opt-in integration code. Live HTTP, CLI supervision and MCP connections have no production registration in the application. This separation prevents a renderer, imported skill or schedule from authorizing a connection. No account, model download, automatic fallback, login or API request is needed to start.
+The desktop and CLI have an offline default. A run produces draft text for human review. The adapters crate also has opt-in integration code. Loopback HTTP supports explicit one-shot drafting. Cloud HTTP, CLI supervision and MCP connections have no production registration in the application. This separation prevents a renderer, imported skill or schedule from authorizing a connection. No account, model download, automatic fallback, login or API request is needed to start.
 
 | Runtime | Application | Library and evidence | Remaining gate |
 |---|---|---|---|
@@ -9,8 +9,8 @@ The desktop and CLI have an offline default. A run produces draft text for human
 | Codex CLI | Human handoff | Profile, optional file identification and JSONL decoding with offline success, failed exit, tool and invalid stream tests | Installed flags, authentication, environment and read isolation unverified |
 | Claude Code | Human handoff | Profile and JSON result decoding with fixtures | Operator credentials, disablement of hooks, tools, MCP and persistence unverified |
 | Gemini CLI | Human handoff | Noninteractive JSON profile and response decoding with fixtures | Installed version, tool isolation and authorized account unverified |
-| Ollama | Disabled | Local model listing and streaming chat on loopback port 11434 | A local endpoint may relay a remote model. Processing location unknown |
-| LM Studio | Disabled | OpenAI-compatible model listing and streaming completions on loopback port 1234 | Same destination limitation. No model loads requested by the listing operation |
+| Ollama | Supervised, live unverified | Local model listing and streaming chat on loopback port 11434 | A local endpoint may relay a remote model. Processing location unknown |
+| LM Studio | Supervised, live unverified | OpenAI-compatible model listing and streaming completions on loopback port 1234 | Same destination limitation. No model loads requested by the listing operation |
 | OpenAI API | Disabled | Responses API using SSE and a separate bearer credential | Remote billing, user-selected model, explicit grant and spending limit required |
 | Anthropic API | Disabled | Messages API using SSE and an API key | Remote billing, user-selected model, explicit grant and spending limit required |
 | Custom v1 | Disabled | Tested local one-shot stdio fixture | Requires administrator registration and an independently trusted executable |
@@ -53,3 +53,10 @@ Only the `echo` schema is accepted. The client negotiates the [2025-11-25 lifecy
 The CLI profiles follow [Codex noninteractive mode](https://learn.chatgpt.com/docs/non-interactive-mode), [Claude Code flags](https://code.claude.com/docs/en/cli-reference), [Claude Code conditions](https://code.claude.com/docs/en/legal-and-compliance) and [Gemini headless mode](https://geminicli.com/docs/cli/headless/). Use vendor-approved authentication for the particular deployment. No client or credential is redistributed.
 
 HTTP references include [Ollama chat](https://docs.ollama.com/api/chat), [LM Studio endpoints](https://lmstudio.ai/docs/developer/rest), [OpenAI response streaming](https://developers.openai.com/api/docs/guides/streaming-responses) and [Anthropic message streaming](https://platform.claude.com/docs/en/build-with-claude/streaming). Fixture tests feed fragmented UTF-8, lost terminal events and pre-cancelled sessions into the HTTP adapters. Live authentication, network failure timing and billing remain unverified.
+
+
+### Supervised local endpoints
+
+Choose an active Manual agent, then Settings and Connections. Listing models makes an explicit discovery request to the selected loopback port. Saving the provider and model leaves all schedules offline. On an unscheduled Manual handoff, open Supervised drafting and inspect the exact text, endpoint, model, tools and cost warning. Only proceed if the processing destination and any provider charges are acceptable. Confirm Send once within five minutes. Any change to the selected model invalidates the preview. The app supplies no authentication credentials to loopback services. A hard monetary limit blocks these requests because no reliable cost ceiling is available. See [spending](spend.md).
+
+CLI equivalents are action provider-models provider=ollama confirm=ollama, action connect agent=ID provider=ollama model=MODEL confirm=unknown-destination, action supervised-preview id=RUN, action supervise id=RUN fingerprint=HASH expires=SECONDS confirm=send-once, and action disconnect agent=ID. LM Studio uses lm-studio. Keep the desktop or headless worker running through completion. Inspect the transmission record for uncertainty after cancellation, interruption or timeout. Never retry an uncertain request automatically. No model was contacted during automated verification. The tests cover authorization refusal and provider stream fixtures, leaving live endpoints unverified.

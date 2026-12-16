@@ -1,0 +1,260 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { invoke } from "@tauri-apps/api/core";
+import type { Snapshot } from "./api";
+import { Engineering } from "./Engineering";
+import { Locale } from "./i18n";
+
+vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+vi.setConfig({ testTimeout: 30000 });
+afterEach(() => {
+  cleanup();
+  vi.resetAllMocks();
+});
+
+const task = {
+  id: "TEST-1",
+  owner: "engineer",
+  status: "claimed",
+  priority: "high",
+  title: "Correct fixture",
+  criteria: "Render sample text",
+  dependencies: "",
+  link: "",
+  due: "",
+  collaborators: "",
+  branch: "",
+};
+const actor = {
+  id: "engineer",
+  kind: "agent",
+  status: "active",
+  goal: "",
+  role: "Engineer",
+  name: "Engineer",
+  department: "",
+  skill: "brief",
+  manager: "owner",
+  runtime: "manual",
+};
+const base: Snapshot = {
+  agents: [actor],
+  tasks: [task, { ...task, id: "UNCLAIMED", status: "open" }],
+  skills: [],
+  notes: [],
+  runs: [],
+  messages: [],
+  events: [],
+  schedules: [],
+  board: { flows: [], posts: [] },
+  used: 0,
+  limit: 10,
+  paused: false,
+};
+const ticket = {
+  task: task.id,
+  agent: actor.id,
+  path: "X:\\Example\\Code",
+  parent: "X:\\Example\\Changes",
+  issue: "14",
+  base: "base-revision",
+  branch: "desk/ticket-14",
+  worktree: "X:\\Example\\Changes\\ticket-14",
+  tests: "Check rendered text",
+  file: "sample.md",
+  evidence: "Fixture passed",
+  tree: "tree-v1",
+  fingerprint: "exact-fingerprint",
+  expires: 9999999999,
+  status: "staged",
+  receipt: "",
+};
+type Ticket = typeof ticket;
+function fixture(initial?: Ticket) {
+  const user = userEvent.setup();
+  const save = vi.fn().mockResolvedValue(undefined);
+  const setup = (current?: Ticket, state = base) => {
+    const snapshot = {
+      ...state,
+      engineering: { tickets: current ? [current] : [] },
+    };
+    return <Engineering s={snapshot} save={save} workspace="sample" />;
+  };
+  const mounted = render(setup(initial));
+  return {
+    user,
+    save,
+    update: (current: Ticket, state = base) =>
+      mounted.rerender(setup(current, state)),
+    select: () => user.selectOptions(screen.getByRole("combobox"), task.id),
+  };
+}
+describe("local engineering approval", () => {
+  it("limits the picker to claimed work, requests an explicit plan and requires separate checkout consent", async () => {
+    const { user, save, select, update } = fixture();
+    expect(screen.queryByText(/UNCLAIMED/)).toBeNull();
+    await select();
+    expect(invoke).not.toHaveBeenCalled();
+    await user.type(screen.getByLabelText(/^Repository folder/), ticket.path);
+    await user.type(
+      screen.getByLabelText(/^Worktree parent folder/),
+      ticket.parent,
+    );
+    await user.type(screen.getByLabelText("Issue number"), ticket.issue);
+    await user.type(screen.getByLabelText(/^Test plan/), ticket.tests);
+    await user.click(screen.getByRole("button", { name: "Preview ticket" }));
+    expect(save).toHaveBeenCalledWith("git-plan", {
+      path: ticket.path,
+      parent: ticket.parent,
+      task: task.id,
+      issue: ticket.issue,
+      tests: ticket.tests,
+    });
+    update({ ...ticket, status: "planned" });
+    expect(screen.getByText(ticket.worktree)).toBeTruthy();
+    const checkout = screen.getByRole("button", { name: "Create worktree" });
+    await user.click(checkout);
+    expect(save).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole("checkbox"));
+    await user.click(checkout);
+    expect(save).toHaveBeenLastCalledWith("git-checkout", {
+      task: task.id,
+      fingerprint: ticket.fingerprint,
+    });
+  });
+  it("requires a root filename and explicit check attestation before staging", async () => {
+    const { user, save, select } = fixture({
+      ...ticket,
+      status: "ready",
+      file: "",
+    });
+    await select();
+    const name = screen.getByLabelText(/^Tracked file/);
+    const stage = screen.getByRole("button", { name: "Stage file" });
+    await user.type(name, "../other");
+    await user.type(
+      screen.getByLabelText(/^Successful check evidence/),
+      ticket.evidence,
+    );
+    await user.click(stage);
+    expect(save).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("checkbox"));
+    await user.click(stage);
+    expect(save).not.toHaveBeenCalled();
+    await user.clear(name);
+    await user.type(name, ticket.file);
+    await user.click(stage);
+    expect(save).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("checkbox"));
+    await user.click(stage);
+    expect(save).toHaveBeenCalledWith("git-stage", {
+      task: task.id,
+      file: ticket.file,
+      evidence: ticket.evidence,
+    });
+  });
+  it("keeps hidden direction changes out of a commit approval", async () => {
+    const { user, select, save } = fixture(ticket);
+    await select();
+    vi.mocked(invoke).mockResolvedValueOnce({
+      ticket,
+      diff: "+ confusion" + String.fromCodePoint(0x202e),
+    });
+    await user.click(
+      screen.getByRole("button", { name: "Review staged diff" }),
+    );
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Commit locally" })).toBeNull();
+    expect(save).not.toHaveBeenCalled();
+  });
+  it("never approves stale content and clears consent when the review fingerprint changes", async () => {
+    const { user, save, select, update } = fixture(ticket);
+    await select();
+    expect(invoke).not.toHaveBeenCalled();
+    const read = screen.getByRole("button", { name: "Review staged diff" });
+    vi.mocked(invoke).mockResolvedValueOnce({
+      ticket: { ...ticket, fingerprint: "stale" },
+      diff: "ignored",
+    });
+    await user.click(read);
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    expect(screen.queryByText("ignored")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Commit locally" })).toBeNull();
+    vi.mocked(invoke).mockResolvedValueOnce({ ticket, diff: "+ reviewed" });
+    await user.click(read);
+    expect(await screen.findByText("+ reviewed")).toBeTruthy();
+    await user.click(screen.getByRole("checkbox", { name: /I approve/ }));
+    const refreshed = {
+      ...ticket,
+      fingerprint: "replacement",
+      tree: "tree-v2",
+    };
+    update(refreshed);
+    expect(screen.queryByRole("button", { name: "Commit locally" })).toBeNull();
+    vi.mocked(invoke).mockResolvedValueOnce({
+      ticket: refreshed,
+      diff: "+ revised",
+    });
+    await user.click(
+      screen.getByRole("button", { name: "Review staged diff" }),
+    );
+    const commit = await screen.findByRole("button", {
+      name: "Commit locally",
+    });
+    await user.click(commit);
+    expect(save).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("checkbox", { name: /I approve/ }));
+    await user.click(commit);
+    await waitFor(() =>
+      expect(save).toHaveBeenCalledWith("git-commit", {
+        task: task.id,
+        fingerprint: refreshed.fingerprint,
+      }),
+    );
+    expect(invoke).toHaveBeenLastCalledWith("desk", {
+      workspace: "sample",
+      action: "git-diff",
+      args: { task: task.id },
+    });
+  });
+  it("only offers reconciliation for an interrupted commit", async () => {
+    const { user, save, select, update } = fixture({
+      ...ticket,
+      status: "committing",
+    });
+    await select();
+    expect(screen.queryByRole("button", { name: "Commit locally" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Reconcile" }));
+    expect(save).toHaveBeenCalledWith("git-reconcile", { task: task.id });
+    update({ ...ticket, status: "committed", receipt: "local-revision" });
+    expect(screen.getByText("local-revision")).toBeTruthy();
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+  it("blocks expired plans and tickets where ownership has changed", async () => {
+    const { select, update } = fixture({
+      ...ticket,
+      status: "planned",
+      expires: 1,
+    });
+    await select();
+    expect(screen.getByText(/^Expired/)).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: "Create worktree" }),
+    ).toBeNull();
+    update(ticket, { ...base, tasks: [{ ...task, owner: "replacement" }] });
+    expect(screen.getByText(/claimant has changed/)).toBeTruthy();
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+  it("shows a localized empty state without reading any repositories", () => {
+    const snapshot = { ...base, tasks: [], engineering: { tickets: [] } };
+    render(
+      <Locale.Provider value="de">
+        <Engineering s={snapshot} workspace="sample" save={vi.fn()} />
+      </Locale.Provider>,
+    );
+    expect(screen.getByText("Lokale Git-Tickets")).toBeTruthy();
+    expect(screen.getByText(/Übernehmen Sie zuerst/)).toBeTruthy();
+    expect(invoke).not.toHaveBeenCalled();
+  });
+});

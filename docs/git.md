@@ -4,9 +4,28 @@ The workspace operation `inspect` accepts a `path` to an explicitly trusted, abs
 
 Use a separate private folder for operational documents and a separate product checkout. Keep this application’s source outside both. Avoid network drives, cloud database sync and shared checkouts. Local tasks own assignment and review state. The repository owns commits and GitHub owns issue and PR status. Do not copy raw context, credentials, database files or customer data to Git. A reviewer should open the actual target and compare the remote account, issue, branch, acceptance criteria, release scope and repository-specific contributor rules before any handoff.
 
+## Local ticket workflow
+
+Open Settings and select the engineering panel. Start with a claimed task, an active claimant, an unpaused workspace and the Local Git capability. Only the local workspace owner can authorize these actions. Use an existing repository with a configured repository-local identity and an existing, separate parent directory for worktrees. Never enter private keys, credentials or sensitive records as test evidence.
+
+The CLI uses `agentdesk --workspace <workspace> action <action> field=value`. Quote fields containing spaces as one argument. Use one command at a time and inspect the response before authorizing a change.
+
+| Action | Required string fields | Effect |
+|---|---|---|
+| `git-plan` | `task`, `path`, `parent`, positive numeric `issue`, `tests` | Reserve the issue and preview the base, branch, checkout path and test plan |
+| `git-checkout` | `task`, plan `fingerprint` | Approve branch and worktree creation |
+| `git-stage` | `task`, root-level `file`, successful check `evidence` | Stage one existing, tracked text file and return the diff and ticket |
+| `git-diff` | `task` | Check and display the current approved candidate |
+| `git-commit` | `task`, staged ticket `fingerprint` | Approve the exact tree and evidence, create one local commit and return its hash as `receipt` |
+| `git-reconcile` | `task` | Inspect an interrupted operation after two minutes without repeating it |
+
+After checkout, edit the linked worktree manually and run the authorized checks independently. Evidence is an owner attestation. Agent Desk never executes a test command from the ticket. Stage again after changes. The filename must start with an ASCII letter or digit, use only ASCII letters, digits, dots, dashes and underscores, have no trailing dot and fit in 128 bytes.
+
+Approvals expire after 15 minutes. A different workspace, task, claimant, access policy, target, staged tree or evidence requires fresh review. Refresh an expired plan or stage an expired change again. A Git operation first records its intent and releases the database lock. On interruption, inspect the retained branch and use reconciliation. Unexpected branch history, a changed base or partial checkout requires manual inspection. Never discard work to clear a claim.
+
 ## Local ticket adapter
 
-The following library operations are exercised by an integration test. The desktop does not expose write operations. An application invoking them must first obtain a durable, workspace-specific grant bound to the repository, issue, base commit, agent and planned checks.
+The first two steps below support the workspace workflow. Delivery to a bare remote and the draft registry remain adapter-level operations tested with disposable repositories and simulated PRs.
 
 1. `git::Ticket::checkout` creates a [linked worktree](https://git-scm.com/docs/git-worktree) outside the primary checkout. Branch creation is exclusive. A pre-existing branch or path requires inspection. Retain the checkout on conflict, expiry or error. Do not delete uncommitted changes.
 2. Stage reviewed edits to individual tracked root files. Inspect the returned diff, review the entire index tree ID and supply verified check results. No untrusted build code runs. The adapter requires an existing repository-local Git identity and does not sign commits. Use a human handoff for repositories requiring sign-off, hooks, signing, special filters or checks unsupported here.
@@ -24,6 +43,7 @@ These live operations have no desktop or CLI binding. Before enabling them, add 
 ## Reproduce AD-08
 
 ```powershell
+cargo test --locked -p engine --lib engineering:: -- --nocapture
 cargo test --locked -p adapters --test tickets -- --nocapture
 ```
 

@@ -102,6 +102,24 @@ fn allowed(action: &str) -> bool {
             | "receipt"
             | "grant"
             | "permission"
+            | "git-plan"
+            | "git-checkout"
+            | "git-stage"
+            | "git-diff"
+            | "git-commit"
+            | "git-reconcile"
+            | "spend-entry"
+            | "spend-view"
+            | "spend-config"
+            | "spend-reserve"
+            | "spend-settle"
+            | "spend-release"
+            | "connect"
+            | "disconnect"
+            | "identify-cli"
+            | "provider-models"
+            | "supervised-preview"
+            | "supervise"
             | "post_list"
             | "revoke"
             | "worker-stop"
@@ -259,6 +277,9 @@ impl Local {
                 && let Some(file) = lock(&self.root, "broker.local")?
             {
                 if !self.persistent {
+                    if matches!(&op,Operation::Call(q) if q.action=="supervise") {
+                        return Err("open desktop or start worker before supervised dispatch".into());
+                    }
                     let service = Desk::at(self.root.clone(), now).await?;
                     return dispatch(&service, op).await;
                 }

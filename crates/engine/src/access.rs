@@ -19,9 +19,15 @@ pub enum Capability {
     Approve,
     #[serde(rename = "Record delivery")]
     Receipt,
+    #[serde(rename = "Local Git")]
+    Git,
+    #[serde(rename = "Supervised drafting")]
+    Supervised,
 }
 use Capability::*;
-const ALL: [Capability; 7] = [Demo, Manual, Schedule, Shared, Role, Approve, Receipt];
+const ALL: [Capability; 9] = [
+    Demo, Manual, Schedule, Shared, Role, Approve, Receipt, Git, Supervised,
+];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -133,6 +139,8 @@ impl Company {
                         Manual => run.runtime == "manual",
                         Demo => run.runtime != "manual",
                         Schedule => self.scheduled.contains(&run.id),
+                        Git => false,
+                        Supervised => self.transmissions.contains_key(&run.id),
                         _ => true,
                     };
                     if !affected {

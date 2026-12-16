@@ -57,6 +57,9 @@ export interface Post {
   qualified: number | null;
 }
 export type Snapshot = State & {
+  connections?: Record<string, { provider: string; model: string }>;
+  transmissions?: Record<string, unknown>;
+  spend?: { configured: boolean };
   manifests?: Record<string, { mode: string }>;
   attempts?: {
     run: string;
