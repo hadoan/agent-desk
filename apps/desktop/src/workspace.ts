@@ -1,4 +1,4 @@
-import type { Panel } from "./navigation";
+import type { Page, Panel } from "./navigation";
 import { useQuery } from "@tanstack/react-query";
 import { call, faultInfo, type CommandArgs, type Snapshot } from "./api";
 
@@ -282,12 +282,26 @@ export function useWindowRows(
   });
 }
 
+const sections: Partial<{ [P in Page]: Lowercase<P> }> = {
+  Inbox: "inbox",
+  Skills: "skills",
+  Workflows: "workflows",
+  Outbox: "outbox",
+  Settings: "settings",
+};
+
+// Keep the previous complete section mounted during same-workspace refreshes.
+// In Settings this preserves unsaved forms and keeps the MCP event paired with
+// the same generation of permissions and task details.
 export function useSection(
   workspace: string,
-  token: string | undefined,
-  scope: string | undefined,
+  overview: Snapshot | undefined,
+  page: Page,
+  query: string,
 ) {
-  return useQuery<Snapshot>({
+  const token = overview?.window?.token;
+  const scope = token && !query ? sections[page] : undefined;
+  const source = useQuery<Snapshot>({
     queryKey: [workspace, "collection", scope, token],
     placeholderData: (previous, last) =>
       scope && last?.queryKey[0] === workspace && last.queryKey[2] === scope
@@ -302,6 +316,7 @@ export function useSection(
       return readWindow(workspace, { view: scope, known: token }, signal);
     },
   });
+  return { source, pageData: scope ? source.data : overview };
 }
 
 // Keep full reads opt-in for views that need cross-collection joins.

@@ -258,21 +258,7 @@ export function Desk({
     }
   }
   const s = state.data;
-  const needsAll = !!s?.window && !query && page === "Settings";
-  const scope =
-    !!s?.window &&
-    !query &&
-    ["Inbox", "Skills", "Workflows", "Outbox"].includes(page)
-      ? page.toLowerCase()
-      : undefined;
-  const section = useSection(workspace, s?.window?.token, scope);
-  const expanded = useExpanded(
-    workspace,
-    needsAll ? s?.window?.token : undefined,
-    needsAll,
-  );
-  const source = scope ? section : expanded;
-  const pageData = needsAll || scope ? source.data : s;
+  const { source, pageData } = useSection(workspace, s, page, query);
   const pending = s
     ? s.messages.filter((m) => !m.ack).length +
       s.board.posts.filter((p) => p.status === "pending").length +
