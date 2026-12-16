@@ -1,5 +1,6 @@
 //! Cold owner windows. A partial Company is only used to construct a read
 //! projection. It must never enter a command handler or the write basis.
+mod activity;
 use super::*;
 use crate::selection::{self, Selection};
 use std::collections::{BTreeSet, HashSet};
@@ -14,7 +15,7 @@ pub(crate) struct WindowSummary {
     pub done: HashSet<String>,
     pub failed_tasks: HashSet<String>,
     pub open: usize,
-    pub work_page: Option<(usize, usize)>,
+    pub selected_page: Option<(usize, usize)>,
 }
 
 // The manifest and the selected records must describe the same transaction.
@@ -25,10 +26,11 @@ async fn validate(
     w: &str,
     body: &str,
     counts: &str,
-) -> Answer<(Value, usize)> {
+) -> Answer<(Value, usize, usize)> {
     let mut root: Value = serde_json::from_str(body).map_err(err)?;
     let mut expected: Counts = serde_json::from_str(counts).map_err(err)?;
     let tasks = *expected.get("tasks").ok_or(INVALID)?;
+    let runs = *expected.get("runs").ok_or(INVALID)?;
     let groups: Vec<(String, i64, i64)> = sqlx::query_as(
         "SELECT kind,count(*),max(position) FROM workspace_records INDEXED BY record_changes
          WHERE slug=? GROUP BY kind",
@@ -66,7 +68,7 @@ async fn validate(
     if !expected.is_empty() || !lists.is_empty() || !maps.is_empty() {
         return Err(INVALID.into());
     }
-    Ok((root, tasks))
+    Ok((root, tasks, runs))
 }
 
 // Fetch only the first open positions plus blocked tasks. Keep completed
@@ -167,7 +169,7 @@ async fn history(
     Ok(())
 }
 
-// Ascending positions keep all three collections in storage order, with
+// Ascending positions keep each collection in storage order, with
 // bounded intermediate buffers even when every record needs attention.
 async fn selected_rows<T: serde::de::DeserializeOwned>(
     db: &mut SqliteConnection,
@@ -225,7 +227,7 @@ impl Desk {
         if v != version {
             return Err("stale version".into());
         }
-        let (mut root, total) = validate(&mut tx, w, &body, &counts).await?;
+        let (mut root, total, runs) = validate(&mut tx, w, &body, &counts).await?;
         let (count, open): (i64, i64) = sqlx::query_as(
             "SELECT count(*),count(*)-coalesce(sum(done),0) FROM task_summary WHERE slug=?",
         )
@@ -237,7 +239,7 @@ impl Desk {
             return Err(INVALID.into());
         }
         let mut done = HashSet::new();
-        let mut work_page = None;
+        let mut selected_page = None;
         let positions = match selection {
             Selection::Overview => dashboard(&mut tx, w, &mut done).await?,
             Selection::Task(id) => sqlx::query_scalar::<_, i64>(
@@ -251,16 +253,21 @@ impl Desk {
             .map_err(err)?,
             Selection::Work(offset) => {
                 let start = selection::page_start(*offset, total);
-                work_page = Some((start, total));
+                selected_page = Some((start, total));
                 (start..(start + selection::LIMIT).min(total))
                     .map(|n| n as i64)
                     .collect()
             }
+            Selection::Activity(offset) => {
+                selected_page = Some((selection::page_start(*offset, runs), runs));
+                vec![]
+            }
+            Selection::Run(_) => vec![],
         };
         let tasks = selected_rows(&mut tx, w, "tasks", &positions, |t: &Task| &t.id).await?;
 
         // All views expose workspace spending totals. No note, credential,
-        // instruction or role-grant body is needed for these three views.
+        // instruction or role-grant body is needed for these views.
         let fields: Vec<(String, String, String)> = sqlx::query_as(
             "SELECT kind,field,payload FROM workspace_fields
              WHERE slug=? AND kind IN ('roles','entries')",
@@ -280,7 +287,7 @@ impl Desk {
                 "/board/posts",
             ],
             Selection::Task(_) => &["/data/agents"],
-            Selection::Work(_) => &[],
+            Selection::Work(_) | Selection::Activity(_) | Selection::Run(_) => &[],
         };
         for &path in paths {
             let values = root
@@ -303,27 +310,34 @@ impl Desk {
         let mut summary = WindowSummary {
             done,
             open: open as usize,
-            work_page,
+            selected_page,
             ..Default::default()
         };
-        if let Selection::Overview = selection {
-            history(&mut tx, w, &mut state, &mut summary).await?;
-        } else if let Selection::Task(id) = selection {
-            let rows: Vec<String> = sqlx::query_scalar(
-                "SELECT payload FROM workspace_records INDEXED BY runs_by_task
+        match selection {
+            Selection::Overview => history(&mut tx, w, &mut state, &mut summary).await?,
+            Selection::Activity(_) => {
+                let (start, total) = summary.selected_page.ok_or(INVALID)?;
+                activity::page(&mut tx, w, &mut state, start, total).await?;
+            }
+            Selection::Run(id) => activity::detail(&mut tx, w, &mut state, id).await?,
+            Selection::Work(_) => {}
+            Selection::Task(id) => {
+                let rows: Vec<String> = sqlx::query_scalar(
+                    "SELECT payload FROM workspace_records INDEXED BY runs_by_task
                  WHERE slug=? AND kind='runs' AND json_extract(payload,'$.task')=?
                  ORDER BY position",
-            )
-            .bind(w)
-            .bind(id)
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(err)?;
-            for raw in rows {
-                state
-                    .data
-                    .runs
-                    .push(serde_json::from_str(&raw).map_err(err)?);
+                )
+                .bind(w)
+                .bind(id)
+                .fetch_all(&mut *tx)
+                .await
+                .map_err(err)?;
+                for raw in rows {
+                    state
+                        .data
+                        .runs
+                        .push(serde_json::from_str(&raw).map_err(err)?);
+                }
             }
         }
         tx.commit().await.map_err(err)?;

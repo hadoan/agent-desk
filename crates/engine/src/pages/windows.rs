@@ -23,7 +23,7 @@ pub(super) struct Windows {
     open: usize,
     blocked: HashSet<usize>,
     failures: HashSet<usize>,
-    work_page: Option<(usize, usize)>,
+    selected_page: Option<(usize, usize)>,
 }
 
 fn text<'a>(v: &'a Value, k: &str) -> &'a str {
@@ -187,9 +187,11 @@ impl Windows {
             "search" => &SEARCH,
             _ => return Err("invalid view".into()),
         };
-        if let Some((start, total)) = self.work_page {
+        if let Some((start, total)) = self.selected_page {
+            // The cache key includes the collection, offset and generation.
+            // Storage already sliced these rows. Apply only the display order.
             return Ok((
-                self.order.get("/tasks").cloned().unwrap_or_default(),
+                self.order.get(paths[0]).cloned().unwrap_or_default(),
                 start,
                 total,
             ));
@@ -230,7 +232,7 @@ impl Projection {
         self.windows.get_or_init(|| {
             let mut view = Windows::with_summary(&self.rows, Some(summary));
             view.open = summary.open;
-            view.work_page = summary.work_page;
+            view.selected_page = summary.selected_page;
             view
         });
     }
@@ -597,6 +599,62 @@ mod tests {
             &before,
             &anchor(desk.pages.lock().await.as_deref().unwrap())
         ));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn activity_cache_keeps_only_the_requested_evidence_until_search() -> Answer<()> {
+        use crate::execution::Attempt;
+        let root = tempfile::tempdir().unwrap();
+        let desk = Desk::at(root.path().to_owned(), || 100).await?;
+        let mut state = Company::create("lab", &Args::from([("template".into(), "blank".into())]))?;
+        for i in 0..103 {
+            let mut run = Run {
+                id: format!("r-{i}"),
+                text: format!("archived draft {i}"),
+                ..Default::default()
+            };
+            for number in 1..=2 {
+                run.attempt = number;
+                state
+                    .attempts
+                    .push(Attempt::start(&run, 100, String::new()));
+            }
+            state.transmissions.insert(run.id.clone(), json!({"at":i}));
+            state.data.runs.push(run);
+        }
+        desk.save("lab", 0, &mut state, "init", "owner", 100)
+            .await?;
+        for (request, first, runs, attempts) in [
+            (json!({"view":"activity"}), "r-102", 50, 50),
+            (json!({"view":"run","record":"r-1"}), "r-1", 1, 2),
+            (json!({"view":"run","record":"r-101"}), "r-101", 1, 2),
+            (json!({"view":"activity","offset":"200"}), "r-2", 3, 3),
+            (
+                json!({"view":"activity","query":"archived draft 64"}),
+                "r-64",
+                103,
+                206,
+            ),
+            (
+                json!({"view":"search","query":"archived draft 65"}),
+                "r-65",
+                103,
+                206,
+            ),
+        ] {
+            let reply = desk
+                .snapshot_page("lab", &serde_json::from_value(request).unwrap())
+                .await?;
+            assert_eq!(reply["runs"][0]["id"], first);
+            let guard = desk.pages.lock().await;
+            let p = guard.as_ref().unwrap();
+            let count = |path| p.rows.iter().filter(|row| row.path == path).count();
+            assert_eq!(count("/runs"), runs);
+            assert_eq!(count("/attempts"), attempts);
+            assert_eq!(count("/transmissions"), runs);
+            assert_eq!(p.selection.is_some(), runs < 103);
+        }
         Ok(())
     }
 

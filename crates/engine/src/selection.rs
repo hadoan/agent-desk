@@ -4,6 +4,8 @@ pub(crate) enum Selection {
     Overview,
     Task(String),
     Work(usize),
+    Activity(usize),
+    Run(String),
 }
 
 pub(crate) const OVERVIEW_TASKS: usize = 6;

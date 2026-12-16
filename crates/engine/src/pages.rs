@@ -10,16 +10,19 @@ use std::sync::Arc;
 use tokio::sync::Mutex;
 
 fn selection(args: &Args) -> Option<Selection> {
+    let offset = || {
+        args.get("offset")
+            .map(|s| s.parse::<u32>())
+            .transpose()
+            .ok()
+            .map(|n| n.unwrap_or(0) as usize)
+    };
     match get(args, "view") {
         "overview" => Some(Selection::Overview),
         "task" => Some(Selection::Task(args.get("record")?.clone())),
-        "work" if get(args, "query").is_empty() => Some(Selection::Work(
-            args.get("offset")
-                .map(|s| s.parse::<u32>())
-                .transpose()
-                .ok()?
-                .unwrap_or(0) as usize,
-        )),
+        "run" => Some(Selection::Run(args.get("record")?.clone())),
+        "work" if get(args, "query").is_empty() => Some(Selection::Work(offset()?)),
+        "activity" if get(args, "query").is_empty() => Some(Selection::Activity(offset()?)),
         _ => None,
     }
 }
