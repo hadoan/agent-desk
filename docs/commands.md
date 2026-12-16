@@ -79,12 +79,13 @@ The owner can use `state` with a `view` field instead of `page_size`. The two pr
 | --- | --- |
 | overview | Open task count, first six open tasks, blocked tasks, latest failures, pending reviews, unread messages, agents, schedules and the first activity window |
 | search | Up to 50 matches across people, tasks, messages, runs, skills, visible notes, schedules, workflows and posts |
+| handoffs | Up to 50 messages, unread first and then acknowledged, in stored order within each group. Total and offset count messages only. Read decisions from overview at the same generation and open run details for evidence. |
 | work, activity, memory | Up to 50 tasks, runs or notes respectively, including relevant list metadata |
 | task, note, run | An exact record with related data for its editor. Supply the record ID in `record` |
 | settings | Permissions, agent and skill identities, task references, active schedules, budgets, ticket and connection context, echo receipts and the latest retained event. Task details are included for active claims and ticket work. |
 | inbox, skills, workflows, outbox | A single collection for the selected screen, including pending decisions in the inbox |
 
-All arguments are strings. For the four 50-row views, send a zero-based nonnegative `offset` and an optional `query` of up to 1,024 UTF-8 bytes. The engine filters before slicing. Overshooting returns the last page. Secondary collections allow a query but no offset. Overview, Settings and details take neither. The following example reads a logical window, including any continuation parts, and collects its matching tasks.
+All arguments are strings. For the five 50-row views, send a zero-based nonnegative `offset` and an optional `query` of up to 1,024 UTF-8 bytes. The engine filters before slicing. Overshooting returns the last page. The complete `inbox` view retains stored message order, pending and manual reviews, current failures, pending posts, ready human gates and linked run evidence. Secondary collections allow a query but no offset. Overview, Settings and details take neither. The following example reads a logical window, including any continuation parts, and collects its matching tasks.
 
 ~~~powershell
 $cli = '.\target\release\agentdesk.exe'

@@ -180,3 +180,18 @@ To test a live transition on this same temporary fixture, quit the test desktop 
 Keep the verified 0.1.9 CLI at `target/baseline-0.1.9/agentdesk.exe`. Run `python -B -u scripts/large_ledger.py` from the checkout with release binaries in `target/release`. Use `--control` for two copies of 0.1.9. The 40,000-entry archive contains the previous Activity fixture, a current settlement, older holds, historical settlements and releases. Each comparison verifies the entire reply and unchanged database revision.
 
 For a native check, repeat the isolated Activity trial above with `from scripts.large_ledger import seed` in the fixture command. The first and last pages contain 50 runs each. Check the pending R-00003 against the CLI, including two attempts, its reviewed skill and the transmission. In the CLI, the workspace has 11 known and 10 held minor units. The CPO has 11 known and 7 held. R-00004 has an inherited limit with 479 effective remaining. R-00005 has no role spending record. Filtering Activity for `archiveprobe` finds one run. Global search also finds the archived handoff. No external runtime is needed.
+
+## Inbox with a long handoff history
+
+Keep the trusted 0.1.10 release CLI under `target/baseline-0.1.10/agentdesk.exe`. Build the current release CLI and run `python -B -u scripts/inbox.py`. The control option `--control` uses the older build for both sides and checks the reference order only. The comparison checks the full legacy Inbox reply, Today, four exact run records, Activity and search. It compares all 200 message pages with the unread-first order derived from 0.1.10 and checks a partial page and excessive offsets. Each median covers six fresh processes per build after warmup. File caches can be warm.
+
+To repeat the desktop check, quit any running Agent Desk instance, open a fresh PowerShell in the checkout and use a temporary data directory.
+
+~~~powershell
+$env:AGENTDESK_DATA_DIR = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString())
+python -B -c "from scripts.inbox import seed; import os; seed(os.environ['AGENTDESK_DATA_DIR'])"
+if ($LASTEXITCODE) { throw 'Seed failed' }
+Start-Process .\target\release\agentdesk-desktop.exe
+~~~
+
+Open Inbox in the paused `large` workspace. Expect three decisions followed by three unread handoffs and the start of the archive. There are 10,003 rows including the decisions. Page 201 has three archived messages. Filter for `archiveprobe` and clear the filter. Inspect the first pending draft's attempt history, then acknowledge one unread handoff. The badge drops from six to five. Confirm the draft is still pending and the acknowledged message remains available. Use Quit and close the temporary shell.

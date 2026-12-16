@@ -1,3 +1,9 @@
+# Local candidate 0.1.11
+
+- Page Inbox decisions and handoffs together. Keep unread messages first within handoffs and preserve acknowledged messages in search.
+- Read at most 50 message bodies per unfiltered handoff window on normalized storage. Filter messages without loading run history.
+- Keep the existing complete Inbox response and review evidence. Reuse schema 9 with no migration from 0.1.10.
+
 # Local candidate 0.1.10
 
 - Read outstanding liabilities and current settlements for Activity, run reviews and other owner windows. Keep inherited role limits for agents with only historical charges.

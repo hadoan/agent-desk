@@ -1,16 +1,18 @@
 # Operating the local desk
 
-## Upgrade an existing desk to 0.1.10
+## Upgrade an existing desk to 0.1.11
 
 Pause dispatch and let active work settle. Use the existing CLI to run `backup` for each workspace and keep the backup files private. Stop the headless worker, use Quit in the desktop and stop any team process using the same data. Keep an offline copy of the closed data directory before changing versions.
 
-Use the new version for every process accessing that directory. Run `doctor` and check for schema 9 and healthy storage. The first open indexes existing charges by outstanding status, settlement month and agent. Upgrades from versions before 0.1.9 also index attempt records by run and attempt number. Upgrades from versions before 0.1.8 also index pending or manual runs, failures and unread messages. Upgrades from versions before 0.1.7 also build task summaries and indexes for run and field lookups. Allow time and free disk space for this one-time step. Inline workspaces still switch to row storage on a successful large write. Verify pending reviews and schedules before resuming. Never point an older binary at the upgraded directory. To roll back, use the matching old binaries and a separate copy of the pre-upgrade data. Later changes will be absent from that copy.
+Use the new version for every process accessing that directory. Run `doctor` and check for schema 9 and healthy storage. Upgrading from 0.1.10 keeps the existing schema. Upgrades from versions before 0.1.10 index existing charges by outstanding status, settlement month and agent. Upgrades from versions before 0.1.9 also index attempt records by run and attempt number. Upgrades from versions before 0.1.8 also index pending or manual runs, failures and unread messages. Upgrades from versions before 0.1.7 also build task summaries and indexes for run and field lookups. Allow time and free disk space for this one-time step. Inline workspaces still switch to row storage on a successful large write. Verify pending reviews and schedules before resuming. Never point an older binary at the upgraded directory. To roll back, use the matching old binaries and a separate copy of the pre-upgrade data. Later changes will be absent from that copy.
 
 ## Try a task
 
 Create a dedicated demo. In Today open DEMO-1. Preview shows the runtime, role, task and reviewed instructions before dispatch. When another client edits or claims the task, the open detail refreshes and retains unsent handoff text. Preview again after a workspace change to review the current instructions.
 
 ![Desktop task preview](screens/preview.jpg)
+
+Inbox shows decisions first, followed by unread handoffs and then acknowledged handoffs. Use the page number to jump through long histories. Acknowledging a message keeps it available in the archive and in search. Open a review to inspect the draft, attempts and supporting evidence.
 
 Run now creates one receipt. The tray worker handles queued work. Open Inbox to inspect a draft, request changes, reject or approve it. Edits create a new fingerprint and a 24-hour review window. A receipt records an action performed separately by a person. Keep proof and do not assume approval means delivery.
 
