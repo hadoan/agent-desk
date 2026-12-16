@@ -22,10 +22,10 @@ import type { Open, Page } from "./navigation";
 import type { Agent, Task, Run, Schedule, EventRow } from "./generated";
 import { Submit } from "./Editor";
 import { Pilot } from "./Pilot";
-import { Brief, DecisionRow, decisions } from "./Brief";
+import { Brief, DecisionRow, decisions, type Decision } from "./Brief";
 import { ActivityHistory } from "./ActivityHistory";
 import { costFor, runtimeOf } from "./usage";
-import { useWindowRows } from "./workspace";
+import { useWindowRows, type RowScope } from "./workspace";
 import { Pagination, combine, rows, type RowSource } from "./Pagination";
 
 const Settings = lazy(() => import("./Settings"));
@@ -131,7 +131,12 @@ type ContentProps = PageProps & {
   alternate: boolean;
   reset: string;
 };
-type Scope = "work" | "activity" | "memory" | "search";
+
+function matcher(term: string) {
+  const needle = term.toLowerCase();
+  return (item: unknown) =>
+    !needle || JSON.stringify(item).toLowerCase().includes(needle);
+}
 
 export function Pages(props: PageProps) {
   const { workspace, page, query, s } = props;
@@ -147,7 +152,9 @@ export function Pages(props: PageProps) {
         ? "activity"
         : page === "Memory"
           ? "memory"
-          : undefined;
+          : page === "Inbox"
+            ? "handoffs"
+            : undefined;
   const content = { ...props, filter, alternate, reset };
   const modes = (first: string, second: string) => (
     <div className="modes">
@@ -189,20 +196,30 @@ export function Pages(props: PageProps) {
 
 // Keep the controls mounted during page turns. Only the previous total is
 // retained while loading, never rows from a different page, token or query.
-function WindowPage(props: ContentProps & { scope: Scope }) {
+function WindowPage(props: ContentProps & { scope: RowScope }) {
   const { workspace, s, scope, query, filter, alternate, page } = props;
   const t = useText();
   const [position, setPosition] = useState({ offset: 0, total: 0 });
+  // Inbox shares one pager across the overview's deadline-ordered decisions
+  // and the engine's unread-first handoffs. Only messages use remote offsets.
+  const matches = matcher(filter);
+  const pending =
+    scope === "handoffs"
+      ? decisions(s).filter((item) => matches(item.panel))
+      : [];
+  const remote = (index: number) => Math.max(0, index - pending.length);
   const result = useWindowRows(
     workspace,
     s.window?.token,
     scope,
     query || filter,
-    position.offset,
+    remote(position.offset),
   );
   const current =
     result.isPlaceholderData || result.isError ? undefined : result.data;
-  const total = current?.window?.total ?? position.total;
+  const total = current?.window
+    ? pending.length + current.window.total
+    : position.total;
   const label = t(
     query ? "Search workspace" : page === "Work" && alternate ? "Board" : page,
   );
@@ -212,18 +229,32 @@ function WindowPage(props: ContentProps & { scope: Scope }) {
       label={label}
       onOffsetChange={(offset) => setPosition({ offset, total })}
     >
-      {() =>
-        result.isError ? (
-          <>
-            <Alert error={result.error} />
-            <button onClick={() => void result.refetch()}>{t("Retry")}</button>
-          </>
-        ) : current ? (
-          <PageBody {...props} s={current} indexed />
-        ) : (
-          <p role="status">{t("Loading…")}</p>
-        )
-      }
+      {(start, end) => {
+        if (result.isError)
+          return (
+            <>
+              <Alert error={result.error} />
+              <button onClick={() => void result.refetch()}>
+                {t("Retry")}
+              </button>
+            </>
+          );
+        // After a shrink the engine can clamp the messages to a different
+        // page boundary. Wait for Pagination to request the combined start.
+        if (!current || current.window?.offset !== remote(start))
+          return <p role="status">{t("Loading…")}</p>;
+        if (scope !== "handoffs")
+          return <PageBody {...props} s={current} indexed />;
+        const messages = current.messages.slice(0, remote(end) - remote(start));
+        return (
+          <PageBody
+            {...props}
+            s={{ ...current, messages }}
+            indexed
+            inboxDecisions={pending.slice(start, end)}
+          />
+        );
+      }}
     </Pagination>
   );
 }
@@ -240,13 +271,12 @@ function PageBody({
   alternate,
   reset,
   indexed = false,
-}: ContentProps & { indexed?: boolean }) {
+  inboxDecisions,
+}: ContentProps & { indexed?: boolean; inboxDecisions?: Decision[] }) {
   const stamp = useStamp();
   const t = useText();
   const eventText = useEventText();
-  const needle = (query || filter).toLowerCase();
-  const matches = (item: unknown) =>
-    !needle || JSON.stringify(item).toLowerCase().includes(needle);
+  const matches = matcher(query || filter);
   const selected = <T,>(items: T[]) =>
     indexed ? items : items.filter(matches);
   const agents = indexed ? [] : s.agents.filter((a) => a.kind === "agent");
@@ -404,7 +434,7 @@ function PageBody({
       case "Inbox":
         return combine([
           rows(
-            pending.filter((item) => matches(item.panel)),
+            inboxDecisions ?? pending.filter((item) => matches(item.panel)),
             review,
           ),
           rows(

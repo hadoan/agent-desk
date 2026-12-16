@@ -94,6 +94,8 @@ function reply(scope: string, token: string, record = ""): Snapshot {
     ];
     s.window.blocked = [blocked.id];
     s.window.total = 5;
+  } else if (scope === "handoffs") {
+    s.messages = reply("overview", token).messages;
   } else if (scope === "work") {
     s.tasks = [task];
   } else if (scope === "task") {
@@ -278,6 +280,26 @@ it("refreshes the overview immediately when a list opens during a worker commit"
     request({ view: "work", known: second, offset: "0", query: "" }),
   );
   expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it("opens Inbox through handoffs and reads only the selected run's evidence at the refreshed token", async () => {
+  const { reads, advanceWithoutPolling } = mount();
+  await screen.findByRole("heading", { name: "Today" });
+  advanceWithoutPolling();
+  await click("Inbox 2");
+  await screen.findByRole("button", { name: "Acknowledge" });
+  expect(ipc).toHaveBeenCalledWith(
+    "desk",
+    request({ view: "handoffs", known: second, offset: "0", query: "" }),
+  );
+  await click(/pending.*editor/);
+  const modal = within(await screen.findByRole("dialog"));
+  await modal.findByLabelText(/Result/);
+  expect(ipc).toHaveBeenCalledWith(
+    "desk",
+    request({ view: "run", known: second, record: "manual" }),
+  );
+  expect(new Set(reads)).toEqual(new Set(["overview", "handoffs", "run"]));
 });
 
 it("loads Work and the selected task incrementally, opening related run metadata only on demand", async () => {

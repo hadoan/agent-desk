@@ -1,6 +1,7 @@
 import type { Page, Panel } from "./navigation";
 import { useQuery, type QueryFunctionContext } from "@tanstack/react-query";
 import { call, faultInfo, type CommandArgs, type Snapshot } from "./api";
+import { pageSize } from "./Pagination";
 
 const size = 100;
 function invalid(): never {
@@ -272,10 +273,12 @@ async function readCurrentWindow(
   }
 }
 
+export type RowScope = "search" | "work" | "activity" | "memory" | "handoffs";
+
 export function useWindowRows(
   workspace: string,
   token: string | undefined,
-  scope: "search" | "work" | "activity" | "memory" | undefined,
+  scope: RowScope | undefined,
   term: string,
   offset: number,
 ) {
@@ -314,7 +317,9 @@ export function useWindowRows(
         meta.offset !==
           (offset < meta.total
             ? offset
-            : Math.max(0, Math.ceil(meta.total / 50) - 1) * 50)
+            : Math.max(0, Math.ceil(meta.total / pageSize) - 1) * pageSize) ||
+        (scope === "handoffs" &&
+          data.messages.length !== Math.min(pageSize, meta.total - meta.offset))
       )
         invalid();
       return data;
@@ -323,7 +328,6 @@ export function useWindowRows(
 }
 
 const sections: Partial<{ [P in Page]: Lowercase<P> }> = {
-  Inbox: "inbox",
   Skills: "skills",
   Workflows: "workflows",
   Outbox: "outbox",

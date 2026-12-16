@@ -62,6 +62,31 @@ function work(total: number, offset = 0, version = token) {
   );
   return s;
 }
+
+function handoffs(total: number, offset = 0, version = token) {
+  const s = snapshot("handoffs", total, offset, version);
+  s.messages = Array.from({ length: Math.min(50, total - offset) }, (_, i) => ({
+    id: "m" + (offset + i),
+    text: "Handoff " + (offset + i),
+    task: "calendar",
+    agent: "owner",
+    ack: offset + i > 0,
+    due: "",
+  }));
+  return s;
+}
+
+function inbox(count: number, version = token) {
+  const s = snapshot("overview", count, 0, version);
+  s.messages = handoffs(1).messages;
+  s.runs = Array.from({ length: count }, (_, i) => ({
+    ...manualRun("owner"),
+    id: "r" + i,
+    task: "Decision " + i,
+    expires: 4102444800 - i,
+  }));
+  return s;
+}
 function expected(view: string, offset = 0, query = "", known = token) {
   return {
     workspace: "sample",
@@ -157,6 +182,103 @@ it("sends the filter verbatim, resets the board and ignores a late page result",
   });
   expect(container.querySelectorAll(".kanban .row")).toHaveLength(1);
   expect(screen.queryByText("Work 49")).toBeNull();
+});
+
+it("paginates decisions and unread-first handoffs together without gaps or repeated messages", async () => {
+  const overview = inbox(52);
+  ipc
+    .mockResolvedValueOnce(handoffs(53))
+    .mockResolvedValueOnce(handoffs(53, 48));
+  const { container, open, save } = setup("Inbox", "", overview);
+  await screen.findByText(/Decision 51 · owner/);
+  const visible = () =>
+    Array.from(
+      container.querySelectorAll(".row .grow, .block p"),
+      (el) => el.firstChild?.textContent,
+    );
+  const all = [...visible()];
+  expect(all).toHaveLength(50);
+  const nav = within(
+    screen.getByRole("navigation", { name: "Inbox · Pagination" }),
+  );
+  fireEvent.click(nav.getByText("Next page"));
+  expect(document.activeElement).toBe(nav.getByRole("status"));
+  expect(nav.getByRole("status").textContent).toContain("51–100 of 105");
+  all.push(...visible());
+  expect(ipc).toHaveBeenCalledExactlyOnceWith("desk", expected("handoffs"));
+  fireEvent.click(screen.getByText(/Decision 0 · owner/));
+  expect(open).toHaveBeenCalledWith({ kind: "run", record: overview.runs[0] });
+  fireEvent.click(screen.getByText("Acknowledge"));
+  expect(save).toHaveBeenCalledWith("ack", { id: "m0" });
+  fireEvent.click(nav.getByText("Next page"));
+  await screen.findByText("Handoff 52");
+  all.push(...visible());
+  expect(ipc).toHaveBeenLastCalledWith("desk", expected("handoffs", 48));
+  expect(all).toEqual([
+    ...overview.runs.map((r) => r.task + " · owner").reverse(),
+    ...Array.from({ length: 53 }, (_, i) => "Handoff " + i),
+  ]);
+});
+
+it("resets the Inbox filter, matches full decision panels and trusts indexed handoff matches", async () => {
+  const overview = inbox(3);
+  overview.runs[1].input = "Camp Straße";
+  const search = snapshot("search", 1);
+  search.runs = [overview.runs[1]];
+  ipc
+    .mockResolvedValueOnce(handoffs(51))
+    .mockResolvedValueOnce(handoffs(51, 47))
+    .mockResolvedValueOnce(handoffs(1))
+    .mockResolvedValueOnce(search);
+  const { update } = setup("Inbox", "", overview);
+  fireEvent.click(await screen.findByText("Next page"));
+  await screen.findByText("Handoff 50");
+  fireEvent.change(screen.getByLabelText("Filter"), {
+    target: { value: "STRAßE" },
+  });
+  await screen.findByText("Handoff 0");
+  expect(ipc).toHaveBeenLastCalledWith(
+    "desk",
+    expected("handoffs", 0, "STRAßE"),
+  );
+  expect(screen.getAllByText(/Decision /)).toHaveLength(1);
+  expect(screen.getByText(/Decision 1 · owner/)).toBeTruthy();
+  expect(screen.queryByText("Next page")).toBeNull();
+  update("Inbox", overview, "STRAßE");
+  await screen.findByRole("heading", { name: "Activity" });
+  expect(ipc).toHaveBeenLastCalledWith("desk", expected("search", 0, "STRAßE"));
+  expect(screen.getAllByText(/Decision 1/)).toHaveLength(1);
+  expect(screen.queryByText("Handoff 0")).toBeNull();
+});
+
+it("recomputes the combined start after a shrinking revision and hides mismatched or incomplete rows", async () => {
+  const incomplete = handoffs(70, 48, newer);
+  incomplete.messages.pop();
+  ipc
+    .mockResolvedValueOnce(handoffs(104))
+    .mockResolvedValueOnce(handoffs(104, 49))
+    .mockResolvedValueOnce(handoffs(104, 99))
+    .mockResolvedValueOnce(handoffs(70, 50, newer))
+    .mockResolvedValueOnce(incomplete)
+    .mockResolvedValueOnce(handoffs(70, 48, newer));
+  const { update } = setup("Inbox", "", inbox(1));
+  fireEvent.click(await screen.findByText("Next page"));
+  await screen.findByText("Handoff 49");
+  fireEvent.click(screen.getByText("Next page"));
+  await screen.findByText("Handoff 103");
+  update("Inbox", inbox(2, newer));
+  expect(screen.queryByText(/Handoff /)).toBeNull();
+  await screen.findByRole("alert");
+  expect(screen.queryByText(/Handoff /)).toBeNull();
+  expect(ipc).toHaveBeenCalledWith("desk", expected("handoffs", 98, "", newer));
+  expect(ipc).toHaveBeenLastCalledWith(
+    "desk",
+    expected("handoffs", 48, "", newer),
+  );
+  fireEvent.click(screen.getByText("Retry"));
+  await screen.findByText("Handoff 48");
+  expect(screen.getAllByText(/Handoff /)).toHaveLength(22);
+  expect(screen.getByRole("status").textContent).toContain("51–72 of 72");
 });
 
 it("retains indexed activity order, historical transmissions and attempt charges, then shows ordered notes", async () => {
