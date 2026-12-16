@@ -1336,4 +1336,36 @@ pwsh -NoProfile -File scripts/replies.ps1 -Cli .\target\release\agentdesk.exe
 
 **Regression checks.** All thirteen archived comparisons passed against the release CLI. These were transitions, run writes, run search, handoff, search, unread, Inbox, large ledger, history, cold, incremental, Activity and retry-heavy Activity. The handoff comparison checks new metadata before comparing legacy fields and validates the newly searchable sender. Run them with the retained [benchmark baselines](../desktop.md#verify-scheduled-evidence-on-windows). They overlapped builds, so use the results for correctness. One earlier test expected an immediately mounted Message field. It now waits for Proposed action and checks that stale context prevents submission while retaining the text. All sixteen overview tests passed.
 
-**Resume here.** Finish verifying the full suite and record the release artifacts. Keep the Windows Sandbox trial deferred.
+**Final local verification.** Application ccc5600 and verification 709bc9e. The final full verification passed with 263 ordinary Rust tests and 204 frontend tests across 28 files. Three opt-in checks passed separately for Windows shortcut conflict, a synthetic Credential Manager enrollment and the 90-second offline HTTP deadline. Real Windows worker termination, staging and profile cleanup, lease expiry and no replay passed. No provider, sign-in or remote service was used for a business action.
+
+The 0.1.18 to 0.1.19 CLI rehearsal preserved one pending review and its receipt. Verified 45 typed replies, offline demo, pause, resume, rendering, local bundle creation, offline installer harness and package inspection. A headless workload produced seven drafts, one cancellation and 40 events. Checked all 316 index entries, 19 source fixtures and the three executables and the installer. Both CycloneDX reports validated with 416 source components and four artifacts. The offline inventory matched 407 Rust and nine frontend packages. The notice collector reported 755 files and 282 distinct texts with no missing entries. Redistribution review remains open.
+
+**Unsigned local artifacts.** Paths relative to `target/release`. The packaged desktop carries the NSIS bundle marker, so its digest differs from the standalone application.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| agentdesk-desktop.exe | `D7C9465E0DB917F92085DC6F3022EF49C50879B0E715CB8AC6C68B20E9F0DF4D` |
+| bundle/nsis/Agent Desk_0.1.19_x64-setup.exe | `62500718386EAE06CBCF78315E04F22894D25379E2E1B543689425C57CB32F11` |
+| agentdesk.exe | `11D0EE2C74CEAE87087464BAB5A81295DBE8D0C4D7CAD220A0ECFC18EAF89417` |
+| agentdesk-team-server.exe | `3CFA439875F21C131058E2AAAB2FE995EA595E0FFFCB239C85412C7BD8202950` |
+| Desktop inside the installer | `45F6F1F8174EB83358B8229A1CE14F2A5E5EFD7551E79574E8A0B859F67843E8` |
+
+**Reproduction.** Use a fresh PowerShell session at the project root. Retain the matching 0.1.18 release for the upgrade rehearsal and the 0.1.16 CLI for the native schedule fixture. Finish packaging before launching a test desktop. Use Quit between trials. See [desktop checks](../desktop.md#verify-scheduled-evidence-on-windows) and [operating guide](../guide.md).
+
+~~~powershell
+pwsh -NoProfile -File scripts/verify.ps1
+cargo test --locked -p adapters --lib ongoing_progress_does_not_extend_the_request_deadline -- --ignored
+$env:CARGO_ENCODED_RUSTFLAGS = @("--remap-path-prefix=$env:USERPROFILE=/user","--remap-path-prefix=$PWD=/source") -join [char]31
+cargo build --locked --release -p agentdesk-cli -p agentdesk-team-server
+Remove-Item Env:CARGO_ENCODED_RUSTFLAGS
+pwsh -NoProfile -File scripts/package.ps1
+pwsh -NoProfile -File scripts/artifacts.ps1
+pwsh -NoProfile -File scripts/release-test.ps1 -SelfTest
+pwsh -NoProfile -File scripts/release-test.ps1 -Inspect
+pwsh -NoProfile -File scripts/release-test.ps1 -RehearseCli -BaselineRoot target/baseline-0.1.18
+pwsh -NoProfile -File scripts/restricted.ps1 -Native -ForceExit -WaitForLease -Cli .\target\release\agentdesk.exe
+pwsh -NoProfile -File scripts/workspaces.ps1 -Desktop -Cli .\target\release\agentdesk.exe
+python -B -u scripts/desktop_transitions.py --billing --handoff --shortcut Ctrl+Shift+F11
+~~~
+
+**Resume here.** The phase and AD tables above distinguish automated, native, simulated and outstanding results. Keep Windows Sandbox and the installed lifecycle deferred. Further Windows validation needs a suitable environment for real OS notifications, screen readers, DPI, system contrast, physical shortcut focus, tray-menu Quit, sign-in, separate logins, sleep, reboot and power interruptions. Do not access business workspaces or enable remote effects by default. Vendor CLI supervision and cloud dispatch remain unavailable. Live loopback inference, external billing feeds, remote team and tool deployment, Git automation and business pilots need authorized environments. Fixtures do not establish secure erasure, universal redaction or model-based assessment quality. Apache-2.0 is proposed. Confirm licensing, redistribution, signing, security contact and website deployment with the owner before distribution. The earlier hosted CI account limit was not retested. No push or live setup was performed.
