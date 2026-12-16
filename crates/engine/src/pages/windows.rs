@@ -64,10 +64,14 @@ impl Windows {
     }
 
     fn build(rows: &[Row]) -> Self {
-        Self::with_done(rows, HashSet::new())
+        Self::with_summary(rows, None)
     }
 
-    fn with_done<'a>(rows: &'a [Row], mut done: HashSet<&'a str>) -> Self {
+    fn with_summary(rows: &[Row], summary: Option<&crate::store::WindowSummary>) -> Self {
+        let mut done: HashSet<&str> = summary
+            .into_iter()
+            .flat_map(|s| s.done.iter().map(String::as_str))
+            .collect();
         let mut this = Self::default();
         let mut last = HashMap::new();
         for (i, row) in rows.iter().enumerate() {
@@ -109,7 +113,9 @@ impl Windows {
                     let task = text(v, "task");
                     let failed = v["status"] == "failed"
                         && !done.contains(task)
-                        && last.get(task) == Some(&i);
+                        && last.get(task) == Some(&i)
+                        // A pending failure can be followed by a hidden success.
+                        && summary.is_none_or(|s| s.failed_tasks.contains(task));
                     if failed {
                         this.failures.insert(i);
                     }
@@ -220,17 +226,11 @@ impl Windows {
 }
 
 impl Projection {
-    pub(super) fn initialize_window(
-        &self,
-        done: &HashSet<String>,
-        open: usize,
-        work_page: Option<(usize, usize)>,
-    ) {
+    pub(super) fn initialize_window(&self, summary: &crate::store::WindowSummary) {
         self.windows.get_or_init(|| {
-            let mut view =
-                Windows::with_done(&self.rows, done.iter().map(String::as_str).collect());
-            view.open = open;
-            view.work_page = work_page;
+            let mut view = Windows::with_summary(&self.rows, Some(summary));
+            view.open = summary.open;
+            view.work_page = summary.work_page;
             view
         });
     }

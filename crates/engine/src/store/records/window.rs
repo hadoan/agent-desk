@@ -6,7 +6,13 @@ use std::collections::{BTreeSet, HashSet};
 
 pub(crate) struct WindowData {
     pub state: Company,
+    pub summary: WindowSummary,
+}
+
+#[derive(Default)]
+pub(crate) struct WindowSummary {
     pub done: HashSet<String>,
+    pub failed_tasks: HashSet<String>,
     pub open: usize,
     pub work_page: Option<(usize, usize)>,
 }
@@ -102,6 +108,101 @@ async fn dashboard(
     Ok(positions.into_iter().collect())
 }
 
+// Keep the stored sequence, including older decisions that still need review.
+// Only the latest attempt can flag a task as failed. Its successor might be
+// absent from this window, so establish that fact against the full index.
+async fn history(
+    db: &mut SqliteConnection,
+    w: &str,
+    state: &mut Company,
+    summary: &mut WindowSummary,
+) -> Answer<()> {
+    let reviews: Vec<i64> = sqlx::query_scalar(
+        "SELECT position FROM workspace_records INDEXED BY dashboard_reviews
+         WHERE slug=? AND kind='runs' AND (json_extract(payload,'$.decision')='pending'
+                                          OR json_extract(payload,'$.status')='manual')",
+    )
+    .bind(w)
+    .fetch_all(&mut *db)
+    .await
+    .map_err(err)?;
+    let mut selected: BTreeSet<_> = reviews.into_iter().collect();
+    let failures: Vec<(String, i64)> = sqlx::query_as(
+        "WITH candidates AS (
+             SELECT json_extract(payload,'$.task') AS task, max(position) AS pos
+             FROM workspace_records INDEXED BY dashboard_failures
+             WHERE slug=? AND kind='runs' AND json_extract(payload,'$.status')='failed'
+             GROUP BY json_extract(payload,'$.task')
+         )
+         SELECT task,pos FROM candidates AS c WHERE NOT EXISTS (
+             SELECT 1 FROM workspace_records INDEXED BY runs_by_task
+             WHERE slug=? AND kind='runs' AND json_extract(payload,'$.task')=c.task
+                   AND position>c.pos
+         )",
+    )
+    .bind(w)
+    .bind(w)
+    .fetch_all(&mut *db)
+    .await
+    .map_err(err)?;
+    for (task, position) in failures {
+        if !summary.done.contains(&task) {
+            summary.failed_tasks.insert(task);
+            selected.insert(position);
+        }
+    }
+    let positions: Vec<_> = selected.into_iter().collect();
+    state.data.runs = selected_rows(db, w, "runs", &positions, |r: &Run| &r.id).await?;
+
+    let messages: Vec<i64> = sqlx::query_scalar(
+        "SELECT position FROM workspace_records INDEXED BY dashboard_messages
+         WHERE slug=? AND kind='messages' AND json_extract(payload,'$.ack')=0
+         ORDER BY position",
+    )
+    .bind(w)
+    .fetch_all(&mut *db)
+    .await
+    .map_err(err)?;
+    state.data.messages = selected_rows(db, w, "messages", &messages, |m: &Message| &m.id).await?;
+    Ok(())
+}
+
+// Ascending positions keep all three collections in storage order, with
+// bounded intermediate buffers even when every record needs attention.
+async fn selected_rows<T: serde::de::DeserializeOwned>(
+    db: &mut SqliteConnection,
+    w: &str,
+    kind: &str,
+    positions: &[i64],
+    id: fn(&T) -> &str,
+) -> Answer<Vec<T>> {
+    let mut items = Vec::with_capacity(positions.len());
+    for chunk in positions.chunks(BATCH_SIZE as usize) {
+        let rows: Vec<(String, String)> = sqlx::query_as(
+            "SELECT record_id,payload FROM workspace_records
+             WHERE slug=? AND kind=? AND position IN (SELECT value FROM json_each(?))
+             ORDER BY position",
+        )
+        .bind(w)
+        .bind(kind)
+        .bind(json!(chunk).to_string())
+        .fetch_all(&mut *db)
+        .await
+        .map_err(err)?;
+        if rows.len() != chunk.len() {
+            return Err(INVALID.into());
+        }
+        for (key, raw) in rows {
+            let item = serde_json::from_str(&raw).map_err(err)?;
+            if id(&item) != key {
+                return Err(INVALID.into());
+            }
+            items.push(item);
+        }
+    }
+    Ok(items)
+}
+
 impl Desk {
     pub(crate) async fn load_window(
         &self,
@@ -156,29 +257,7 @@ impl Desk {
                     .collect()
             }
         };
-        let mut tasks = Vec::with_capacity(positions.len());
-        for chunk in positions.chunks(BATCH_SIZE as usize) {
-            let rows: Vec<(String, String)> = sqlx::query_as(
-                "SELECT record_id,payload FROM workspace_records
-                 WHERE slug=? AND kind='tasks' AND position IN (SELECT value FROM json_each(?))
-                 ORDER BY position",
-            )
-            .bind(w)
-            .bind(json!(chunk).to_string())
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(err)?;
-            if rows.len() != chunk.len() {
-                return Err(INVALID.into());
-            }
-            for (id, raw) in rows {
-                let task: Task = serde_json::from_str(&raw).map_err(err)?;
-                if task.id != id {
-                    return Err(INVALID.into());
-                }
-                tasks.push(task);
-            }
-        }
+        let tasks = selected_rows(&mut tx, w, "tasks", &positions, |t: &Task| &t.id).await?;
 
         // All views expose workspace spending totals. No note, credential,
         // instruction or role-grant body is needed for these three views.
@@ -196,8 +275,6 @@ impl Desk {
         let paths: &[&str] = match selection {
             Selection::Overview => &[
                 "/data/agents",
-                "/data/messages",
-                "/data/runs",
                 "/data/schedules",
                 "/board/flows",
                 "/board/posts",
@@ -223,7 +300,15 @@ impl Desk {
             }
         }
         let mut state: Company = serde_json::from_value(root).map_err(err)?;
-        if let Selection::Task(id) = selection {
+        let mut summary = WindowSummary {
+            done,
+            open: open as usize,
+            work_page,
+            ..Default::default()
+        };
+        if let Selection::Overview = selection {
+            history(&mut tx, w, &mut state, &mut summary).await?;
+        } else if let Selection::Task(id) = selection {
             let rows: Vec<String> = sqlx::query_scalar(
                 "SELECT payload FROM workspace_records INDEXED BY runs_by_task
                  WHERE slug=? AND kind='runs' AND json_extract(payload,'$.task')=?
@@ -244,11 +329,77 @@ impl Desk {
         tx.commit().await.map_err(err)?;
         state.data.tasks = tasks;
         state.bind_workspace(w)?;
-        Ok(Some(WindowData {
-            state,
-            done,
-            open: open as usize,
-            work_page,
-        }))
+        Ok(Some(WindowData { state, summary }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn dashboard_reads_only_actionable_history_and_rolls_back_membership() -> Answer<()> {
+        let root = tempfile::tempdir().unwrap();
+        let desk = Desk::at(root.path().to_owned(), || 0).await?;
+        let mut state =
+            Company::create("desk", &Args::from([("template".into(), "blank".into())]))?;
+        // Cross a batch boundary with interleaved invisible records.
+        for i in 0..=2 * BATCH_SIZE {
+            state.data.runs.push(Run {
+                id: format!("r{i}"),
+                task: "same".into(),
+                status: "succeeded".into(),
+                decision: if i % 2 == 0 { "pending" } else { "approved" }.into(),
+                ..Default::default()
+            });
+            state.data.messages.push(Message {
+                id: format!("m{i}"),
+                ack: i % 2 != 0,
+                ..Default::default()
+            });
+        }
+        desk.save("desk", 0, &mut state, "init", "owner", 0).await?;
+        let read = |v| desk.load_window("desk", v, &Selection::Overview);
+        let before = read(1).await?.unwrap().state.data;
+        assert_eq!(before.messages.len(), BATCH_SIZE as usize + 1);
+        assert_eq!(before.runs.len(), before.messages.len());
+        for (i, (r, m)) in before.runs.iter().zip(&before.messages).enumerate() {
+            assert_eq!(r.id, format!("r{}", i * 2));
+            assert_eq!(m.id, format!("m{}", i * 2));
+        }
+
+        for m in &mut state.data.messages {
+            m.ack = true;
+        }
+        state.data.runs.truncate(1);
+        state.data.runs[0].decision.clear();
+        state.data.runs[0].status = "failed".into();
+        sqlx::query(
+            "CREATE TRIGGER reject_audit BEFORE INSERT ON audit
+                     BEGIN SELECT RAISE(ABORT,'rollback'); END",
+        )
+        .execute(&desk.pool)
+        .await
+        .map_err(err)?;
+        assert!(
+            desk.save("desk", 1, &mut state, "update", "owner", 1)
+                .await
+                .is_err()
+        );
+        let rollback = read(1).await?.unwrap();
+        assert_eq!(json!(rollback.state.data), json!(before));
+        assert!(rollback.summary.failed_tasks.is_empty());
+        sqlx::query("DROP TRIGGER reject_audit")
+            .execute(&desk.pool)
+            .await
+            .map_err(err)?;
+        desk.save("desk", 1, &mut state, "update", "owner", 1)
+            .await?;
+        let after = read(2).await?.unwrap();
+        assert!(after.state.data.messages.is_empty());
+        assert_eq!(after.state.data.runs.len(), 1);
+        assert!(after.summary.failed_tasks.contains("same"));
+        assert!(read(1).await.is_err());
+        Ok(())
     }
 }

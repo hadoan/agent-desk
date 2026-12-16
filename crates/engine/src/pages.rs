@@ -376,25 +376,20 @@ impl Desk {
                 Some(view) => self.load_window(w, version, view).await?,
                 None => None,
             };
-            let (mut state, tasks, summary) = if let Some(WindowData {
-                mut state,
-                done,
-                open,
-                work_page,
-            }) = limited
-            {
-                let tasks = std::mem::take(&mut state.data.tasks);
-                (state, tasks, Some((done, open, work_page)))
-            } else {
-                let (state, v, tasks) = self
-                    .load_for_projection(w)
-                    .await?
-                    .ok_or("workspace not found")?;
-                if v != version {
-                    return Err("stale version".into());
-                }
-                (state, tasks, None)
-            };
+            let (mut state, tasks, summary) =
+                if let Some(WindowData { mut state, summary }) = limited {
+                    let tasks = std::mem::take(&mut state.data.tasks);
+                    (state, tasks, Some(summary))
+                } else {
+                    let (state, v, tasks) = self
+                        .load_for_projection(w)
+                        .await?
+                        .ok_or("workspace not found")?;
+                    if v != version {
+                        return Err("stale version".into());
+                    }
+                    (state, tasks, None)
+                };
             *cache = Some(Arc::new(
                 tokio::task::spawn_blocking(move || {
                     state.history.clear();
@@ -404,9 +399,9 @@ impl Desk {
                     let mut data = state.view()?;
                     data["spend"] = state.ledger.view(time);
                     let mut view = Projection::build(data, tasks, generation, size)?;
-                    if let Some((done, open, work_page)) = summary {
+                    if let Some(summary) = summary {
                         view.selection = requested;
-                        view.initialize_window(&done, open, work_page);
+                        view.initialize_window(&summary);
                     }
                     Ok::<_, String>(view)
                 })
