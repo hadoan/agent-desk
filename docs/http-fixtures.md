@@ -27,6 +27,10 @@ Each adapter receives 20 synthetic generation requests. Two additional discovery
 - **Status and retry behavior.** The server returns 307, 400, 401, 403, 408, 413, 429, 503 and 504. The client must reject redirects, classify errors and avoid another connection. Automatic retries are disabled. Each response closes its connection, and the fixture fails on a second connection during dispatch.
 - **Isolation.** The server checks the request path, current input, selected model and expected auth header. No cookies, previous messages or dummy credentials from a different adapter may appear. Local discovery uses GET without credentials or a request body.
 
+## Verify the production deadline
+
+Run `cargo test --locked -p adapters --lib ongoing_progress_does_not_extend_the_request_deadline -- --ignored` separately. Four additional loopback requests run concurrently for about 90 seconds. Each server sends a valid text fragment every two seconds and withholds the terminal record. The generation must observe repeated progress, reach the total timeout without an automatic retry and return no draft or finished event. The outer test deadline is 110 seconds. These four exchanges are separate from the 82 fast cases.
+
 ## Limits
 
 These tests simulate provider protocols and failure conditions. They do not establish live API compatibility, authentication, TLS behavior, actual inference location, billing, provider availability or server-side cancellation. An accepted request could still incur charges after local cancellation or a lost response. Reconcile uncertain outcomes before a new authorized attempt.

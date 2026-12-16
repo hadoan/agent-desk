@@ -553,3 +553,73 @@ async fn discovery_has_no_credentials_and_never_starts_inference() {
         .unwrap()
     }
 }
+
+// Run separately from fast CI. Keep traffic flowing well beyond the
+// connection timeout to check the total deadline across body reads.
+#[tokio::test]
+#[ignore = "uses the production 90-second deadline on four local sockets"]
+async fn ongoing_progress_does_not_extend_the_request_deadline() {
+    let mut tasks = tokio::task::JoinSet::new();
+    for provider in PROVIDERS {
+        tasks.spawn(async move {
+            let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let session = provider
+                .authorize(MODEL, credential(provider), Destination::RemoteAllowed)
+                .unwrap();
+            let (_keep_open, rx) = watch::channel(false);
+            let start = std::time::Instant::now();
+            let mut request = tokio::spawn(PORT.scope(port, async move {
+                let mut events = Vec::new();
+                let result = session
+                    .generate(INPUT, rx, |event| events.push(event))
+                    .await;
+                (result, events)
+            }));
+            let (mut socket, peer) = listener.accept().await.unwrap();
+            assert!(peer.ip().is_loopback());
+            let (headers, body) = read_request(&mut socket).await;
+            check_request(provider, &headers, &body);
+            socket
+                .write_all(
+                    b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n",
+                )
+                .await
+                .unwrap();
+            let mut bytes = Vec::new();
+            chunk(&mut bytes, fragments(provider, Case::NoUsage).0.as_bytes());
+            let mut interval = tokio::time::interval(Duration::from_secs(2));
+            let (result, events) = loop {
+                tokio::select! {
+                    biased;
+                    result = &mut request=>break result.unwrap(),
+                    _=listener.accept()=>panic!("automatic follow-up"),
+                    _=interval.tick()=>{
+                        if socket.write_all(&bytes).await.is_err(){break request.await.unwrap();}
+                    }
+                }
+            };
+            assert!(
+                matches!(result, Err(Error::Timeout)),
+                "{provider:?}: {result:?}"
+            );
+            assert!(start.elapsed() >= Duration::from_secs(89));
+            assert!(matches!(events.first(), Some(Progress::Started)));
+            assert!(
+                events
+                    .iter()
+                    .filter(|e| matches!(e, Progress::Received(_)))
+                    .count()
+                    >= 10
+            );
+            assert!(!events.iter().any(|e| matches!(e, Progress::Finished)));
+        });
+    }
+    timeout(Duration::from_secs(110), async {
+        while let Some(done) = tasks.join_next().await {
+            done.unwrap();
+        }
+    })
+    .await
+    .expect("stream survived the total deadline");
+}
