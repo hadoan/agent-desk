@@ -59,9 +59,13 @@ button {
   justify-content: center;
   line-height: 1.35;
   min-height: 35px;
-  transition:
-    background 0.12s,
-    border-color 0.12s;
+}
+@media (prefers-reduced-motion: no-preference) {
+  button {
+    transition:
+      background 0.12s,
+      border-color 0.12s;
+  }
 }
 button:hover,
 .row:hover {
@@ -71,9 +75,16 @@ button:hover,
 button:active {
   background: #e2eee8;
 }
-:focus-visible {
+:focus-visible,
+.pagination [role="status"]:focus,
+[role="alert"]:focus {
   outline: 3px solid #308dc1;
   outline-offset: 2px;
+}
+/* Allow the whole focus ring to scroll into view, including when tabbing
+   backwards or focusing an error, a workflow step or the current page. */
+:where(button, input, select, textarea, summary, [tabindex]) {
+  scroll-margin-block: 8px;
 }
 button:disabled,
 button[aria-disabled="true"],
@@ -1048,7 +1059,6 @@ pre {
     display: none;
   }
   .bar {
-    position: static;
     gap: 4px;
   }
   .search {
@@ -1096,21 +1106,6 @@ pre {
     padding-right: 20px;
   }
 }
-@media (forced-colors: active) {
-  [aria-current],
-  [aria-pressed="true"] {
-    outline: 2px solid Highlight;
-  }
-  button {
-    border: 1px solid ButtonText;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  * {
-    transition: none !important;
-  }
-}
-
 /* Text scaling remains independent of Windows display scaling. */
 :root[data-size="125"] {
   font-size: 17.5px;
@@ -1143,13 +1138,24 @@ pre {
   grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr));
 }
 :root:not([data-size="100"]) .search {
-  flex-basis: 10rem;
+  flex-basis: min(14rem, 100%);
 }
 :root:not([data-size="100"]) .search kbd {
   display: none;
 }
 :root:not([data-size="100"]) :is(.bar, dialog > header) {
   position: static;
+}
+:root:not([data-size="100"]) .onboard {
+  position: static;
+  background: var(--forest);
+  padding: 8px 16px;
+}
+:root:not([data-size="100"]) .setup .local {
+  margin-right: 0;
+}
+:root:not([data-size="100"]) aside button {
+  flex-wrap: wrap;
 }
 :root:not([data-size="100"]) .brand {
   font-size: 1.15rem;
@@ -1183,18 +1189,20 @@ aside :focus-visible {
 .skip {
   position: fixed;
   left: 8px;
+  max-width: calc(100% - 16px);
   top: -200px;
   z-index: 10;
 }
 .skip:focus-visible {
   top: 8px;
 }
-main:focus-visible {
-  outline-offset: -4px;
-}
 .content,
 dialog {
   scroll-padding-top: 88px;
+}
+/* Large type and short windows put the headers back in normal flow. */
+:root:not([data-size="100"]) :is(.content, dialog) {
+  scroll-padding-top: 0;
 }
 .toast {
   max-width: calc(100% - 44px);
@@ -1215,11 +1223,6 @@ input[type="checkbox"] {
   padding-right: 18px;
 }
 @media (max-width: 640px) {
-  :root:not([data-size="100"]) .onboard {
-    position: static;
-    background: var(--forest);
-    padding: 4px 12px;
-  }
   :root:not([data-size="100"]) .templates button {
     grid-template-columns: 1fr;
   }
@@ -1258,10 +1261,14 @@ input[type="checkbox"] {
     padding-block: 7px;
   }
 }
-@media (max-height: 490px) {
+@media (max-height: 490px), (max-width: 610px) {
   .bar,
   dialog > header {
     position: static;
+  }
+  .content,
+  dialog {
+    scroll-padding-top: 0;
   }
 }
 
@@ -1447,14 +1454,31 @@ input[type="checkbox"] {
   .badge,
   .card,
   .avatar,
-  .row {
+  .toast,
+  .warn,
+  [role="alert"],
+  dialog,
+  aside button b {
     border: 1px solid CanvasText;
   }
-  :focus-visible {
-    outline: 3px solid Highlight;
-  }
-  :is(button, input, select, textarea) {
+  :root[data-theme] :is(button, input, select, textarea, summary) {
     border: 1px solid ButtonText;
+  }
+  /* Selection and keyboard focus must stay distinguishable even when
+     Windows replaces all of the theme's backgrounds and shadows. */
+  :root[data-theme] button:is([aria-current], [aria-pressed="true"]) {
+    border: 3px double ButtonText;
+  }
+  :root[data-theme] :focus-visible,
+  :root[data-theme]
+    :is(.settings-section, .node, [role="status"], [role="alert"]):focus {
+    outline: 3px solid Highlight;
+    outline-offset: 2px;
+  }
+  :root[data-theme] :is(button, fieldset):disabled,
+  :root[data-theme] button[aria-disabled="true"] {
+    opacity: 1;
+    color: GrayText;
   }
   .templates button[aria-pressed="true"]::after {
     color: HighlightText;
@@ -1463,5 +1487,18 @@ input[type="checkbox"] {
   .stats button,
   .row {
     box-shadow: none;
+  }
+}
+/* The skip target and menu backdrop can occupy the entire viewport. */
+:root[data-theme] :is(main, .shade):focus-visible {
+  outline-offset: -6px;
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
+    scroll-behavior: auto !important;
   }
 }

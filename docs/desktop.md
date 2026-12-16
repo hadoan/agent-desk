@@ -8,6 +8,12 @@ Press **Ctrl+K** to search the current workspace. **Alt+1**, **Alt+2** and **Alt
 
 Desktop notifications require an explicit choice in Device and Windows permission. A notification tells you to check Inbox without showing the sender, task or workspace. The preference ends on a workspace switch or Quit.
 
+## Check keyboard focus and Windows contrast
+
+Run `pnpm --dir apps/desktop exec vitest run --environment jsdom src/AccessibilityStyles.test.js` to check the stylesheet with simulated media preferences. These checks cover selected controls, focus outlines, large text and reduced motion. They do not measure screen geometry or exercise Windows display settings.
+
+On a Windows test device, check a narrow window and a full-size window at 100% and 200% text. Use Tab and Shift+Tab through navigation, search, pagination and a review drawer. Verify that focus stays visible near the top and bottom while scrolling. With a Windows contrast theme active, the current page and pressed buttons should have double borders. The focused control should also have a separate solid outline. With Windows animation effects disabled, button colors should change immediately.
+
 ## Configure a drafting provider
 
 Choose **Settings → Connections**. A provider requires an active Manual agent. You can create one in Agents. Select the runtime, agent and model or SHA-256, review the connection, then confirm. Saving a connection replaces any previous connection for that agent and clears its one-time scheduled module grants.
