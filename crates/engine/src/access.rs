@@ -1,0 +1,178 @@
+//! Offline authority. Additional runtimes and tools must declare their own ceilings.
+use crate::{Answer, Args, Company, Run, get, live, required};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Capability {
+    #[serde(rename = "Draft offline")]
+    Demo,
+    #[serde(rename = "Manual handoff")]
+    Manual,
+    #[serde(rename = "Scheduled runs")]
+    Schedule,
+    #[serde(rename = "Shared memory")]
+    Shared,
+    #[serde(rename = "Role memory")]
+    Role,
+    #[serde(rename = "Approve draft")]
+    Approve,
+    #[serde(rename = "Record delivery")]
+    Receipt,
+}
+use Capability::*;
+const ALL: [Capability; 7] = [Demo, Manual, Schedule, Shared, Role, Approve, Receipt];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Scope {
+    Workspace,
+    Agent,
+    Task,
+    Skill,
+}
+#[derive(Serialize, Deserialize, PartialEq)]
+struct Restriction {
+    scope: Scope,
+    id: String,
+    capability: Capability,
+}
+#[derive(Default, Serialize, Deserialize)]
+pub struct Policy {
+    restrictions: Vec<Restriction>,
+    version: u32,
+}
+impl Policy {
+    pub fn view(&self) -> Value {
+        json!({"restrictions":self.restrictions,"version":self.version,"capabilities":ALL})
+    }
+    pub fn allows(&self, agent: &str, task: &str, skill: &str, c: Capability) -> bool {
+        !self.restrictions.iter().any(|r| {
+            r.capability == c
+                && match r.scope {
+                    Scope::Workspace => true,
+                    Scope::Agent => r.id == agent,
+                    Scope::Task => r.id == task,
+                    Scope::Skill => r.id == skill,
+                }
+        })
+    }
+    pub fn require(
+        &self,
+        agent: &str,
+        task: &str,
+        skill: &str,
+        runtime: &str,
+        scheduled: bool,
+    ) -> Answer<()> {
+        let mode = match runtime {
+            "manual" => Manual,
+            "demo" | "demo-local" | "demo-cli" | "demo-failure" | "demo-malformed"
+            | "demo-timeout" | "demo-partial" | "demo-tool" => Demo,
+            _ => return Err("runtime not registered".into()),
+        };
+        if !self.allows(agent, task, skill, mode)
+            || scheduled && !self.allows(agent, task, skill, Schedule)
+        {
+            return Err("run permission denied".into());
+        }
+        Ok(())
+    }
+}
+impl Company {
+    pub fn change_access(&mut self, a: &Args) -> Answer<()> {
+        let scope: Scope =
+            serde_json::from_value(json!(required(a, "scope")?)).map_err(|_| "unknown scope")?;
+        let capability: Capability = serde_json::from_value(json!(required(a, "capability")?))
+            .map_err(|_| "unsupported capability")?;
+        let id = required(a, "id")?;
+        if !match scope {
+            Scope::Workspace => id == "*",
+            Scope::Agent => self
+                .data
+                .agents
+                .iter()
+                .any(|x| x.id == id && x.kind == "agent"),
+            Scope::Skill => self.data.skills.iter().any(|x| x.id == id),
+            Scope::Task => self.data.tasks.iter().any(|x| x.id == id),
+        } {
+            return Err("target not in workspace".into());
+        }
+        if get(a, "version") != self.policy.version.to_string() {
+            return Err("refresh access policy".into());
+        }
+        let r = Restriction {
+            scope,
+            id: id.into(),
+            capability,
+        };
+        match required(a, "allow")? {
+            "true" => self.policy.restrictions.retain(|x| x != &r),
+            "false" => {
+                if self.policy.restrictions.contains(&r) {
+                    return Err("already restricted".into());
+                }
+                self.policy.restrictions.push(r);
+                for run in &mut self.data.runs {
+                    let skill = self
+                        .bindings
+                        .get(&run.id)
+                        .map(String::as_str)
+                        .or_else(|| {
+                            self.data
+                                .agents
+                                .iter()
+                                .find(|x| x.id == run.agent)
+                                .map(|x| x.skill.as_str())
+                        })
+                        .unwrap_or("");
+                    if self.policy.allows(&run.agent, &run.task, skill, capability) {
+                        continue;
+                    }
+                    let affected = match capability {
+                        Manual => run.runtime == "manual",
+                        Demo => run.runtime != "manual",
+                        Schedule => self.scheduled.contains(&run.id),
+                        _ => true,
+                    };
+                    if !affected {
+                        continue;
+                    }
+                    if live(run) && !matches!(capability, Approve | Receipt) {
+                        run.status = "cancelled".into()
+                    }
+                    if matches!(run.decision.as_str(), "pending" | "approved") {
+                        run.decision = "changes".into()
+                    }
+                }
+            }
+            _ => return Err("allow must be true or false".into()),
+        }
+        self.policy.version = self
+            .policy
+            .version
+            .checked_add(1)
+            .ok_or("policy revision exhausted")?;
+        Ok(())
+    }
+    pub fn authorize_result(&self, r: &Run, action: &str) -> Answer<()> {
+        let agent = self.agent(&r.agent)?;
+        let skill = self.bindings.get(&r.id).unwrap_or(&agent.skill);
+        self.policy.require(
+            &r.agent,
+            &r.task,
+            skill,
+            &r.runtime,
+            self.scheduled.contains(&r.id),
+        )?;
+        if matches!(action, "decide" | "receipt")
+            && !self.policy.allows(&r.agent, &r.task, skill, Approve)
+        {
+            return Err("review denied".into());
+        }
+        if action == "receipt" && !self.policy.allows(&r.agent, &r.task, skill, Receipt) {
+            return Err("delivery receipt denied".into());
+        }
+        Ok(())
+    }
+}

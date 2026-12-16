@@ -25,6 +25,111 @@ fn plan() -> Value {
     json!({"task":"DEMO-1","agent":"cpo","runtime":"demo","key":"first"})
 }
 #[tokio::test]
+async fn capabilities_intersect_and_fence() -> Answer<()> {
+    let (_tmp, d) = office().await;
+    let set = |scope: &str, id: &str, cap: &str, version: &str, allow: &str| json!({"scope":scope,"id":id,"capability":cap,"version":version,"allow":allow});
+    call(
+        &d,
+        "note",
+        json!({"id":"n","scope":"shared","status":"active","text":"shared-evidence"}),
+    )
+    .await?;
+    assert!(
+        call(&d, "preview", plan())
+            .await?
+            .to_string()
+            .contains("shared-evidence")
+    );
+    call(
+        &d,
+        "permission",
+        set("task", "DEMO-1", "Shared memory", "0", "false"),
+    )
+    .await?;
+    assert!(
+        !call(&d, "preview", plan())
+            .await?
+            .to_string()
+            .contains("shared-evidence")
+    );
+    assert!(
+        call(
+            &d,
+            "permission",
+            set("agent", "cpo", "Draft offline", "0", "false")
+        )
+        .await
+        .is_err()
+    );
+    assert!(
+        call(&d, "permission", set("agent", "cpo", "Shell", "1", "true"))
+            .await
+            .is_err()
+    );
+    call(&d, "start", plan()).await?;
+    call(
+        &d,
+        "permission",
+        set("skill", "brief", "Draft offline", "1", "false"),
+    )
+    .await?;
+    call(
+        &d,
+        "permission",
+        set("workspace", "*", "Draft offline", "2", "true"),
+    )
+    .await?;
+    assert!(call(&d, "preview", plan()).await.is_err());
+    assert_eq!(d.tick("one").await?, "idle");
+    call(
+        &d,
+        "permission",
+        set("skill", "brief", "Draft offline", "3", "true"),
+    )
+    .await?;
+    let mut second = plan();
+    second["key"] = json!("two");
+    call(&d, "start", second).await?;
+    d.tick("one").await?;
+    let v = call(&d, "state", json!({})).await?;
+    assert_eq!(v["runs"][0]["status"], "cancelled");
+    let r = &v["runs"][1];
+    call(
+        &d,
+        "decide",
+        json!({"id":r["id"],"fingerprint":r["fingerprint"],"decision":"approved"}),
+    )
+    .await?;
+    call(
+        &d,
+        "permission",
+        set("agent", "cpo", "Record delivery", "4", "false"),
+    )
+    .await?;
+    assert!(
+        call(
+            &d,
+            "receipt",
+            json!({"id":r["id"],"fingerprint":r["fingerprint"],"text":"test"})
+        )
+        .await
+        .is_err()
+    );
+    assert!(
+        d.as_member(
+            request(
+                "one",
+                "permission",
+                set("workspace", "*", "Draft offline", "5", "true")
+            ),
+            "cto"
+        )
+        .await
+        .is_err()
+    );
+    Ok(())
+}
+#[tokio::test]
 async fn parallel_request_cannot_authorize_itself() -> Answer<()> {
     let (_tmp, d) = office().await;
     for k in ["actor", "workspace", "credentials", "grant"] {

@@ -82,6 +82,16 @@ impl Desk {
         let valid = c.verify_source(&args).is_ok()
             && c.agent(&r.agent).is_ok_and(|a| {
                 a.runtime == r.runtime
+                    && c.bindings.get(&r.id).is_none_or(|id| *id == a.skill)
+                    && c.policy
+                        .require(
+                            &r.agent,
+                            &r.task,
+                            &a.skill,
+                            &r.runtime,
+                            c.scheduled.contains(&r.id),
+                        )
+                        .is_ok()
                     && c.revision(&a.skill)
                         .is_ok_and(|s| Some(&s.digest) == c.pins.get(&r.id))
             })

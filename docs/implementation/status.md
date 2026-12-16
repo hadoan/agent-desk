@@ -70,3 +70,7 @@ P5 and AD-02 implemented and verified on Windows with cargo test --locked -p eng
 ## Continuation · release authority
 
 P8/P9 and AD-09/12 implemented and verified for separate authenticated developer, release and marketing grants. The loopback integration checks exact revision decisions, re-review after destination changes, revocation and a manual receipt. Publication is simulated. cargo test --locked -p planning -p agentdesk-team-server passed 13 tests. See docs/team.md for the team endpoints. Local owner attestations remain separate.
+
+## Continuation · capability enforcement
+
+P1/P5 AD-03, AD-06 and AD-10 implemented and verified for offline capabilities. cargo test --locked -p engine passed including capabilities_intersect_and_fence. The workspace, agent, task and skill must all allow the action. Revocation cancels affected queued or active work and invalidates outstanding decisions. Private memory is excluded. No new external action can be authorized by a policy flag. Remote tools and paid runtime grants remain gated.

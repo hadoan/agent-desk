@@ -99,6 +99,8 @@ fn allowed(action: &str) -> bool {
             | "decide"
             | "receipt"
             | "grant"
+            | "permission"
+            | "post_list"
             | "revoke"
             | "worker-stop"
             | "worker-status"

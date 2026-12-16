@@ -21,6 +21,9 @@ fn check(ok: bool, msg: &str) -> Answer<()> {
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Company {
+    pub policy: access::Policy,
+    pub bindings: Args,
+    pub scheduled: std::collections::BTreeSet<String>,
     pub workspace: String,
     pub data: State,
     pub board: planning::Board,
@@ -117,6 +120,7 @@ impl Company {
     pub fn view(&self) -> Answer {
         let mut v = json!(self.data);
         v["grants"] = json!(self.grants);
+        v["policy"] = self.policy.view();
         v["attempts"] = json!(self.attempts);
         v["board"] = json!(self.board);
         Ok(v)
@@ -236,12 +240,27 @@ impl Company {
             "runtime mismatch",
         )?;
         let skill = self.revision(&agent.skill)?;
+        let scheduled = get(a, "key").starts_with("schedule:");
+        self.policy
+            .require(&agent.id, &task.id, &agent.skill, runtime, scheduled)?;
         let mut selected = self
             .data
             .notes
             .iter()
             .rev()
             .filter(|n| n.status == "active" && (n.scope == "shared" || n.scope == agent.id))
+            .filter(|n| {
+                self.policy.allows(
+                    &agent.id,
+                    &task.id,
+                    &agent.skill,
+                    if n.scope == "shared" {
+                        access::Capability::Shared
+                    } else {
+                        access::Capability::Role
+                    },
+                )
+            })
             .collect::<Vec<_>>();
         selected.sort_by_key(|n| !n.pinned);
         let notes = selected
@@ -301,7 +320,12 @@ impl Company {
             created: time,
             ..Default::default()
         };
-        self.pins.insert(id.clone(), skill.digest.clone());
+        let pin = skill.digest.clone();
+        self.bindings.insert(id.clone(), agent.skill.clone());
+        if scheduled {
+            self.scheduled.insert(id.clone());
+        }
+        self.pins.insert(id.clone(), pin);
         if self.month != month {
             self.month = month;
             self.data.used = 0
@@ -321,6 +345,7 @@ impl Company {
         let f = |k: &str| get(a, k).to_string();
         match action {
             "init" | "restore" | "skill" => {}
+            "permission" => self.change_access(a)?,
             "grant" => {
                 check(
                     self.agent(id)?.kind == "human"
@@ -588,6 +613,15 @@ impl Company {
                 }
             }
             "cancel" | "edit" | "result" | "decide" | "receipt" => {
+                if action != "cancel" && (action != "decide" || get(a, "decision") == "approved") {
+                    let r = self
+                        .data
+                        .runs
+                        .iter()
+                        .find(|r| r.id == id)
+                        .ok_or("unknown run")?;
+                    self.authorize_result(r, action)?;
+                }
                 let r = self
                     .data
                     .runs
