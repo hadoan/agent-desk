@@ -259,7 +259,14 @@ async function readCurrentWindow(
         );
     }
     signal.throwIfAborted();
-    if (current() && current() !== args.known)
+    // Pinned editors cannot follow a new token. Cancelling their original
+    // query would leave an empty panel in the loading state indefinitely.
+    if (
+      args.view !== "run" &&
+      args.view !== "note" &&
+      current() &&
+      current() !== args.known
+    )
       await client.cancelQueries({ queryKey, exact: true });
     throw error;
   }
@@ -411,6 +418,10 @@ export function useRecord(
         data.window.scope !== view ||
         (view === "task" &&
           (data.tasks.length !== 1 || data.tasks[0].id !== record)) ||
+        (view === "run" &&
+          (data.runs.length !== 1 ||
+            data.runs[0].id !== record ||
+            data.attempts.some((attempt) => attempt.run !== record))) ||
         data.board.workspace !== workspace
       )
         invalid();

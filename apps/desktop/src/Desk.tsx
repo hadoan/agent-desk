@@ -522,21 +522,21 @@ export function Desk({
   );
 }
 
-// Pin the opening generation while a form has unsaved edits. A newer
-// background poll must not silently update its note revision or grants.
+const activeRun = (status: string) =>
+  ["queued", "running", "supervising", "retry_wait"].includes(status);
+
+// Pin editable records to their evidence. A live run starts following the
+// overview but must stop as soon as its result becomes reviewable.
 function PanelEditor(props: ComponentProps<typeof Editor>) {
   const t = useText();
   const { workspace, panel, s } = props;
-  const [opening] = useState(s.window?.token);
-  // A task inspection tracks new claims and edits. The separate edit form,
-  // note revisions and human review evidence stay bound to the opening data.
-  const live =
+  const [pinned, pin] = useState(() =>
     panel.kind === "work" ||
-    (panel.kind === "run" &&
-      ["queued", "running", "supervising", "retry_wait"].includes(
-        panel.record.status,
-      ));
-  const token = live ? s.window?.token : opening;
+    (panel.kind === "run" && activeRun(panel.record.status))
+      ? undefined
+      : s.window?.token,
+  );
+  const token = pinned ?? s.window?.token;
   const detail =
     !!token &&
     (panel.kind === "run" ||
@@ -549,6 +549,11 @@ function PanelEditor(props: ComponentProps<typeof Editor>) {
       panel.kind,
     );
   const record = useRecord(workspace, token, panel);
+  const run = panel.kind === "run" ? record.data?.runs[0] : undefined;
+  useLayoutEffect(() => {
+    if (run && !pinned && !record.isPlaceholderData && !activeRun(run.status))
+      pin(token);
+  }, [run, pinned, record.isPlaceholderData, token]);
   const expanded = useExpanded(workspace, full ? token : undefined, full);
   const source = detail ? record : full ? expanded : undefined;
   if (source && !source.data)
@@ -559,12 +564,14 @@ function PanelEditor(props: ComponentProps<typeof Editor>) {
         {t("Loading…")}
       </p>
     );
-  if (panel.kind === "work" && record.data) {
+  if ((panel.kind === "work" || run) && record.data) {
     return (
       <fieldset disabled={record.isPlaceholderData} aria-busy={record.isPlaceholderData}>
         <Editor
           {...props}
-          panel={{ kind: "work", record: record.data.tasks[0] }}
+          panel={run
+            ? { kind: "run", record: run }
+            : { kind: "work", record: record.data.tasks[0] }}
           s={record.data}
         />
       </fieldset>

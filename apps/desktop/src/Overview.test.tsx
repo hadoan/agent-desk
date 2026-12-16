@@ -152,7 +152,12 @@ function reply(scope: string, token: string, record = ""): Snapshot {
 function mount({
   delayMemo,
   continuation,
-}: { delayMemo?: Promise<Snapshot>; continuation?: Promise<Snapshot> } = {}) {
+  history,
+}: {
+  delayMemo?: Promise<Snapshot>;
+  continuation?: Promise<Snapshot>;
+  history?: (scope: "activity" | "run", token: string) => Snapshot;
+} = {}) {
   let generation = first;
   const reads: string[] = [];
   ipc.mockImplementation(async (command, request) => {
@@ -200,6 +205,8 @@ function mount({
     }
     if (!("known" in args) || args.known !== generation)
       throw faultFixture("refresh_required");
+    if (history && (view === "activity" || view === "run"))
+      return history(view, generation);
     return reply(view, generation, id);
   });
   const client = new QueryClient({
@@ -222,8 +229,8 @@ function mount({
     advanceWithoutPolling: () => {
       generation = second;
     },
-    refresh: async () => {
-      generation = second;
+    refresh: async (token = second) => {
+      generation = token;
       await act(async () => {
         await client.invalidateQueries({ queryKey: ["sample", "state"] });
       });
@@ -443,6 +450,75 @@ it("retains manual result input across unrelated workspace writes", async () => 
   await refresh();
   expect(modal.getByDisplayValue("local draft")).toBe(text);
   expect(reads.filter((x) => x === "run")).toHaveLength(1);
+});
+
+function activity(scope: "activity" | "run", token: string) {
+  const s = reply("run", token);
+  s.window!.scope = scope;
+  s.runs[0] = {
+    ...completed,
+    status: token === first ? "running" : "succeeded",
+    decision: token === first ? "" : "pending",
+    text: token === first ? "" : token === second ? "Review me" : "New version",
+    expires: 4102444800,
+    fingerprint: token,
+  };
+  return s;
+}
+
+it("follows a live Activity run until review, then pins the draft and decision fingerprint", async () => {
+  const { refresh, reads } = mount({ history: activity });
+  await click("Activity");
+  await click(/calendar.*running/i);
+  const modal = within(await screen.findByRole("dialog"));
+  await modal.findByRole("button", { name: "Cancel" });
+  await refresh();
+  await modal.findByText("Review me", { selector: "pre" });
+  fireEvent.click(modal.getByText("Edit"));
+  const field = modal.getByDisplayValue("Review me");
+  fireEvent.change(field, { target: { value: "Local edit" } });
+  await refresh("c".repeat(64));
+  await waitFor(() => expect(ipc).toHaveBeenCalledWith(
+    "desk",
+    request({ view: "activity", known: "c".repeat(64), offset: "0", query: "" }),
+  ));
+  expect(reads.filter((v) => v === "run")).toHaveLength(2);
+  expect(modal.getByDisplayValue("Local edit")).toBe(field);
+  expect(modal.getByText("Review me", { selector: "pre" })).toBeTruthy();
+  fireEvent.click(modal.getByRole("button", { name: "Reject" }));
+  expect(ipc).toHaveBeenLastCalledWith("desk", {
+    workspace: "sample",
+    action: "decide",
+    args: { id: completed.id, fingerprint: second, decision: "rejected" },
+  });
+});
+
+it.each(["run", "attempt"])("rejects mismatched %s evidence in a matching generation", async (field) => {
+  mount({
+    history: (scope, token) => {
+      const s = activity(scope, token);
+      if (scope === "run") {
+        if (field === "run") s.runs[0].id = "foreign";
+        else s.attempts[0].run = "foreign";
+      }
+      return s;
+    },
+  });
+  await click("Activity");
+  await click(/calendar.*running/i);
+  const modal = within(await screen.findByRole("dialog"));
+  await modal.findByRole("alert");
+  expect(modal.queryByRole("button", { name: "Cancel" })).toBeNull();
+});
+
+it("reports a stale pinned run when the worker commits before the detail opens", async () => {
+  const { advanceWithoutPolling } = mount();
+  const [manual] = await screen.findAllByRole("button", { name: /pending.*editor/ });
+  advanceWithoutPolling();
+  fireEvent.click(manual);
+  const modal = within(await screen.findByRole("dialog"));
+  await modal.findByRole("alert");
+  expect(modal.queryByLabelText(/Result/)).toBeNull();
 });
 
 it("retries a failed collection even when its overview is unchanged", async () => {
