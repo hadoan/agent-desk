@@ -190,6 +190,29 @@ impl Patch {
                     }
                 }
             }
+            Change::Flow => {}
+            Change::Task {
+                id,
+                position,
+                messages,
+            } => {
+                let task = state
+                    .data
+                    .tasks
+                    .iter()
+                    .find(|t| t.id == id)
+                    .ok_or(INVALID)?;
+                if let Some(pos) = position {
+                    update(db, w, version, "tasks", pos, json!(task)).await?;
+                } else {
+                    insert(db, w, version, counts, "tasks", json!(task)).await?;
+                }
+                match &state.data.messages[messages..] {
+                    [] => {}
+                    [message] => insert(db, w, version, counts, "messages", json!(message)).await?,
+                    _ => return Err(INVALID.into()),
+                }
+            }
             Change::Worker(None) => return Err(INVALID.into()),
             Change::Worker(Some(id)) => {
                 if self.runs.len() != state.data.runs.len()
@@ -221,8 +244,16 @@ impl Patch {
                 }
             }
         }
-        // No workflow can participate in this scope. Check activity across
-        // the entire workspace, even when only one decision was loaded.
+        // The domain may advance or invalidate a gate during any transition.
+        // Match the canonical payload so unchanged graphs retain their revision.
+        for (i, flow) in state.board.flows.iter().enumerate() {
+            if i < counts["flows"] {
+                update(db, w, version, "flows", i as i64, json!(flow)).await?;
+            } else {
+                insert(db, w, version, counts, "flows", json!(flow)).await?;
+            }
+        }
+        // Check the whole workspace even when only one decision was loaded.
         let idle = counts["due"] == 0
             && counts["review_dates"] == 0
             && counts["retention"] == 0
@@ -236,7 +267,7 @@ impl Patch {
             .fetch_one(&mut *db)
             .await
             .map_err(err)?;
-        let safe = state.attempts.iter().all(|a| a.ended.is_some());
+        let safe = counts["flows"] == 0 && state.attempts.iter().all(|a| a.ended.is_some());
         sqlx::query(
             "UPDATE workspace_layout SET counts=?,task_base=?,task_safe=?,idle=? WHERE slug=?",
         )

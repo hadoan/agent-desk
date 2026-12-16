@@ -4,7 +4,7 @@ use sqlx::SqliteConnection;
 
 const INVALID: &str = "storage or format error";
 
-pub(super) async fn prior(
+pub(in crate::store) async fn prior(
     db: &mut SqliteConnection,
     w: &str,
     task: &str,

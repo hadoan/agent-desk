@@ -1,6 +1,7 @@
 //! Scoped inputs for normalized run transitions. Never send the partial
 //! state to the full writer. Capture storage positions in the same read
 //! transaction as the header, authority and input evidence.
+mod evidence;
 mod persist;
 use super::*;
 use std::collections::{BTreeSet, HashSet};
@@ -11,6 +12,8 @@ pub(crate) enum RunRead<'a> {
     Record(Action, &'a str),
     Dispatch(i64),
     Finish(&'a str),
+    Flow(&'a Args),
+    Task(Action, &'a str),
 }
 
 pub(crate) struct RunVersion {
@@ -45,9 +48,18 @@ struct Patch {
 
 enum Change {
     Enqueue,
-    Schedule { id: String, tasks: usize },
+    Schedule {
+        id: String,
+        tasks: usize,
+    },
     Record(Action, String),
     Worker(Option<String>),
+    Flow,
+    Task {
+        id: String,
+        position: Option<i64>,
+        messages: usize,
+    },
 }
 
 // Live rows drive capacity, exclusivity and dispatch. A manager also needs
@@ -68,6 +80,9 @@ async fn positions(
         .fetch_all(db)
         .await
         .map_err(err);
+    }
+    if matches!(mode, RunRead::Flow(_) | RunRead::Task(..)) {
+        return Ok(Vec::new());
     }
     let mut ids: Vec<i64> = sqlx::query_scalar(
         "SELECT position FROM workspace_records INDEXED BY active_runs
@@ -112,8 +127,10 @@ async fn load_tasks(
     w: &str,
     root: &mut Value,
     mode: RunRead<'_>,
+    evidence: &evidence::References,
 ) -> Answer<()> {
-    let ids = match mode {
+    let mut ids = match mode {
+        RunRead::Task(_, id) => vec![id],
         RunRead::Start(args, _) => vec![get(args, "task")],
         RunRead::Dispatch(_) => root["data"]["runs"]
             .as_array()
@@ -121,8 +138,12 @@ async fn load_tasks(
             .iter()
             .filter_map(|r| r["task"].as_str())
             .collect(),
-        _ => return Ok(()),
+        _ => Vec::new(),
     };
+    ids.extend(evidence.tasks.iter().map(String::as_str));
+    if ids.is_empty() {
+        return Ok(());
+    }
     let rows: Vec<String> = sqlx::query_scalar(
         "SELECT payload FROM workspace_records INDEXED BY record_identity
          WHERE slug=? AND kind='tasks' AND record_id IN (SELECT value FROM json_each(?))
@@ -137,14 +158,13 @@ async fn load_tasks(
         .into_iter()
         .map(|r| serde_json::from_str(&r).map_err(err))
         .collect::<Answer<_>>()?;
-    if let RunRead::Start(..) = mode
-        && let Some(task) = tasks.first()
-    {
-        let deps: Vec<_> = task
-            .dependencies
-            .split(',')
+    if matches!(mode, RunRead::Start(..)) || !evidence.tasks.is_empty() {
+        let present: HashSet<_> = tasks.iter().map(|t| t.id.as_str()).collect();
+        let deps: BTreeSet<_> = tasks
+            .iter()
+            .flat_map(|t| t.dependencies.split(','))
             .map(str::trim)
-            .filter(|s| !s.is_empty())
+            .filter(|s| !s.is_empty() && !present.contains(s))
             .collect();
         if !deps.is_empty() {
             let done: Vec<String> = sqlx::query_scalar(
@@ -172,7 +192,10 @@ async fn fill(
     mode: RunRead<'_>,
 ) -> Answer<Option<(Vec<i64>, Vec<i64>)>> {
     let inputs = matches!(mode, RunRead::Start(..) | RunRead::Dispatch(_));
-    if !matches!(mode, RunRead::Finish(_)) {
+    let evidence = evidence::load(db, w, root, mode).await?;
+    if !matches!(mode, RunRead::Finish(_))
+        || !root["board"]["flows"].as_array().ok_or(INVALID)?.is_empty()
+    {
         for path in [
             "/data/agents",
             "/data/skills",
@@ -199,7 +222,21 @@ async fn fill(
             }
         }
     }
-    let runs = positions(db, w, mode, root).await?;
+    let mut runs = positions(db, w, mode, root).await?;
+    if !evidence.runs.is_empty() {
+        let linked: Vec<i64> = sqlx::query_scalar(
+            "SELECT position FROM workspace_records INDEXED BY record_identity
+         WHERE slug=? AND kind='runs' AND record_id IN (SELECT value FROM json_each(?))",
+        )
+        .bind(w)
+        .bind(json!(evidence.runs).to_string())
+        .fetch_all(&mut *db)
+        .await
+        .map_err(err)?;
+        runs.extend(linked);
+        runs.sort_unstable();
+        runs.dedup();
+    }
     let selected: Vec<(String, String)> = sqlx::query_as(
         "SELECT record_id,payload FROM workspace_records WHERE slug=? AND kind='runs'
          AND position IN (SELECT value FROM json_each(?)) ORDER BY position",
@@ -223,7 +260,7 @@ async fn fill(
             .ok_or(INVALID)?
             .push(value);
     }
-    load_tasks(db, w, root, mode).await?;
+    load_tasks(db, w, root, mode, &evidence).await?;
     let keys = json!(ids).to_string();
     let mut maps = Vec::new();
     if inputs {
@@ -264,7 +301,8 @@ async fn fill(
         if let Some(raw) = prior {
             root["keys"][key] = serde_json::from_str(&raw).map_err(err)?;
         }
-    } else {
+    }
+    if !matches!(mode, RunRead::Start(..)) || !evidence.runs.is_empty() {
         let fields: Vec<(String, String, String)> = sqlx::query_as(
             "SELECT kind,field,payload FROM workspace_fields WHERE slug=?
              AND kind IN ('bindings','pins','context_notes','leases')
@@ -354,12 +392,20 @@ impl Desk {
             return Ok(None);
         };
         let counts: Counts = serde_json::from_str(&raw).map_err(err)?;
-        if counts.get("flows") != Some(&0)
-            || (!safe
-                && !matches!(
-                    mode,
-                    RunRead::Dispatch(_) | RunRead::Finish(_) | RunRead::Record(Action::Cancel, _)
-                ))
+        let unfinished = !safe
+            && sqlx::query_scalar::<_, bool>(
+                "SELECT EXISTS(SELECT 1 FROM workspace_records INDEXED BY unfinished_attempts
+             WHERE slug=? AND kind='attempts' AND json_extract(payload,'$.ended') IS NULL)",
+            )
+            .bind(w)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(err)?;
+        if unfinished
+            && !matches!(
+                mode,
+                RunRead::Dispatch(_) | RunRead::Finish(_) | RunRead::Record(Action::Cancel, _)
+            )
         {
             return Ok(None);
         }
@@ -385,7 +431,7 @@ impl Desk {
             if let Some((id, time)) = due {
                 // A local grant can consume authority and dispatch a module.
                 // Keep those effects and any interrupted work in the aggregate.
-                if counts["local_slots"] > 0 || !safe {
+                if counts["local_slots"] > 0 || unfinished {
                     return Ok(None);
                 }
                 let raw: Option<String> = sqlx::query_scalar(
@@ -412,10 +458,33 @@ impl Desk {
         let Some((runs, attempts)) = fill(&mut tx, w, &mut root, selection).await? else {
             return Ok(None);
         };
+        let task_position = if let RunRead::Task(action, id) = mode {
+            if action == Action::Handoff {
+                root["data"]["messages"] =
+                    json!(task::prior(&mut tx, w, id, counts["messages"] as i64).await?);
+            }
+            sqlx::query_scalar(
+                "SELECT position FROM workspace_records WHERE slug=? AND kind='tasks'
+                AND record_id=? ORDER BY position LIMIT 1",
+            )
+            .bind(w)
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(err)?
+        } else {
+            None
+        };
         tx.commit().await.map_err(err)?;
         let mut state: Company = serde_json::from_value(root).map_err(err)?;
         state.bind_workspace(w)?;
         let kind = match mode {
+            RunRead::Flow(_) => Change::Flow,
+            RunRead::Task(_, id) => Change::Task {
+                id: id.into(),
+                position: task_position,
+                messages: state.data.messages.len(),
+            },
             RunRead::Start(..) => Change::Enqueue,
             RunRead::Record(action, id) => Change::Record(action, id.to_owned()),
             RunRead::Dispatch(_) => match scheduled {

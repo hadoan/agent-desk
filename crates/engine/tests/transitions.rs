@@ -527,3 +527,64 @@ async fn editing_an_approved_draft_blocks_the_pin_even_after_new_approval() -> A
     }
     Ok(())
 }
+
+#[tokio::test]
+async fn workflow_waits_for_dependency_and_preserves_simultaneous_handoffs() -> Answer<()> {
+    for rows in [false, true] {
+        let lab = Lab::new(rows).await?;
+        let d = lab.at(|| 1).await?;
+        for (id, deps) in [("prior", ""), ("target", "prior")] {
+            d.call(req(
+                "task",
+                json!({"id":id,"title":id,"owner":"cpo","dependencies":deps}),
+            ))
+            .await?;
+            d.call(req("claim", json!({"task":id,"agent":"cpo"})))
+                .await?;
+        }
+        let steps = json!([
+            {"id":"source","actor":"cpo","automation":"task_done","title":"Wait for work","task":"target"},
+            {"id":"gate","actor":"owner","title":"Human decision","gate":true,"after":["source"]}
+        ]);
+        d.call(req(
+            "flow_create",
+            json!({"name":"Dependency test","steps":steps.to_string()}),
+        ))
+        .await?;
+        lab.rollback(
+            &d,
+            req(
+                "handoff",
+                json!({"agent":"cpo","task":"prior","text":"Check input"}),
+            ),
+        )
+        .await?;
+        lab.rollback(&d, req("complete", json!({"agent":"cpo","task":"target"})))
+            .await?;
+        let before = checkpoint(&d).await?;
+        assert_eq!(before["board"]["flows"][0]["revision"], 1);
+        assert_eq!(
+            before["data"]["messages"]
+                .as_array()
+                .unwrap()
+                .last()
+                .unwrap()["text"],
+            "Check input"
+        );
+        lab.rollback(&d, req("complete", json!({"agent":"cpo","task":"prior"})))
+            .await?;
+        let peer = lab.at(|| 2).await?;
+        let after = checkpoint(&peer).await?;
+        let flow = &after["board"]["flows"][0];
+        assert_eq!(flow["revision"], 2);
+        assert_eq!(flow["steps"][1]["status"], "ready");
+        assert_eq!(flow["steps"][0]["recorded_by"], "local-rule");
+        assert_eq!(before["data"]["messages"], after["data"]["messages"]);
+        peer.call(gate(&flow["revision"])).await?;
+        assert_eq!(
+            checkpoint(&d).await?["board"]["flows"][0]["status"],
+            "completed"
+        );
+    }
+    Ok(())
+}

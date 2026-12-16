@@ -241,12 +241,25 @@ impl Desk {
                 .execute(ctx, self)
                 .await;
         }
-        if matches!(
-            a,
-            Action::Decide | Action::Cancel | Action::Edit | Action::Result | Action::Receipt
-        ) && let Some((mut state, basis)) = self
-            .run_scope(&w, store::RunRead::Record(a, get(&args, "id")))
-            .await?
+        let scope = match a {
+            Action::Decide | Action::Cancel | Action::Edit | Action::Result | Action::Receipt => {
+                Some(store::RunRead::Record(a, get(&args, "id")))
+            }
+            Action::FlowCreate | Action::FlowAdvance | Action::FlowCancel if actor == "owner" => {
+                Some(store::RunRead::Flow(&args))
+            }
+            Action::Task | Action::Claim | Action::Complete | Action::Release | Action::Handoff
+                if actor == "owner" =>
+            {
+                Some(store::RunRead::Task(
+                    a,
+                    get(&args, if a == Action::Task { "id" } else { "task" }),
+                ))
+            }
+            _ => None,
+        };
+        if let Some(scope) = scope
+            && let Some((mut state, basis)) = self.run_scope(&w, scope).await?
         {
             let time = (self.clock)();
             if actor != "owner" {

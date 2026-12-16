@@ -1,9 +1,10 @@
 //! Narrow writes for owner tasks, handoffs and acknowledgements. A workflow or pending
-//! attempt can change other records during settlement, so use the aggregate
-//! path whenever either could participate.
+//! attempt can change other records during settlement. Defer those to
+//! the lifecycle writer or the aggregate.
 use super::*;
 mod ack;
 mod handoff;
+pub(super) use handoff::prior;
 
 impl Desk {
     // All supported commands overwrite exactly one scalar. Never route
