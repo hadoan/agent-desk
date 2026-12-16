@@ -396,10 +396,7 @@ impl Desk {
             match result {
                 Ok(output) if valid && now < time + 105 => {
                     draft(w, r, output.text, now);
-                    attempt.tokens = output
-                        .input_tokens
-                        .zip(output.output_tokens)
-                        .and_then(|(a, b)| a.checked_add(b));
+                    attempt.record_usage(output.input_tokens, output.output_tokens);
                     let _ = attempt.finish(now, execution::Outcome::Succeeded);
                     state.transmissions.get_mut(&id).unwrap()["outcome"] = json!("draft");
                 }

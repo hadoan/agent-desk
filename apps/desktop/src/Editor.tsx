@@ -1106,6 +1106,16 @@ export function Editor({ panel: p, s, workspace, open, save }: Props) {
               {x.ended === null ? "…" : Math.max(0, x.ended - x.started) + " s"}{" "}
               · {t(x.runtime?.split(" / ")[0] ?? p.record.runtime)} ·{" "}
               {costFor(t, x.runtime ?? p.record.runtime, x.cost)}
+              {x.input_tokens != null || x.output_tokens != null
+                ? " · " +
+                  t("Input tokens") +
+                  " " +
+                  (x.input_tokens ?? t("Unknown")) +
+                  " · " +
+                  t("Output tokens") +
+                  " " +
+                  (x.output_tokens ?? t("Unknown"))
+                : null}
               {x.tokens != null &&
                 (typeof x.tokens === "string"
                   ? /^[0-9]{1,20}$/.test(x.tokens)

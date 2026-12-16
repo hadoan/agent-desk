@@ -163,6 +163,8 @@ Provider fee|Anbietergebühr|Phí nhà cung cấp
 No provider fee|Keine Anbietergebühr|Không mất phí nhà cung cấp
 Recorded cost|Erfasste Kosten|Chi phí đã ghi nhận
 Tokens|Token|Token
+Input tokens|Eingabetoken|Token đầu vào
+Output tokens|Ausgabetoken|Token đầu ra
 Model|Modell|Mô hình
 Path|Pfad|Đường dẫn
 Models found|Gefundene Modelle|Mô hình tìm thấy

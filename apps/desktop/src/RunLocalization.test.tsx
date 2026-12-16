@@ -69,6 +69,8 @@ describe.each([
         runtime: "demo-cli / model-id",
         skill_digest: "rev",
         tokens: null,
+        input_tokens: "18446744073709551615",
+        output_tokens: 0,
         cost: null,
       },
     ];
@@ -97,6 +99,10 @@ describe.each([
         !!e.textContent?.startsWith(labels.attempt + " #1"),
     );
     expect(attempt.textContent).toContain(labels.runtime);
+    expect(attempt.textContent).toContain("18446744073709551615");
+    expect(attempt.textContent).toContain(
+      labels.lang === "de" ? "Ausgabetoken 0" : "Token đầu ra 0",
+    );
     expect(screen.getByText(labels.expired)).toBeTruthy();
     expect(screen.getByText("timeout")).toBeTruthy();
     // The same word can be arbitrary user data in a successful draft.

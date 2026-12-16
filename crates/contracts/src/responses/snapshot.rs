@@ -214,6 +214,22 @@ pub struct Attempt {
     )]
     #[ts(type = "number | string | null")]
     pub tokens: Option<u64>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "serialize_tokens",
+        deserialize_with = "deserialize_tokens"
+    )]
+    #[ts(optional, type = "number | string")]
+    pub input_tokens: Option<u64>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "serialize_tokens",
+        deserialize_with = "deserialize_tokens"
+    )]
+    #[ts(optional, type = "number | string")]
+    pub output_tokens: Option<u64>,
     #[serde(deserialize_with = "Option::deserialize")]
     pub cost: Option<String>,
 }
@@ -965,9 +981,15 @@ mod tests {
             (Some(u64::MAX), json!("18446744073709551615")),
         ] {
             attempt["tokens"] = json!(native);
+            attempt["input_tokens"] = json!(native);
+            attempt["output_tokens"] = json!(native);
             let decoded: Attempt = serde_json::from_value(attempt.clone()).unwrap();
             let wire = serde_json::to_value(decoded).unwrap();
             assert_eq!(wire["tokens"], expected);
+            for name in ["input_tokens", "output_tokens"] {
+                assert_eq!(wire[name], expected);
+                assert_eq!(wire.get(name).is_some(), native.is_some());
+            }
             assert_eq!(
                 serde_json::from_value::<Attempt>(wire).unwrap().tokens,
                 native

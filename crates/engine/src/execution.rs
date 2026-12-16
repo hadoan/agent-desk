@@ -92,6 +92,10 @@ pub struct Attempt {
     pub runtime: String,
     pub skill_digest: String,
     pub tokens: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input_tokens: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output_tokens: Option<u64>,
     pub cost: Option<String>,
 }
 impl Attempt {
@@ -105,8 +109,15 @@ impl Attempt {
             runtime: r.runtime.clone(),
             skill_digest,
             tokens: None,
+            input_tokens: None,
+            output_tokens: None,
             cost: None,
         }
+    }
+    pub fn record_usage(&mut self, input: Option<u64>, output: Option<u64>) {
+        self.input_tokens = input;
+        self.output_tokens = output;
+        self.tokens = input.zip(output).and_then(|(a, b)| a.checked_add(b));
     }
     pub fn finish(&mut self, now: i64, outcome: Outcome) -> Answer<()> {
         if self.ended.is_some() || outcome == Outcome::Running {
@@ -129,6 +140,35 @@ impl Runtime for Offline {
         }
     }
 }
+#[test]
+fn usage_keeps_known_components_without_fabricating_a_total() {
+    for (input, output, total) in [
+        (Some(3), Some(2), Some(5)),
+        (Some(0), None, None),
+        (None, Some(12), None),
+        (Some(u64::MAX), Some(1), None),
+    ] {
+        let mut attempt = Attempt::start(&Run::default(), 10, "test".into());
+        attempt.record_usage(input, output);
+        let wire = serde_json::to_value(&attempt).unwrap();
+        let recovered: Attempt = serde_json::from_value(wire.clone()).unwrap();
+        assert_eq!(
+            (
+                recovered.input_tokens,
+                recovered.output_tokens,
+                recovered.tokens
+            ),
+            (input, output, total)
+        );
+        let reply: contracts::responses::Attempt = serde_json::from_value(wire).unwrap();
+        assert_eq!(
+            (reply.input_tokens, reply.output_tokens, reply.tokens),
+            (input, output, total)
+        );
+        assert!(reply.cost.is_none());
+    }
+}
+
 #[test]
 fn cancelled_attempt_rejects_late_answer() {
     let mut a = Attempt::start(&Run::default(), 10, "demo".into());
