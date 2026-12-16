@@ -1,0 +1,74 @@
+# Operating the local desk
+
+## Try a task
+
+Create a dedicated demo. In Today open DEMO-1. Preview shows the runtime, role, task and reviewed instructions before dispatch.
+
+![Desktop task preview](screens/preview.jpg)
+
+Run now creates one receipt. The tray worker handles queued work. Open Inbox to inspect a draft, request changes, reject or approve it. Edits create a new fingerprint and a 24-hour review window. A receipt records an action performed separately by a person. Keep proof and do not assume approval means delivery.
+
+![Review of the exact offline draft](screens/review.jpg)
+
+Choose Blank to start from scratch. Create a skill, approve its digest, then create an agent in Agents. Human seats in Organization are records only. Use a separate verified team enrollment for shared access. Choose Manual for a real handoff. Create work, claim it for that agent and preview it. Copy only authorized input from the manual run to the chosen destination. Enter the returned plain-text result, review and decide. Any provider costs and terms are the operator's responsibility.
+
+![Organization chart in a maximized Windows window](screens/organization.jpg)
+
+## CLI
+
+Use a fresh shell and isolated root. Stop on any error. All actions accept --json. The CLI returns 0 on success, 1 for an application error and 2 for usage errors. Read the JSON message before retrying.
+
+```powershell
+$env:AGENTDESK_DATA_DIR = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString())
+cargo build --locked -p agentdesk-cli
+$desk = '.\target\debug\agentdesk.exe'
+& $desk demo init --template solo --workspace demo
+$w = @('--workspace','demo')
+& $desk @w agent list
+& $desk @w skill list
+& $desk @w schedule preview --date 2026-10-25
+& $desk @w run preview --agent cpo --task DEMO-1
+& $desk @w run start --agent cpo --task DEMO-1 --runtime demo --key first
+& $desk @w worker once
+$inbox = & $desk @w inbox list | ConvertFrom-Json
+$r = $inbox.reviews[0]
+$r.text
+# Only after review
+& $desk @w action decide "id=$($r.id)" "fingerprint=$($r.fingerprint)" decision=approved
+& $desk @w brief
+& $desk @w logs
+& $desk @w backup
+```
+
+Use `action NAME field=value` for the same bounded use cases as the desktop. For multiline text pipe a JSON object of string fields into `action NAME --stdin`. Never include credentials. Examples assume the variables above.
+
+```powershell
+& $desk --workspace studio action init template=blank
+& $desk @w action agent id=editor name=Editor manager=owner role=Editor kind=agent runtime=manual status=active skill=brief
+& $desk @w action task id=W1 title=Proofread criteria=Clarity
+& $desk @w action claim task=W1 agent=editor
+& $desk @w action handoff task=W1 agent=cto text=Check
+& $desk @w action release task=W1 agent=cto
+& $desk @w action history
+& $desk @w action budget limit=200
+& $desk @w pause-all
+& $desk @w resume
+```
+
+Use `run cancel --id RUN`, `action result id=RUN text=Draft`, `action edit id=RUN destination=Audience text=Correction`, `action receipt id=RUN fingerprint=HASH text=Proof` and `action complete task=W1 agent=editor` where applicable. A task must be claimed by the named participant. Inspect `action state` for IDs, skill digests, timestamps and current status. `action history before=VERSION` reads up to 100 audit records. `action export-template` returns JSON text, reimport via init with definition as a JSON string field.
+
+## Skills and memory
+
+Start with examples/brief/SKILL.md. Include a lowercase hyphenated name, a description and a Markdown body. In Skills choose an explicit local folder containing SKILL.md, including a selected package inside .agents/skills or .claude/skills. For CLI use `action skill id=second "path=C:\Approved\brief"`. Review text, references and scripts in the source folder. Use `action review-skill id=second digest=HASH` to activate a revision. Edit the agent with all its fields and skill=second. Distinct IDs allow identical package names. Roll back by reviewing a previous digest, restoring the corresponding files first. The app hashes packages and saves the text. It never executes imported scripts. Tool requests, links and oversized packages are unsupported.
+
+Use Memory for short notes without credentials or personal data. Private notes stay out of role inputs. Active shared and corresponding role notes can appear in the preview. Archive notes before removing them. Previously generated drafts and backups can retain copies.
+
+## Time and recovery
+
+Use Schedules to save a disabled rule, inspect the next three starts, then explicitly enable. An empty task creates a recurring routine. Otherwise choose a task already claimed by that agent. Use one test role first. See planning.md for DST. The monthly UTC limit counts starts, including failed attempts at generation. Financial cost and model usage are unknown. No paid dispatch is enabled.
+
+`worker start` runs in the foreground. In a second terminal select the same data root and workspace for `worker status` or `worker stop`. Stop ends that headless loop. The tray can still process work. Pause-all blocks new dispatch. Emergency cancels active work as well. Resume only after checking Activity. If the machine slept, review missed events and re-run important work explicitly. After abnormal termination an old worker ID can remain. Restarting supersedes it.
+
+Data lives in %LOCALAPPDATA%\AgentDesk unless AGENTDESK_DATA_DIR is set. Use an absolute private local directory. Backup emits a private plaintext file and ID. To restore into the same workspace use `action restore id=BACKUP_ID confirm=demo` with its exact slug. Restore saves the previous state, clears grants, stops pending work and pauses scheduling. Review and regrant before resuming. Keep the whole directory private. For complete recovery, quit all writers before copying the entire directory. To remove local data, back it up, quit every process and remove only that verified directory manually. Uninstalling the app is separate.
+
+If doctor reports a storage problem check access, free space and database integrity in an isolated copy. For a conflict refresh state and re-check the specific action. Retry the original run request with the identical key and fields. In development, wait for the local Vite server on port 1420 before reloading. The packaged app uses embedded assets.

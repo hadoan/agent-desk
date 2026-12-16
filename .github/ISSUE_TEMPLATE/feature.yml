@@ -1,0 +1,7 @@
+name: Feature
+description: Describe an improvement
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: User goal and acceptance criteria

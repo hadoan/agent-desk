@@ -1,0 +1,19 @@
+param([switch]$Package)
+$ErrorActionPreference='Stop'
+function Invoke-Verified {
+    $cmd=$args[0]
+    $params=$args[1..($args.Length-1)]
+    & $cmd @params
+    if($LASTEXITCODE -ne 0){throw "Failed $cmd $params"}
+}
+Invoke-Verified pnpm install --frozen-lockfile
+Invoke-Verified cargo fmt --all '--' --check
+Invoke-Verified cargo clippy --workspace --all-targets --locked '--' -D warnings
+Invoke-Verified cargo test --workspace --locked
+Invoke-Verified pwsh -NoProfile -File scripts/smoke.ps1
+foreach($job in 'check:contracts','typecheck','lint','test','build'){Invoke-Verified pnpm run $job}
+Invoke-Verified pnpm --dir apps/desktop exec tauri info
+if($Package){
+    Invoke-Verified pnpm --dir apps/desktop exec tauri build --no-bundle
+    Invoke-Verified pwsh -NoProfile -File scripts/package.ps1
+}

@@ -1,0 +1,45 @@
+# Architecture and decisions
+
+The Windows host, CLI and optional team service compose the same Rust engine. The client contract resides in crates/contracts. ts-rs generates the TypeScript models. Planning is an independently testable pure library. Adapters owns external protocols. Desk::at supplies the store and clock, combining bootstrap and kernel responsibilities in the engine for this pilot. Company is a single versioned aggregate per workspace. The service currently dispatches string action names with bounded fields, and several business capabilities share domain.rs. This leaves finer typed command and repository boundaries to extract.
+
+```mermaid
+sequenceDiagram
+participant UI as Desktop or CLI
+participant Desk
+participant Company
+participant DB as SQLite
+participant Worker
+UI->>Desk: start(workspace, task, agent, key)
+Desk->>DB: read aggregate and version
+Desk->>Company: verify source, claim, budget and plan
+Company-->>Desk: queued receipt
+Desk->>DB: CAS snapshot and append audit in one transaction
+Desk-->>UI: run ID
+Worker->>DB: claim by version and set attempt deadline
+Worker->>Worker: offline generation or handoff
+Worker->>DB: fence attempt and save exact draft
+UI->>Desk: decide on fingerprint
+Desk->>DB: record decision and reviewer
+```
+
+## ADR 1 · Local storage
+
+The start command enters execution::RequestRun with a trusted Context. The RunStore port reads a workspace and atomically enqueues a planned run. Concurrent use of the same key returns the winning receipt only if both payloads match. A desktop preview binds the reviewed role, task, input and revision. The scheduler uses the same planning rules inside its slot transaction. Attempt records include a typed RunId and Outcome.
+
+SQLx migrations and WAL avoid a database service. A slug selects one aggregate. Version checks prevent lost updates. Only engine storage writes state. Conflicts require a refresh. This is optimized for small teams. Busy or long-lived workspaces will eventually need paginated projections and normalized run history. The durable audit records versions and correlation IDs. The UI projection is updated in the transaction. The delivered bit only marks local draining and provides no external delivery guarantee.
+
+## ADR 2 · Recovery and scheduling
+
+Desktop and workers compete through SQLite version checks. One slot advances the stored due time and creates at most one plan. A process stopping after a claim leaves a 30-second lease. Reclaim increments the attempt and fences stale results. Three attempts bound crash recovery. Manual handoffs wait for explicit input. No background remote effects are enabled. A missed start at least five minutes old is recorded and skipped. This prevents catch-up bursts. Sleep or shutdown can delay work. The CLI currently opens the same local store directly. There is no named-pipe broker.
+
+## ADR 3 · Provider isolation
+
+Skills describe procedures. Text-only execution rejects requested tool permissions. Local packages are hashed and rechecked, scripts never run. Manual and deterministic adapters are registered. Network, provider process and Git write APIs stay outside the renderer. Enable additional modes only after testing account, destination, policy, cancellation and reconciliation. See providers.md.
+
+## ADR 4 · Team authority
+
+The OS account owns personal state. Changing a role title cannot create a verified reviewer. Team devices use individually enrolled credentials and explicit server-side grants. Membership is checked again for each action. A team deployment uses a separate root. See team.md. Future multi-host operation requires authenticated TLS, server-side time and PostgreSQL transactions replacing the SQLite store. Keep dispatch and outbox ownership on that server. Future SSO, mobile, hosted web and registry clients should negotiate the versioned API without receiving local device paths or secrets.
+
+## Upgrade strategy
+
+Back up before changing versions. Use forward SQLx migrations, preserve earlier migration checksums and test an isolated copy. For downgrade, stop all clients and restore a private copy taken with the older binary into a fresh root. Do not mix a database with WAL files from a different version.

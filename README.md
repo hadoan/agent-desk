@@ -1,0 +1,32 @@
+# Agent Desk
+
+Agent Desk is a local Windows workspace for people and AI assistants. Use the Demo runtime to try a deterministic workflow or Manual to prepare input and bring back a human-reviewed draft. All schedules start disabled. No login, telemetry, hosted database or model key is required. This is a local pilot. Apache-2.0 is a **candidate** pending owner approval. Do not redistribute yet.
+
+## Start
+
+Use Windows x64, stable Rust MSVC, Visual Studio C++ tools, a Windows SDK, WebView2, Node 22 LTS, pnpm 10.26 and PowerShell 7. See [Windows prerequisites](https://v2.tauri.app/start/prerequisites/). Dependency installation and first builds need internet or cached packages. Runtime works offline.
+
+```powershell
+pnpm install --frozen-lockfile
+cargo run --locked -p agentdesk-cli -- doctor --json
+pnpm --dir apps/desktop exec tauri dev
+```
+
+Choose **Open demo** and create a workspace. Select the shared calendar task on Today, preview the input and click **Run now**. Wait for a draft in Inbox. Verify the destination and copy before deciding. Approval does not publish. Closing the window keeps the scheduler running. Use the tray menu to open it again or Quit.
+
+![Today in a synthetic workspace](docs/screens/today.jpg)
+
+The [walkthrough](docs/guide.md) covers manual work, schedules, skills, recovery and the CLI. See [architecture and decisions](docs/architecture.md), [planning](docs/planning.md), [runtime matrix and extension guide](docs/providers.md), [engineering](docs/git.md), [team pilot](docs/team.md), [third-party review](THIRD_PARTY.md) and [implementation ledger](docs/implementation/status.md).
+
+## Verify and package
+
+```powershell
+pwsh -NoProfile -File scripts/smoke.ps1
+pwsh -NoProfile -File scripts/verify.ps1 -Package
+```
+
+The smoke test creates a new temporary directory. The full script runs formatting, strict Clippy, Rust tests, CLI smoke, TypeScript drift checks, type checking, ESLint, React tests, frontend build and tool diagnostics. With -Package it also creates release binaries and an unsigned current-user installer under target/release/bundle/nsis. WebView2 must already be installed. No automatic updates or publication. For a headless client run `cargo build --locked --release -p agentdesk-cli`.
+
+## Roadmap
+
+First complete brokered worker control, per-action contracts, granular authorization, retention and native release tests. Next add operator-managed connection registration and credential storage, verified isolation, bounded spending and effect reconciliation. Keep live integrations opt-in. Larger team databases, SSO, mobile clients and a community registry are later extensions.
