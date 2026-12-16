@@ -77,15 +77,17 @@ The owner can use `state` with a `view` field instead of `page_size`. The two pr
 
 | View | Contents |
 | --- | --- |
+| dashboard | All overview decisions and status rows, plus the first unread message if present. `window.unread` counts all unread messages. |
+| dashboard_alerts | Dashboard plus `window.unread_ids` in storage order on the first part of a changed reply. Used for opted-in notification comparisons. |
 | overview | Open task count, first six open tasks, blocked tasks, latest failures, pending reviews, unread messages, agents, schedules and the first activity window |
 | search | Up to 50 matches across people, tasks, messages, runs, skills, visible notes, schedules, workflows and posts |
-| handoffs | Up to 50 messages, unread first and then acknowledged, in stored order within each group. Total and offset count messages only. Read decisions from overview at the same generation and open run details for evidence. |
+| handoffs | Up to 50 messages, unread first and then acknowledged, in stored order within each group. Total and offset count messages only. Read decisions from dashboard or overview at the same generation and open run details for evidence. |
 | work, activity, memory | Up to 50 tasks, runs or notes respectively, including relevant list metadata |
 | task, note, run | An exact record with related data for its editor. Supply the record ID in `record` |
 | settings | Permissions, agent and skill identities, task references, active schedules, budgets, ticket and connection context, echo receipts and the latest retained event. Task details are included for active claims and ticket work. |
 | inbox, skills, workflows, outbox | A single collection for the selected screen, including pending decisions in the inbox |
 
-All arguments are strings. For the five 50-row views, send a zero-based nonnegative `offset` and an optional `query` of up to 1,024 UTF-8 bytes. The engine filters before slicing. Overshooting returns the last page. The complete `inbox` view retains stored message order, pending and manual reviews, current failures, pending posts, ready human gates and linked run evidence. Secondary collections allow a query but no offset. Overview, Settings and details take neither. The following example reads a logical window, including any continuation parts, and collects its matching tasks.
+All arguments are strings. For the five 50-row views, send a zero-based nonnegative `offset` and an optional `query` of up to 1,024 UTF-8 bytes. The engine filters before slicing. Overshooting returns the last page. The complete `inbox` view retains stored message order, pending and manual reviews, current failures, pending posts, ready human gates and linked run evidence. Secondary collections allow a query but no offset. Dashboard views, overview, Settings and details take neither. The following example reads a logical window, including any continuation parts, and collects its matching tasks.
 
 ~~~powershell
 $cli = '.\target\release\agentdesk.exe'
@@ -104,9 +106,11 @@ $tasks | Select-Object id,title
 
 Activity returns runs in reverse storage order, with up to 50 per page. Match `attempts` by run ID and attempt number, and `transmissions` by run ID. Their order can differ from the run list. A run detail returns every attempt in storage order, the recorded skill binding and reviewed revisions, the applicable connection and role spending totals when present. A nonempty Activity query can use a run-only index. Workspace search can also satisfy an Activity filter. Linked evidence never becomes a searchable field simply because it appears alongside a result.
 
-`window.total` counts primary matches before slicing. Associated attempts and pins do not count as extra results. For another page, omit `part`, keep `known` and increase `offset` by 50. For an unchanged overview, keep the old collections and replace the time-dependent events. A fresh overview can return a replacement generation. Other views reject stale generations.
+`window.total` counts primary matches before slicing. Associated attempts and pins do not count as extra results. For another page, omit `part`, keep `known` and increase `offset` by 50. For an unchanged dashboard, dashboard_alerts or overview reply, keep the old collections and replace the time-dependent events. Send `known` only with a baseline for that view. These views can return a replacement generation. Other views reject stale generations.
 
 A logical window may require multiple transport parts, each with a record budget of 8 MiB. Keep the same view, offset, query and record. Send `known` from the first response and the opaque `part` from the preceding response's `window.more`. Append array rows, blocked and failure IDs, and map entries. Keep the first header and events. Do not display a partial window. Discard inconsistent, repeated or stale continuations.
+
+For dashboard views, count the one preview once in `window.total`. Use `window.unread` for the badge, then add pending or manual runs, pending posts and active workflows with a ready human gate, once per workflow. Latest failures alone do not add to the badge. Retain the alert ID list when polling an unchanged generation. If the ID list exceeds the first part's byte budget, the desktop starts a fresh multipart `overview` and collects IDs while discarding surplus message bodies.
 
 ### Search behavior and cost
 

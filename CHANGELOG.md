@@ -1,3 +1,9 @@
+# Local candidate 0.1.12
+
+- Load one unread preview for Today. Count every unread handoff for the Inbox badge and keep reviews ahead of messages.
+- Page handoffs using a compact index. Read unread IDs only for opted-in notification baselines and changes. Preserve the complete overview for existing clients.
+- Upgrade all processes together after backing up. Schema 10 builds message summaries on first open.
+
 # Local candidate 0.1.11
 
 - Page Inbox decisions and handoffs together. Keep unread messages first within handoffs and preserve acknowledged messages in search.

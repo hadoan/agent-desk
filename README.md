@@ -10,7 +10,7 @@ Agent Desk brings people and AI agents into one local Windows workspace. Assign 
 
 **Proposed license** · [Apache-2.0](LICENSE.candidate). This local candidate awaits owner approval and redistribution review.
 
-Upgrading to 0.1.11? Follow the [schema 9 upgrade steps](docs/guide.md#upgrade-an-existing-desk-to-0111) before opening existing data.
+Upgrading to 0.1.12? Follow the [schema 10 upgrade steps](docs/guide.md#upgrade-an-existing-desk-to-0112) before opening existing data.
 
 ## Start
 

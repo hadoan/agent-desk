@@ -102,7 +102,7 @@ if ($LASTEXITCODE) { throw 'Desktop workload failed' }
 
 ### Large-workspace check
 
-With a verified 0.1.6 CLI at `target/baseline-0.1.6/agentdesk.exe` and a candidate in `target/release`, run `python scripts/cold.py` from the repository root. This optional comparison warms file caches, alternates fresh CLI processes and compares all fields of overview, last-task and late Work page replies. The two workspaces start as copies of one normalized schema 5 synthetic database. The script checks the candidate migration to schema 8 and reports first and repeat health checks separately. Add `--control` to run 0.1.6 against itself. The test does not flush the Windows file cache or measure time spent rendering the WebView.
+With a verified 0.1.6 CLI at `target/baseline-0.1.6/agentdesk.exe` and a candidate in `target/release`, run `python scripts/cold.py` from the repository root. This optional comparison warms file caches, alternates fresh CLI processes and compares all fields of overview, last-task and late Work page replies. The two workspaces start as copies of one normalized schema 5 synthetic database. The script checks the candidate migration to schema 10 and reports first and repeat health checks separately. Add `--control` to run 0.1.6 against itself. The test does not flush the Windows file cache or measure time spent rendering the WebView.
 
 For a visual check, in a fresh PowerShell session with an isolated desktop build, use the following commands. Quit the test instance before reusing its executable. The fixture starts paused and has no enabled schedules.
 
@@ -195,3 +195,9 @@ Start-Process .\target\release\agentdesk-desktop.exe
 ~~~
 
 Open Inbox in the paused `large` workspace. Expect three decisions followed by three unread handoffs and the start of the archive. There are 10,003 rows including the decisions. Page 201 has three archived messages. Filter for `archiveprobe` and clear the filter. Inspect the first pending draft's attempt history, then acknowledge one unread handoff. The badge drops from six to five. Confirm the draft is still pending and the acknowledged message remains available. Use Quit and close the temporary shell.
+
+## Mostly unread handoffs
+
+Save a trusted 0.1.11 CLI as `target/baseline-0.1.11/agentdesk.exe`. Build the current release CLI and run `python -B -u scripts/unread.py`. Use `--control` for two copies of the old CLI. The comparison checks the schema 9 upgrade, revision and complete overview, both dashboard modes and their unchanged polls, all 200 message pages, archive boundaries, search and selected review evidence before and after acknowledging the first unread message. Each timing uses a new process. No real business workspace is required.
+
+For a native check repeat the isolated setup above with `from scripts.unread import seed` in the Python command. The first launch upgrades the disposable data. Expect the Inbox badge to show 10,000, made up of 9,997 unread handoffs and three decisions. Today should put T-0003 first. In Inbox expect T-0003, T-0005, manual T-0004 and handoff 2. Page two starts at handoff 49. Page 201 contains acknowledged messages 1, 5002 and 10000. Filtering for `archiveprobe` finds unread handoff 6789. Clearing the filter should restore the first page. Acknowledge one message and check that all decisions remain, the badge falls by one and the list total stays at 10,003. Use Quit to end the trial.
