@@ -108,7 +108,7 @@ if ($LASTEXITCODE) { throw 'Desktop workload failed' }
 
 ### Large-workspace check
 
-With a verified 0.1.6 CLI at `target/baseline-0.1.6/agentdesk.exe` and a candidate in `target/release`, run `python scripts/cold.py` from the repository root. This optional comparison warms file caches, alternates fresh CLI processes and compares all fields of overview, last-task and late Work page replies. The two workspaces start as copies of one normalized schema 5 synthetic database. The script checks the candidate migration to schema 11 and reports first and repeat health checks separately. Add `--control` to run 0.1.6 against itself. The test does not flush the Windows file cache or measure time spent rendering the WebView.
+With a verified 0.1.6 CLI at `target/baseline-0.1.6/agentdesk.exe` and a candidate in `target/release`, run `python scripts/cold.py` from the repository root. This optional comparison warms file caches, alternates fresh CLI processes and compares all fields of overview, last-task and late Work page replies. The two workspaces start as copies of one normalized schema 5 synthetic database. The script checks the candidate migration to schema 12 and reports first and repeat health checks separately. Add `--control` to run 0.1.6 against itself. The test does not flush the Windows file cache or measure time spent rendering the WebView.
 
 For a visual check, in a fresh PowerShell session with an isolated desktop build, use the following commands. Quit the test instance before reusing its executable. The fixture starts paused and has no enabled schedules.
 
@@ -238,3 +238,16 @@ For the desktop trial, quit production desktops. Follow the temporary setup in [
 ~~~
 
 Wait for the draft. The open query should gain one pending run. Open it and check the successful attempt and the brief skill. Review the synthetic draft and request changes. Check that the run remains searchable by task and leaves the pending set. The two older pending runs should remain. Check `STRASSE` for the archived message and `redacted credential` for the masked note. Neither `synthetic-only-marker` nor `retired-only-marker` should return any hits. Use Quit to end the temporary session.
+
+## Measure run writes
+
+Keep a trusted 0.1.15 release CLI at `target/baseline-0.1.15/agentdesk.exe`. Build the current CLI with `cargo build --locked --release -p agentdesk-cli`. Run `python -B -u scripts/run_writes.py`. Add `--control` for two independent copies using the prior executable. This uses fresh local CLI processes with no resident worker for those data directories. After a warmup, six cycles alternate order. Each cycle measures enqueue, one complete worker step and a review decision. The worker measurement includes claim, deterministic generation and completion. Integrity, audit, archive, lease, search, idempotency and evidence checks run outside the timed requests.
+
+For an interactive upgrade check follow [the desktop run trial](#search-after-runs-and-decisions) with a 0.1.15 seed. Replace its Python setup command with the following.
+
+~~~powershell
+python -B -c "from scripts.run_search import seed; from scripts.run_writes import BASELINE; import os; seed(os.environ['AGENTDESK_DATA_DIR'],BASELINE,'0.1.15')"
+if ($LASTEXITCODE) { throw 'Seed failed' }
+~~~
+
+After the review use Quit, reopen the same temporary workspace and search again. Expect the reviewed run to keep its attempt, skill binding and latest decision. Check that the monthly counter advanced just once. Use Quit to end the trial.

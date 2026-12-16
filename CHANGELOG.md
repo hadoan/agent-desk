@@ -1,3 +1,10 @@
+# Local candidate 0.1.16
+
+- Create runs, lease and complete offline attempts and record review decisions without loading the complete archive on eligible workspaces. Schema 12 adds four indexes. Back up before upgrading all clients together.
+- Prevent a buffered HTTP response from returning a draft after cancellation. Exercise long streams and response limits with offline fixtures.
+- Mask recognized credentials in activity labels and export filenames. Refuse skill exports containing recognized credentials.
+- Improve keyboard focus, large text, forced colors and reduced motion. Expand German and Vietnamese labels for run review and diagnostics.
+
 # Local candidate 0.1.15
 
 - Refresh a warm global search after a new run, retry, draft edit or review decision. Keep current attempts and transmissions with the matching page.

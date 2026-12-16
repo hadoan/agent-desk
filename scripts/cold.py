@@ -1,4 +1,4 @@
-"""Compare process-cold Windows CLI reads before and after the schema 11 upgrade."""
+"""Compare process-cold Windows CLI reads before and after the schema 12 upgrade."""
 
 import argparse
 import json
@@ -124,7 +124,7 @@ if __name__ == "__main__":
         schema, revision = versions(baseline)
         assert schema == 5 and versions(candidate) == (schema, revision)
         info, first_ms = call(cli, candidate, "doctor")
-        target = 5 if control else 11
+        target = 5 if control else 12
         assert info["schema"] == target and info["health"] == "ok"
         assert versions(candidate) == (target, revision)
         _, repeat_ms = call(cli, candidate, "doctor")

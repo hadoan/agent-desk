@@ -144,7 +144,7 @@ def resident(pair, control):
     with worker(pair[0]) as old, worker(pair[1]) as new:
         assert old.pid != new.pid
         revision = versions(pair[0][1])[1]
-        schemas = (10, 10 if control else 11)
+        schemas = (10, 10 if control else 12)
         assert [versions(client[1]) for client in pair] == [
             (schema, revision) for schema in schemas
         ]
@@ -223,8 +223,8 @@ if __name__ == "__main__":
         revision = versions(baseline)
         assert revision[0] == 10 and versions(candidate) == revision
         info, _ = call(cli, candidate, "doctor")
-        assert info["version"] == ("0.1.12" if control else "0.1.15")
-        target = 10 if control else 11
+        assert info["version"] == ("0.1.12" if control else "0.1.16")
+        target = 10 if control else 12
         assert (info["health"], info["schema"]) == ("ok", target)
         pair = ((BASELINE, baseline), (cli, candidate))
         for field in [PROBE, "query=STRASSE"]:
