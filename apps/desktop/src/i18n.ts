@@ -743,6 +743,26 @@ urgent|Dringend|Khẩn cấp
 normal|Normal|Bình thường
 high|Hoch|Cao
 low|Niedrig|Thấp
+Invalid form fields|Ungültige Formularfelder|Các trường trong biểu mẫu không hợp lệ
+Invalid workspace page|Ungültige Arbeitsbereichsseite. Aktualisieren Sie die Ansicht.|Trang không gian làm việc không hợp lệ. Hãy tải lại trang.
+1–3650|1 bis 3650 Tage|Từ 1 đến 3650 ngày
+1–5000|1 bis 5000 Einträge|Từ 1 đến 5000 mục
+manual · daily · weekdays · weekly:Mon · custom:Mon,Tue · interval:60:1743500000|manual (manuell) · daily (täglich) · weekdays (Mo–Fr) · weekly:Mon (montags) · custom:Mon,Tue (Mo und Di) · interval:60:1743500000 (alle 60 Minuten ab diesem Unix-Zeitstempel)|manual (thủ công) · daily (hằng ngày) · weekdays (thứ Hai đến thứ Sáu) · weekly:Mon (mỗi thứ Hai) · custom:Mon,Tue (thứ Hai và thứ Ba) · interval:60:1743500000 (mỗi 60 phút từ mốc Unix này)
+owner|Inhaber|Chủ sở hữu
+codex|Codex CLI|Codex CLI
+claude|Claude Code|Claude Code
+gemini|Gemini CLI|Gemini CLI
+ollama|Ollama|Ollama
+lm-studio|LM Studio|LM Studio
+markdown|Markdown-Datei|Tệp Markdown
+json|JSON-Datei|Tệp JSON
+invalid module size or encoding|Ungültige Modulgröße oder Kodierung|Kích thước hoặc mã hóa mô-đun không hợp lệ
+invalid module encoding|Ungültige Modulkodierung|Mã hóa mô-đun không hợp lệ
+module digest mismatch|Modulprüfsumme stimmt nicht überein|Mã kiểm tra mô-đun không khớp
+invalid module|Ungültiges Modul|Mô-đun không hợp lệ
+guest imports forbidden|Importe des Gastmoduls sind nicht zulässig|Mô-đun khách không được phép nhập hàm hoặc tài nguyên
+missing_file|Programmdatei fehlt|Thiếu tệp chương trình
+unsupported_file|Nicht unterstützte Programmdatei|Tệp chương trình không được hỗ trợ
 `
     .trim()
     .split("\n")
