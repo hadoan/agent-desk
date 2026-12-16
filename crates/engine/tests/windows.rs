@@ -119,7 +119,7 @@ fn populate_workspace(snapshot: &mut Value) {
             .map(|i| Note {
                 id: format!("observation-{i}"),
                 text: match i {
-                    0 => "Authorization: Bearer synthetic-secret-marker",
+                    0 => "Authorization: Bearer synthetic marker",
                     1 => "cross-window",
                     2..=3 => "shared-boundary",
                     _ => "Routine observation",
@@ -292,7 +292,7 @@ async fn work_pages_cover_every_row_once_and_filter_before_slicing() -> Answer<(
     let token = window["token"].as_str().unwrap();
     assert!(!token.is_empty());
     assert!(rows(&overview, "tasks").len() <= 50);
-    assert!(!overview.to_string().contains("synthetic-secret-marker"));
+    assert!(!overview.to_string().contains("synthetic marker"));
     let poll = state(&d, json!({"view":"overview","known":token})).await?;
     assert_eq!(poll["window"]["unchanged"], true);
     assert_eq!(poll["window"]["token"], token);
@@ -386,13 +386,13 @@ async fn search_matches_literal_unicode_substrings_and_never_indexes_unmasked_va
     for scope in ["memory", "search"] {
         let none = state(
             &d,
-            json!({"view":scope,"query":"synthetic-secret-marker","offset":"200"}),
+            json!({"view":scope,"query":"synthetic marker","offset":"200"}),
         )
         .await?;
         assert_eq!(none["window"]["total"], 0);
         assert_eq!(none["window"]["offset"], 0);
         assert!(rows(&none, "notes").is_empty());
-        assert!(!none.to_string().contains("synthetic-secret-marker"));
+        assert!(!none.to_string().contains("synthetic marker"));
         let deleted = state(&d, json!({"view":scope,"query":"retired-marker"})).await?;
         assert_eq!(deleted["window"]["total"], 0);
     }
