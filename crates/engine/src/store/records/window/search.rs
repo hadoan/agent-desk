@@ -9,13 +9,16 @@ pub(super) async fn collection<T: serde::de::DeserializeOwned>(
 ) -> Answer<Vec<T>> {
     let mut items = Vec::new();
     loop {
+        // Each batch is already restricted to a single collection. Aggregate
+        // the ordered range directly without a temporary grouping tree.
         let batch: Option<Batch> = sqlx::query_as(
-            "SELECT kind,count(*) AS n,max(position) AS last,group_concat(payload,',') AS payloads
-             FROM (SELECT kind,position,payload FROM workspace_records
+            "SELECT ? AS kind,count(*) AS n,max(position) AS last,group_concat(payload,',') AS payloads
+             FROM (SELECT position,payload FROM workspace_records
                    WHERE slug=? AND kind=? AND position>=?
                    ORDER BY position LIMIT ?)
-             GROUP BY kind",
+             HAVING count(*)>0",
         )
+        .bind(kind)
         .bind(w)
         .bind(kind)
         .bind(items.len() as i64)

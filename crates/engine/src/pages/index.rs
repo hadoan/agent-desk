@@ -56,7 +56,7 @@ impl Index {
     // grows. Feed the same nonempty scalar values as the generic JSON walker.
     pub(super) fn insert_row(&mut self, row: usize, value: &super::Row) {
         use super::{Message, Payload, Run, Task};
-        let mut ids = Vec::new();
+        let mut ids = Vec::with_capacity(14);
         match &value.payload {
             Payload::Json(json) => return self.insert(row, json),
             Payload::Task(t) => {
@@ -259,13 +259,16 @@ impl Index {
             let mut keys = Vec::new();
             // UTF-8 byte trigrams are a necessary condition, not proof of
             // a match. Never slice a string on the resulting byte offsets.
-            let mut last = None;
+            // Repeated phrases would otherwise hash the same grams once
+            // per occurrence. A collision only evicts a hint, never a posting.
+            let mut recent = [None; 256];
             for triple in text.as_bytes().windows(3) {
                 let key = [triple[0], triple[1], triple[2]];
-                if last == Some(key) {
+                let slot = &mut recent[usize::from(triple[0])];
+                if *slot == Some(key) {
                     continue;
                 }
-                last = Some(key);
+                *slot = Some(key);
                 let list = self.grams.entry(key).or_default();
                 if list.last() != Some(&id) {
                     list.push(id);

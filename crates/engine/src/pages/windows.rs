@@ -53,13 +53,25 @@ impl Windows {
         let Some(ids) = self.order.get_mut("/messages") else {
             return;
         };
-        ids.sort_unstable_by_key(|&id| (rows[id].acknowledged(), id));
-        self.unread = ids.partition_point(|&id| !rows[id].acknowledged());
+        let first = self.search.get().map(|(_, ranks)| ranks[ids[0]]);
+        let moved = if let [id] = changed
+            && let Ok(from) = ids[..self.unread].binary_search(id)
+        {
+            // Both partitions are already ordered by storage position. Only
+            // the span from the old rank to the new rank needs to move.
+            let end = self.unread + ids[self.unread..].partition_point(|other| other < id);
+            ids[from..end].rotate_left(1);
+            self.unread -= 1;
+            from..end
+        } else {
+            ids.sort_unstable_by_key(|&id| (rows[id].acknowledged(), id));
+            self.unread = ids.partition_point(|&id| !rows[id].acknowledged());
+            0..ids.len()
+        };
         self.overview.retain(|i| changed.binary_search(i).is_err());
-        if let Some((index, ranks)) = self.search.get_mut() {
-            let first = ids.iter().map(|&id| ranks[id]).min().unwrap_or_default();
-            for (offset, &id) in ids.iter().enumerate() {
-                ranks[id] = first + offset;
+        if let (Some((index, ranks)), Some(first)) = (self.search.get_mut(), first) {
+            for offset in moved {
+                ranks[ids[offset]] = first + offset;
             }
             for &id in changed {
                 index.insert_row(id, &rows[id]);
