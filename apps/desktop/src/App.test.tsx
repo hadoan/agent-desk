@@ -243,7 +243,7 @@ describe("desktop actions", () => {
     const { user, requests } = fixture(["demo"]);
     await user.click(await screen.findByRole("button", { name: "Settings" }));
     const links = within(
-      screen.getByRole("navigation", { name: "Jump to settings" }),
+      await screen.findByRole("navigation", { name: "Jump to settings" }),
     );
     for (const name of [
       "Connections",
@@ -316,7 +316,7 @@ describe("desktop actions", () => {
       },
     });
     await user.click(await screen.findByRole("button", { name: "Settings" }));
-    await user.selectOptions(screen.getByLabelText("Scope"), "agent");
+    await user.selectOptions(await screen.findByLabelText("Scope"), "agent");
     await user.click(screen.getByLabelText("Scheduled runs"));
     expect(requests.find((r) => r.action === "permission")).toEqual({
       workspace: "demo",
@@ -388,7 +388,10 @@ describe("desktop actions", () => {
   it("scales text, remembers appearance and moves keyboard focus to the selected page", async () => {
     const { user } = fixture(["demo"]);
     await user.click(await screen.findByRole("button", { name: "Settings" }));
-    await user.selectOptions(screen.getByLabelText("Theme"), "High contrast");
+    await user.selectOptions(
+      await screen.findByLabelText("Theme"),
+      "High contrast",
+    );
     await user.selectOptions(screen.getByLabelText("Text size"), "200");
     expect(document.documentElement.dataset.theme).toBe("High contrast");
     expect(document.documentElement.dataset.size).toBe("200");
@@ -417,7 +420,7 @@ describe("desktop actions", () => {
     const { user, s, run } = fixture(["sensitive", "other"]);
     await user.click(await screen.findByRole("button", { name: "Settings" }));
     expect(ask).not.toHaveBeenCalled();
-    await user.click(screen.getByLabelText("Desktop notifications"));
+    await user.click(await screen.findByLabelText("Desktop notifications"));
     await waitFor(() => expect(ask).toHaveBeenCalledTimes(1));
     expect(sent).not.toHaveBeenCalled();
     s.runs.push(run);
@@ -434,8 +437,11 @@ describe("desktop actions", () => {
     await user.selectOptions(screen.getByLabelText("Workspace"), "other");
     await user.click(await screen.findByRole("button", { name: "Settings" }));
     expect(
-      (screen.getByLabelText("Desktop notifications") as HTMLInputElement)
-        .checked,
+      (
+        (await screen.findByLabelText(
+          "Desktop notifications",
+        )) as HTMLInputElement
+      ).checked,
     ).toBe(false);
   });
   it("brings approval gates and protected team drafts into the inbox without allowing local approval", async () => {
