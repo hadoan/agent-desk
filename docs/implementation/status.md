@@ -2,7 +2,7 @@
 
 Local delivery · main · Windows x64 · 2026-12-16. The scope was ALL. This ledger distinguishes working subsets from incomplete acceptance criteria. No live integrations, company checkouts or external writes were used. All examples and tests use synthetic data.
 
-See [current build evidence and remaining work](#windows-recovery-release) at the end. Older builds are historical.
+See [current build evidence and remaining work](#typed-command-release) at the end. Older builds are historical.
 
 ## First verified slice
 
@@ -14,12 +14,12 @@ Commit e9121c5 integrated the shell, commands and independent modules. Git 2.38.
 |---|---|---|---|
 | P0 Windows host, contracts, migrations, CLI | implemented and verified · native debug and release launch, health ok, generated bindings | pnpm --dir apps/desktop exec tauri dev and scripts/smoke.ps1 | clean machine installation |
 | P1 request, dispatch, review | implemented and verified · restart, exclusive claim, manual import, duplicate key and stale fingerprint tests. Demo simulated | cargo test -p engine -p agentdesk-cli | typed action migration verified below, extend capability scopes to future live tools |
-| P2 desktop | implemented and verified · first run, Today, preview, approval and reopen. React interaction tests use simulated IPC | pnpm test and docs/screens | native high contrast and scaling matrix, full translation coverage and physical shortcut focus |
+| P2 desktop | implemented and verified · first run, Today, preview, approval and reopen. React interaction tests use simulated IPC | pnpm test and docs/screens | Windows system contrast and DPI matrix, full translation coverage and physical shortcut focus |
 | P3 knowledge | implemented and verified · folder hashing, same name across IDs, source drift, note isolation and review | cargo test -p engine | publisher authentication, semantic improvement tests, historical redaction and secure disposal |
 | P4 adapters | simulated · provider decoders and offline HTTP streams. Real import-free module and Windows AppContainer fixture execution, stdio echo and process cancellation verified. MCP authorization tested offline | cargo test -p adapters | live loopback generation unverified. No verified vendor CLI or authorized paid provider dispatch |
 | P5 worker and calendar | implemented and verified · SQLite version fencing, DST, overnight, recovery and run-count ceiling | cargo test -p planning -p engine -p agentdesk-cli | actual sign-in test, automatic billing reconciliation and live tool runners |
 | P6 work and review | implemented and verified · branch and join validation, bounded retries, owner gates and restart | cargo test -p planning | native notification verification and automation beyond local evidence rules |
-| P7 engineering | implemented and verified · local metadata and temporary Git delivery test. PR registry simulated. GitHub library implemented but unverified | cargo test -p adapters --test tickets | local write workflow and manual PR and Project reconciliation verified. Remote automation and push remain gated |
+| P7 engineering | implemented and verified · local metadata and temporary Git delivery test. Real adapter against a synthetic loopback registry and gh stand-in | cargo test -p adapters --test tickets | local write workflow and manual PR and Project reconciliation verified. Remote automation and push remain gated |
 | P8 templates | implemented and verified · preset roundtrip, disabled starts, release confirmation, edits, synthetic receipt | cargo test -p planning and docs/planning.md | owner attests facts locally. Distinct verified team reviewers tested. 17 methods and two-window pilot reporting verified with synthetic data. Real pilot results unavailable |
 | P9 shared authority | implemented and verified · two authenticated loopback clients, revocation and expiry | cargo test -p agentdesk-team-server | remote access blocked. Synthetic Windows session enrollment passed. Remote deployment and separate device tool runners pending |
 | P10 release | implemented and verified · local unsigned x64 NSIS produced, native close and single-instance restore. Install lifecycle pending | pwsh -File scripts/verify.ps1 -Package | disposable install, relaunch, upgrade and removal, full package review and performance matrix |
@@ -31,16 +31,16 @@ Commit e9121c5 integrated the shell, commands and independent modules. Git 2.38.
 | AD-01 | implemented and verified · created workspace and draft with native Tauri. No provider configured. No packet capture |
 | AD-02 | implemented and verified · CLI read desktop-created pending draft and shared worker rules. Shared Windows broker verified by live PID and access checks |
 | AD-03 | implemented and verified · role-only principal denied and authenticated reviewer checked |
-| AD-04 | implemented and verified · two slugs, private notes and mocked workspace switch. Full device and credential isolation pending |
+| AD-04 | implemented and verified · two slugs, private notes and delayed mocked workspace switches across settings, activity, search, files and tools. Full device and credential isolation pending |
 | AD-05 | simulated · demo-cli and demo-local fixtures, no real model |
 | AD-06 | implemented and verified · package collision, changed auxiliary file, script execution disabled, edited review rejected, run-bound instruction checks and explicit snapshot rollback passed |
 | AD-07 | implemented and verified · normal and Berlin DST dates each give 22 starts and one brief. Competing ticks, backlog skip and restart exercised with injected clock. Forced Windows worker exit and actual 105-second lease expiry verified. Physical power loss pending |
-| AD-08 | simulated · two roles, real local Git bare remote, dirty checkout preserved, failed check refused and ambiguous draft reconciled once per branch |
+| AD-08 | simulated · two roles, real local Git bare remote, dirty checkout preserved, failed check refused and ambiguous draft reconciled once per branch over synthetic HTTP |
 | AD-09 | simulated · release gate, copy changes and manual publication receipt tested. No external send |
-| AD-10 | implemented and verified · bounded WebAssembly execution, concurrent monthly run count, cancelled command tree, late answer fencing. Concurrent monetary holds verified. Paid dispatch gated |
-| AD-11 | implemented and verified · isolated restore, migration v1 and activity redelivery. Restore clears membership grants for reauthorization. Full multi-version workflow replay pending |
+| AD-10 | implemented and verified · bounded WebAssembly execution, concurrent monthly run count, cancelled command tree, late answer fencing. Concurrent monetary holds and preservation through restore verified. Paid dispatch gated |
+| AD-11 | implemented and verified · isolated restore, migration v1 and activity redelivery. Verified v1 upgrade, workflow restore and resume, grant reset, reauthorization, denial retention, clock rollback and no repeated slot. Future versions untested |
 | AD-12 | implemented and verified · server integration uses actual loopback HTTP, two claimants and authenticated reviewer. Expiry unit test, offline refusal and temporary Windows Credential Manager enrollment over pinned TLS passed |
-| AD-13 | implemented and verified · native startup and close, second launch restored original process, NSIS built. Tray menu Quit and installer lifecycle pending |
+| AD-13 | implemented and verified · native startup and close, second launch restored original process, NSIS built. In-app Quit verified. Tray menu Quit and installer lifecycle pending |
 | AD-14 | implemented and verified · tracked path review and synthetic screenshots. Initial release path scan found compiler home path. Rebuild and scan with scripts/package.ps1 before distribution. Final package path scan passed. Source notices collected. Final redistribution review pending |
 
 ## Native observations
@@ -245,7 +245,7 @@ Generated the local review bundle under target/release/notices from the refreshe
 
 ## Provider command contracts · P1 / P4 / AD-02, AD-03
 
-Added a shared ProviderCommand enum and TypeScript union for 13 provider, MCP, scheduling and permission operations. Rust enforces owner access and rejects extra or missing fields before use. WebAssembly bytes are required only on the matching supervised runtime. The closed-shape regression and pnpm typecheck passed. The first combined verification passed 102 Rust and 80 frontend tests. A ts-rs warning about a Rust-only denial attribute prompted explicit TypeScript tagging instead of automatic Serde interpretation. The generated output was identical under cargo run --locked -p contracts -- --check. Removing the unused build feature also removed termcolor. The current notice bundle covers 407 Windows Rust dependencies with 755 references, 282 distinct texts and no missing packages. The broader action string protocol still needs incremental migration.
+Added a shared ProviderCommand enum and TypeScript union for 13 provider, MCP, scheduling and permission operations. Rust enforces owner access and rejects extra or missing fields before use. WebAssembly bytes are required only on the matching supervised runtime. The closed-shape regression and pnpm typecheck passed. The first combined verification passed 102 Rust and 80 frontend tests. A ts-rs warning about a Rust-only denial attribute prompted explicit TypeScript tagging instead of automatic Serde interpretation. The generated output was identical under cargo run --locked -p contracts -- --check. Removing the unused build feature also removed termcolor. The current notice bundle covers 407 Windows Rust dependencies with 755 references, 282 distinct texts and no missing packages. Superseded by the full command migration below.
 
 ## Windows recovery release
 
@@ -268,7 +268,7 @@ Resume with the [guest trial guide](../release-test.md). The machine-local targe
 pwsh -NoProfile -File scripts/restricted.ps1 -Native -ForceExit -WaitForLease -Cli .\target\release\agentdesk.exe
 ~~~
 
-The phase and acceptance matrix above remains partial. Continue migrating the broader action protocol to closed types. Keep live provider and official CLI dispatch, live MCP and GitHub write verification separate from the local synthetic fixture evidence. Manual reconciliation records operator observations. Signing, redistribution review and publication remain owner decisions. The notice bundle is separate from the installer. No release was published.
+The phase and acceptance matrix above remains partial. Action migration is recorded in the subsequent milestone. Keep live provider and official CLI dispatch, live MCP and GitHub write verification separate from the local synthetic fixture evidence. Manual reconciliation records operator observations. Signing, redistribution review and publication remain owner decisions. The notice bundle is separate from the installer. No release was published.
 
 ## Typed command migration · P1 / P2 / P4 / P9 · AD-02, AD-03, AD-12
 
@@ -307,3 +307,29 @@ Native checks in the load workspace verified desktop pause, Alt+F4 hide, CLI obs
 ## Text scaling · P2 / AD-13
 
 At 1182 × 812 the native Settings screen supported keyboard selection of High contrast at 125% and 200% in-app text. The 200% layout split Organization mid-word. Updated the default navigation width to scale with text up to 308 px and verified the rebuilt native light theme at 200% kept the label on one line. Returned the device to Light and 100%. The desktop fixture completed a native-v1 draft via the shared broker and transitioned to human review. Quit left no Agent Desk process running. All 88 UI tests, production build and style formatting passed. Formatting a preexisting compact settings block produced identical compiled CSS. Windows DPI, system high contrast and assistive technology coverage remain separate.
+
+## Typed command release
+
+Local Windows x64 0.1.0 at 493d487. The phase results and AD-01 through AD-14 tables above describe current coverage. Verify with the following from the repository root in PowerShell 7.
+
+~~~powershell
+pwsh -NoProfile -File scripts/verify.ps1
+pwsh -NoProfile -File scripts/package.ps1
+$env:CARGO_ENCODED_RUSTFLAGS = @("--remap-path-prefix=$env:USERPROFILE=/user","--remap-path-prefix=$PWD=/source") -join [char]31
+cargo build --locked --release -p agentdesk-cli -p agentdesk-team-server
+pwsh -NoProfile -File scripts/artifacts.ps1
+pwsh -NoProfile -File scripts/workload.ps1 -Desktop -Cli .\target\release\agentdesk.exe
+~~~
+
+Run the build commands in a dedicated shell so path remapping remains local to the build. Quit the test desktop before starting another trial. The full verification exited 0 with 116 Rust and 88 frontend tests. The two opt-in Windows tests passed separately. The later navigation CSS change was followed by the frontend suite, build, repackage, native desktop check, direct artifact scan and installer metadata inspection. The CLI and team server are unchanged from the extended tests. The offline source notice scan reported 407 Rust dependencies, 755 references, 282 texts and zero missing packages. The separate review bundle is under target/release/notices. No new dependencies, Git remote, install or publication.
+
+| Local file under target/release | SHA-256 |
+| --- | --- |
+| agentdesk-desktop.exe | 61D610679E81D79A67C50197A9145DC32D5A0137A2E3473B22EC0F2901C60A12 |
+| bundle/nsis/Agent Desk_0.1.0_x64-setup.exe | C3BD824B1D8AF68AD7F1873B3513F27B4F1A706C45BFDF8EBF58DFC1C89107B4 |
+| agentdesk.exe | A94F90C8F25F0D2D3158BC394385E4D231A449C325404B0BAA2BB8996390E249 |
+| agentdesk-team-server.exe | 45CA01AFB4F55BF3527195AD25FD64963C337DDC864F6C7B0C56EF858403CCEC |
+
+**Next verification** — run `pwsh -NoProfile -File scripts/release-test.ps1 -SelfTest` and follow the [guest trial guide](../release-test.md). The latest machine-local kit is target/release/command-trial/AgentDeskTrial.wsb. Both payload hashes matched this release. Ignore earlier trial folders. Windows Sandbox and local VM tooling were unavailable. A distinct earlier version is needed for upgrade. Do not install on the development host. The unsigned installer expects WebView2.
+
+ALL remains partially verified. The current native evidence covers synthetic work and in-app Quit. Tray menu Quit, real sign-in, notifications, OS scaling, device isolation, power loss and a real pilot remain open. Provider and tool evidence is scoped to the [runtime table](../providers.md). Keep vendor CLIs, cloud dispatch, live MCP and GitHub mutations gated. Further implementation includes typed replies, translation coverage, publisher authentication, additional tool policies and separate-device team execution. Project license, redistribution, owner, security contact and signing require owner decisions.
