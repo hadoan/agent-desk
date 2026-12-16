@@ -5,7 +5,6 @@ import type { Panel, Open } from "./navigation";
 import {
   call,
   skillStatus,
-  stamp,
   useRead,
   values,
   type Command,
@@ -14,7 +13,7 @@ import {
   type Save,
 } from "./api";
 import { Alert, Badge, Field, Json } from "./ui";
-import { useText } from "./i18n";
+import { useStamp, useText } from "./i18n";
 import { Workflow, Publication } from "./Planning";
 import { Supervise } from "./Connections";
 import { costFor, runtimeOf } from "./usage";
@@ -302,6 +301,7 @@ function Work({
   open,
   save,
 }: { record: Task } & Pick<Props, "workspace" | "s" | "open" | "save">) {
+  const stamp = useStamp();
   const t = useText();
   const [choice, pick] = useState("");
   const agent = a.owner || s.agents.find((x) => x.id === choice)?.id ||
@@ -486,6 +486,7 @@ function Result({
   save: Save;
   s: Snapshot;
 }) {
+  const stamp = useStamp();
   const t = useText();
   const { id, fingerprint } = r;
   const provider = runtimeOf(s, r);
@@ -746,6 +747,7 @@ function SkillEditor({
   save,
   workspace,
 }: { record?: Skill } & Pick<Props, "s" | "save" | "workspace">) {
+  const stamp = useStamp();
   const t = useText();
   const [source, choose] = useState(
     record?.path ? "Import folder" : "SKILL.md",

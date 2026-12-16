@@ -1,8 +1,7 @@
 import { AlertCircle, ArrowRight, Clock3 } from "lucide-react";
 import type { Snapshot } from "./api";
-import { stamp } from "./api";
 import type { Open, Panel } from "./navigation";
-import { useText } from "./i18n";
+import { useStamp, useText } from "./i18n";
 import { combine, Pagination, rows } from "./Pagination";
 
 export type Decision = {
@@ -60,6 +59,7 @@ export function decisions(s: Snapshot): Decision[] {
 }
 
 export function DecisionRow({ item, open }: { item: Decision; open: Open }) {
+  const stamp = useStamp();
   const t = useText();
   return (
     <button className="row" onClick={() => open(item.panel)}>
@@ -89,6 +89,7 @@ export function Brief({
   open: Open;
   items: Decision[];
 }) {
+  const stamp = useStamp();
   const t = useText();
   const done = new Set(
     s.tasks.filter((a) => a.status === "done").map((a) => a.id),

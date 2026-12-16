@@ -15,9 +15,9 @@ import {
   Network,
   TriangleAlert,
 } from "lucide-react";
-import { call, skillStatus, stamp, type Save, type Snapshot } from "./api";
+import { call, skillStatus, type Save, type Snapshot } from "./api";
 import { Alert, Avatar, Badge, Card, Empty, Field } from "./ui";
-import { useEventText, useText } from "./i18n";
+import { useEventText, useStamp, useText } from "./i18n";
 import type { Open, Page } from "./navigation";
 import type { Agent, Task, Run, Schedule, EventRow } from "./generated";
 import { Submit } from "./Editor";
@@ -241,6 +241,7 @@ function PageBody({
   reset,
   indexed = false,
 }: ContentProps & { indexed?: boolean }) {
+  const stamp = useStamp();
   const t = useText();
   const eventText = useEventText();
   const needle = (query || filter).toLowerCase();

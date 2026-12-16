@@ -90,11 +90,6 @@ export function useRead<const C extends Command>(
   });
 }
 export type Save = (...command: Command) => Promise<void>;
-export const stamp = (n: number) =>
-  new Date(n * 1000).toLocaleString(document.documentElement.lang, {
-    dateStyle: "medium",
-    timeStyle: "short",
-  });
 function hasText<K extends string>(
   fields: Record<string, FormDataEntryValue | null>,
   names: K[],

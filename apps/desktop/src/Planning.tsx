@@ -1,7 +1,6 @@
 import { useState, useContext } from "react";
 import { ArrowDown, Plus, Trash2 } from "lucide-react";
 import {
-  stamp,
   values,
   type Flow,
   type Post,
@@ -9,7 +8,7 @@ import {
   type Snapshot,
 } from "./api";
 import { Badge, Field, Json } from "./ui";
-import { useText, Locale } from "./i18n";
+import { useStamp, useText, Locale } from "./i18n";
 import { Submit, lineChanges } from "./Editor";
 import { DeliveryMetrics, MetricFields } from "./Pilot";
 import { Pagination } from "./Pagination";
@@ -189,6 +188,7 @@ export function Workflow({
   s: Snapshot;
   save: Save;
 }) {
+  const stamp = useStamp();
   const t = useWorkflowText();
   const [steps, set] = useState([step("s1", [])]);
   function update(i: number, patch: Partial<ReturnType<typeof step>>) {
@@ -581,6 +581,7 @@ export function Publication({
   record?: Post;
   save: Save;
 }) {
+  const stamp = useStamp();
   const t = useText();
   if (!p)
     return (

@@ -1,9 +1,9 @@
 import { useState } from "react";
 import { Pin, PinOff } from "lucide-react";
-import { call, stamp, type Save, type Snapshot } from "./api";
+import { call, type Save, type Snapshot } from "./api";
 import { Submit } from "./Editor";
 import type { Note, Responses } from "./generated";
-import { useText } from "./i18n";
+import { useStamp, useText } from "./i18n";
 import { Alert, Field } from "./ui";
 
 type Props = {
@@ -101,6 +101,7 @@ function ScopeTools({
 }
 
 export function MemoryEditor({ record: n, workspace, s, save }: Props) {
+  const stamp = useStamp();
   const t = useText();
   // Keep the version visible when editing began. A background refresh must
   // never upgrade the version attached to stale, unsaved input.

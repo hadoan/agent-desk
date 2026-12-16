@@ -10,7 +10,13 @@ import {
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
-import { agentFixture, emptySnapshot, taskFixture } from "./fixtures";
+import {
+  agentFixture,
+  emptySnapshot,
+  manualRun,
+  taskFixture,
+} from "./fixtures";
+import { Pages } from "./Pages";
 import { faultMessages, type PermissionCapability } from "./generated";
 import { Locale, useText } from "./i18n";
 import { Engineering } from "./Engineering";
@@ -96,6 +102,115 @@ function FaultLabels() {
     </ul>
   );
 }
+
+describe.each([
+  {
+    language: "de",
+    review: "Prüfen · Gültig bis",
+    submit: "Ergebnis einreichen",
+    started: "Hintergrunddienst gestartet",
+    stopped: "Hintergrunddienst gestoppt",
+    handoff: "Übergabe gesendet",
+    acknowledge: "Bestätigen",
+    acknowledged: "Bestätigt",
+  },
+  {
+    language: "vi",
+    review: "Duyệt · Hết hạn lúc",
+    submit: "Gửi kết quả",
+    started: "Đã khởi động tiến trình nền",
+    stopped: "Đã dừng tiến trình nền",
+    handoff: "Đã gửi bàn giao",
+    acknowledge: "Xác nhận",
+    acknowledged: "Đã xác nhận",
+  },
+] as const)("review locale $language", (labels) => {
+  it("switches deadlines and activity immediately while preserving handoff content and IDs", async () => {
+    const user = userEvent.setup();
+    const s = emptySnapshot();
+    const expires = Date.UTC(2099, 6, 14, 11, 25) / 1000;
+    const at = Date.UTC(2026, 1, 21, 17, 15) / 1000;
+    s.runs = [
+      {
+        ...manualRun("writer"),
+        id: "draft",
+        task: "T-1",
+        status: "succeeded",
+        decision: "pending",
+        expires,
+      },
+      { ...manualRun("writer"), id: "manual", task: "T-2" },
+    ];
+    s.messages = [
+      {
+        id: "m1",
+        task: "T-2",
+        agent: "worker",
+        text: "Today",
+        due: "",
+        ack: false,
+      },
+      {
+        id: "m2",
+        task: "T-1",
+        agent: "writer",
+        text: "Review",
+        due: "",
+        ack: true,
+      },
+    ];
+    s.events = ["worker-start", "handoff", "worker-stop"].map((action) => ({
+      id: action,
+      action,
+      actor: "owner",
+      version: "2",
+      at,
+    }));
+    const client = new QueryClient();
+    const save = vi.fn(async () => {});
+    const view = (
+      locale: "en" | typeof labels.language,
+      page: "Today" | "Inbox",
+    ) => (
+      <QueryClientProvider client={client}>
+        <Locale.Provider value={locale}>
+          <Pages
+            workspace="sample"
+            page={page}
+            s={s}
+            query=""
+            open={vi.fn()}
+            save={save}
+            go={vi.fn()}
+          />
+        </Locale.Provider>
+      </QueryClientProvider>
+    );
+    document.documentElement.lang = "en";
+    const mounted = render(view("en", "Today"));
+    // The effect that sets document.lang runs after React renders the new locale.
+    mounted.rerender(view(labels.language, "Today"));
+    const local = (seconds: number) =>
+      new Date(seconds * 1000).toLocaleString(labels.language, {
+        dateStyle: "medium",
+        timeStyle: "short",
+      });
+    expect(
+      screen.getAllByText(labels.review + " " + local(expires)),
+    ).toHaveLength(2);
+    expect(screen.getByText(labels.submit)).toBeTruthy();
+    expect(screen.getAllByText("owner · " + local(at))).toHaveLength(3);
+    for (const action of [labels.started, labels.stopped, labels.handoff])
+      expect(screen.getByText(action)).toBeTruthy();
+    mounted.rerender(view(labels.language, "Inbox"));
+    expect(screen.getByText("T-2 → worker")).toBeTruthy();
+    expect(screen.getByText("Today")).toBeTruthy();
+    expect(screen.getByText("Review")).toBeTruthy();
+    expect(screen.getByText(labels.acknowledged)).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: labels.acknowledge }));
+    expect(save).toHaveBeenCalledWith("ack", { id: "m1" });
+  });
+});
 
 // Keep this list exhaustive when the engine adds a permission.
 const capabilities = {

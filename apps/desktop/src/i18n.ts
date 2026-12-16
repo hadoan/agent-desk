@@ -2,12 +2,29 @@ import { createContext, useContext } from "react";
 export const languages = { en: "English", de: "Deutsch", vi: "Tiếng Việt" };
 export type Language = keyof typeof languages;
 export const Locale = createContext<Language>("en");
-// "release" is also a team permission. In history it means returning a task.
+// The document language is updated after render. Use the same context for
+// labels and deadlines so a language change updates both on the same frame.
+const timestamps: Partial<Record<Language, Intl.DateTimeFormat>> = {};
+export function useStamp() {
+  const language = useContext(Locale);
+  return (seconds: number) => {
+    const format = (timestamps[language] ??= new Intl.DateTimeFormat(language, {
+      dateStyle: "medium",
+      timeStyle: "short",
+    }));
+    return format.format(seconds * 1000);
+  };
+}
+// History actions can share a wire name with a team permission or run state.
 export function useEventText() {
   const language = useContext(Locale);
   const t = useText();
-  return (key: string) =>
-    t(language !== "en" && key === "release" ? "Task released" : key);
+  return (key: string) => {
+    if (language === "en") return key;
+    if (key === "release") return t("Task released");
+    if (key === "handoff") return t("Handoff sent");
+    return t(key);
+  };
 }
 export function useText() {
   const lang = useContext(Locale);
@@ -292,6 +309,9 @@ marketing|Marketing|Tiếp thị
 missed|Verpasst|Đã bỏ lỡ
 blocked|Blockiert|Bị chặn
 Task released|Aufgabe freigegeben|Đã trả lại nhiệm vụ
+Handoff sent|Übergabe gesendet|Đã gửi bàn giao
+worker-start|Hintergrunddienst gestartet|Đã khởi động tiến trình nền
+worker-stop|Hintergrunddienst gestoppt|Đã dừng tiến trình nền
 retry_wait|Warten auf Wiederholung|Chờ thử lại
 needs_reconciliation|Abgleich erforderlich|Cần đối chiếu
 memory-review-due|Notizen zur Prüfung archiviert|Đã lưu trữ ghi chú để xem xét
