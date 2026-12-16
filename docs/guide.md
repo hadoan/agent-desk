@@ -104,3 +104,9 @@ Use **Next page**, **Previous page** or enter a page number and press Enter. Eac
 A workspace search spans sections. Changing a filter or view starts at the beginning. When records disappear the view moves to the last available page. Work boards and organization charts show a slice of the selected records. Counts, review totals and pilot summaries still cover all matching data.
 
 For long task and agent selectors, filter by ID or type the complete ID to bring a specific match into view. Filtering alone preserves the current choice. Select a different option explicitly before saving. See [paged workspace reads](commands.md#paged-workspace-reads) for the equivalent CLI operation.
+
+### Find a record
+
+Press **Ctrl+K** and type part of a name, task ID, note or message. Results are grouped by section. Search ignores letter case and treats punctuation literally. An accented letter still differs from its unaccented form. The search covers current record values. Use Activity history for audit events.
+
+Open a result to fetch its details. If another action changes the workspace during loading, refresh before continuing. When editing a note, the editor keeps the revision you opened so a background refresh cannot silently replace more recent changes. See [indexed workspace reads](commands.md#indexed-workspace-reads) for the CLI and technical limits.

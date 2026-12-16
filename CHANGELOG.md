@@ -1,3 +1,9 @@
+# Local candidate 0.1.3
+
+- Search workspace values through a local, generation-bound substring index.
+- Load Today, Work, Activity, Memory and selected records without downloading the complete workspace.
+- Load secondary collections on demand and split oversized results into verified parts.
+
 # Local candidate 0.1.2
 
 - Page large workspaces, search results, reports and revision history. Reuse unchanged views during background refresh.

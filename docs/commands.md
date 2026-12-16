@@ -69,4 +69,43 @@ Treat `page.next` and `page.token` as opaque strings. Pass the same workspace an
 
 After assembling a complete snapshot, send its token as `known` on a first-page request to check for changes. When `page.unchanged` is true, keep the complete local collections and refresh only the rolling events. Otherwise restart assembly from the new first page. Never supply both `known` and `cursor`.
 
-The engine caches one owner projection per Desk and checks the SQLite version on every page read. The first read after a write still decodes the stored workspace and builds the projection. The desktop assembles all pages to support complete local search, counts, review gates and linked editors. Rendering and broker messages are bounded independently. Total resident data still scales with workspace size.
+The engine caches one owner projection per Desk and checks the SQLite version on every page read. The first read after a write still decodes the stored workspace and builds the projection. The desktop uses indexed windows for common reads and retains full paging for Settings and editors with broader dependencies. Rendering and broker messages are bounded independently. Total resident data still scales with workspace size.
+
+## Indexed workspace reads
+
+The owner can use `state` with a `view` field instead of `page_size`. The two protocols cannot be combined. Each window preserves the typed Snapshot fields, with unrelated collections empty. Inspect `window` before using the data. A partial response must never replace a complete workspace.
+
+| View | Contents |
+| --- | --- |
+| overview | Open task count, first six open tasks, blocked tasks, latest failures, pending reviews, unread messages, agents, schedules and the first activity window |
+| search | Up to 50 matches across people, tasks, messages, runs, skills, visible notes, schedules, workflows and posts |
+| work, activity, memory | Up to 50 tasks, runs or notes respectively, including relevant list metadata |
+| task, note, run | An exact record with related data for its editor. Supply the record ID in `record` |
+| inbox, skills, workflows, outbox | A single collection for the selected screen, including pending decisions in the inbox |
+
+All arguments are strings. For the four 50-row views, send a zero-based nonnegative `offset` and an optional `query` of up to 1,024 UTF-8 bytes. The engine filters before slicing. Overshooting returns the last page. Secondary collections allow a query but no offset. Overview and details take neither. The following example reads a logical window, including any continuation parts, and collects its matching tasks.
+
+~~~powershell
+$cli = '.\target\release\agentdesk.exe'
+$workspace = 'demo'
+$fields = @{view='search';query='calendar';offset='0'}
+$tasks = do {
+    $reply = ($fields | ConvertTo-Json -Compress) |
+        & $cli --workspace $workspace --json action state --stdin | ConvertFrom-Json
+    if ($LASTEXITCODE) { throw 'Discard results and restart the read' }
+    $reply.tasks
+    $fields.known = $reply.window.token
+    $fields.part = $reply.window.more
+} while ($fields.part)
+$tasks | Select-Object id,title
+~~~
+
+`window.total` counts primary matches before slicing. Associated attempts and pins do not count as extra results. For another page, omit `part`, keep `known` and increase `offset` by 50. For an unchanged overview, keep the old collections and replace the time-dependent events. A fresh overview can return a replacement generation. Other views reject stale generations.
+
+A logical window may require multiple transport parts, each with a record budget of 8 MiB. Keep the same view, offset, query and record. Send `known` from the first response and the opaque `part` from the preceding response's `window.more`. Append array rows, blocked and failure IDs, and map entries. Keep the first header and events. Do not display a partial window. Discard inconsistent, repeated or stale continuations.
+
+### Search behavior and cost
+
+The first nonempty query builds an in-memory index of redacted owner-visible scalar values. Keys and nulls are excluded. Results follow section order, with newest runs and skills first, pinned notes first and unread messages first. A record appears once even when several fields match. Text is lowercased with special handling for sharp S and final sigma. Accents remain significant. No regex, SQL wildcards or query syntax are interpreted.
+
+Repeated values share storage. The engine uses UTF-8 byte trigrams to narrow candidates, then checks the literal substring. Short queries below three bytes scan the distinct values. Fields above 8 KiB and values outside the 262,144-posting budget use exact fallback matching. The budget limits postings, not total memory. The index lives in the cached projection. Changing workspace, page size, generation or UTC month can replace that projection. A standalone CLI process without a persistent broker cannot reuse a previous process's index. No search database, service or embedding provider is required.
