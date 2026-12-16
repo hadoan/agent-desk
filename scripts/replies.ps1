@@ -66,4 +66,13 @@ if(!$poll.page.unchanged -or $poll.skills.Count -or $poll.agents.Count){throw 'U
 Invoke-ReplyCheck state @{page_size='0'} invalid_fields
 $null=Invoke-ReplyCheck note @{id='source';text='hello';status='active';source='fixture';scope='private'}
 Invoke-ReplyCheck state @{page_size='1';cursor=$first.page.next} refresh_required
+$overview=Invoke-ReplyCheck state @{view='overview'}
+$token=$overview.window.token
+if(!$token -or $overview.window.scope -ne 'overview' -or $overview.notes.Count){throw 'Invalid overview'}
+$matchesFound=Invoke-ReplyCheck state @{view='search';query='HeLLo';known=$token}
+if($matchesFound.window.total -ne 1 -or $matchesFound.notes[0].id -cne 'source'){throw 'Indexed search mismatch'}
+$record=Invoke-ReplyCheck state @{view='note';record='source';known=$token}
+if($record.notes[0].text -cne 'hello'){throw 'Incorrect record'}
+Invoke-ReplyCheck state @{view='memory';offset='-1'} invalid_fields
+Invoke-ReplyCheck state @{view='search';known='older'} refresh_required
 "PASS $($refs.Count) versioned CLI replies / typed failures / publisher proof / separate unapproved import"

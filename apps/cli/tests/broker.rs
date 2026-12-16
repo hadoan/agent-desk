@@ -81,7 +81,26 @@ fn live_broker_exclusive_and_restart() {
     let known = format!("known={}", first["page"]["token"].as_str().unwrap());
     let poll = call(&["action", "state", "page_size=1", &known]);
     assert_eq!(poll["page"]["unchanged"], true);
+    let overview = call(&["action", "state", "view=overview"]);
+    let revision = format!("known={}", overview["window"]["token"].as_str().unwrap());
+    let found = call(&["action", "state", "view=search", "query=DeMo-1", &revision]);
+    assert!(
+        found["tasks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|t| t["id"] == "DEMO-1")
+    );
+    assert_eq!(found["window"]["scope"], "search");
+    let detail = call(&["action", "state", "view=task", "record=DEMO-1", &revision]);
+    assert_eq!(detail["tasks"].as_array().unwrap().len(), 1);
     call(&["pause-all"]);
+    let stale_search = cmd()
+        .args(["action", "state", "view=work", &revision])
+        .output()
+        .unwrap();
+    let fault: contracts::Fault = serde_json::from_slice(&stale_search.stderr).unwrap();
+    assert_eq!(fault.code, contracts::FaultCode::RefreshRequired);
     let stale = cmd()
         .args(["action", "state", "page_size=1", &cursor])
         .output()
