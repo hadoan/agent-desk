@@ -1,3 +1,9 @@
+# Local candidate 0.1.15
+
+- Refresh a warm global search after a new run, retry, draft edit or review decision. Keep current attempts and transmissions with the matching page.
+- Recheck owner-visible metadata and spending. Rebuild when visibility or record identity changes invalidate the cached results.
+- Open databases created with either historical final newline in migrations 1 and 5. Preserve stored checksums. Schema 11 remains current.
+
 # Local candidate 0.1.14
 
 - Keep global search current when a handoff changes a task and appends a message. Preserve prior review evidence, note masking and unread-first ordering.

@@ -219,3 +219,16 @@ For a native check, quit any production desktop and repeat the temporary setup i
 ~~~
 
 Wait for the next refresh. Expect the recipient, the claimed task and an unread message. The Inbox badge should rise from 10,000 to 10,001. Check the task owner and search for `HÀ NỘI`. Acknowledge the message. The task remains assigned and the message remains searchable. Use Quit and close the temporary shell.
+
+## Search after runs and decisions
+
+Keep a trusted 0.1.14 CLI at `target/baseline-0.1.14/agentdesk.exe`. Build the current release CLI. Run `python -B -u scripts/run_search.py` from the repository root. Add `--control` to compare two copies of the old version. Each side runs its own local worker with a separate synthetic workspace. The first cycle warms the index. Six further cycles alternate order, covering approvals, rejections and requests for changes. The script waits for committed work outside the broker. It times the first search after completion, the first after review and unchanged repeats separately. It checks matching replies, evidence, masked and deleted notes, Unicode and cold restart.
+
+For the desktop trial, quit production desktops. Follow the temporary setup in [Inbox with a long handoff history](#inbox-with-a-long-handoff-history) with `from scripts.run_search import seed` in the Python command. Keep the same temporary shell open. In the paused `large` workspace press Ctrl+K and search for `runprobe`. Only the task should match. Run these commands in the temporary shell.
+
+~~~powershell
+.\target\release\agentdesk.exe --workspace large resume
+.\target\release\agentdesk.exe --workspace large run start --agent offline-producer --task runprobe --runtime demo --key trial-start
+~~~
+
+Wait for the draft. The open query should gain one pending run. Open it and check the successful attempt and the brief skill. Review the synthetic draft and request changes. Check that the run remains searchable by task and leaves the pending set. The two older pending runs should remain. Check `STRASSE` for the archived message and `redacted credential` for the masked note. Neither `synthetic-only-marker` nor `retired-only-marker` should return any hits. Use Quit to end the temporary session.
