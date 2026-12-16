@@ -9,6 +9,7 @@ import {
 import { useText } from "./i18n";
 import type { Snapshot } from "./api";
 import { Card } from "./ui";
+import { WindowsControls } from "./WindowsControls";
 
 const modes = ["Light", "Dark", "System", "High contrast"];
 const sizes = ["100", "125", "150", "175", "200"];
@@ -116,6 +117,7 @@ export function Appearance() {
           {t("Desktop alerts unavailable. Check your inbox for updates.")}
         </p>
       )}
+      <WindowsControls />
       <details>
         <summary>{t("Keyboard shortcuts")}</summary>
         <p>{t("Search workspace")} · Ctrl K</p>

@@ -1,4 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+#[cfg(windows)]
+mod windows;
 use contracts::Request;
 use tauri::{
     Manager,
@@ -27,6 +29,12 @@ async fn desk(
         window.app_handle().exit(0);
         return Ok(serde_json::Value::Null);
     }
+    if action.starts_with("desktop-") {
+        #[cfg(windows)]
+        return windows::handle(&window, &action, &args);
+        #[cfg(not(windows))]
+        return Err("Windows only".into());
+    }
     if matches!(action.as_str(), "worker-start" | "worker-stop") {
         return Err("use the worker CLI".into());
     }
@@ -54,6 +62,8 @@ fn main() {
             let service = tauri::async_runtime::block_on(engine::Local::open())
                 .map_err(std::io::Error::other)?;
             app.manage(service.clone());
+            #[cfg(windows)]
+            windows::initialize(app.handle());
             tauri::async_runtime::spawn(async move {
                 loop {
                     service.tick_all().await;
@@ -81,6 +91,12 @@ fn main() {
                 let _ = w.hide();
             }
         })
-        .run(tauri::generate_context!())
+        .build(tauri::generate_context!())
         .expect("desktop initialization failed")
+        .run(|_app, _event| {
+            #[cfg(windows)]
+            if matches!(_event, tauri::RunEvent::Exit) {
+                windows::release(_app);
+            }
+        });
 }

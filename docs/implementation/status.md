@@ -126,3 +126,7 @@ Verified up to 16 selected new or modified text files under a local ticket workt
 ## Memory lifecycle · P3 / AD-04, AD-11
 
 Per-note archive timers, version-bound local summary proposals, pinning, removal with a private backup and scoped UTF-8 exports verified. cargo test --locked -p engine --test memory --test office passed 16 tests, and 12 Memory and App UI tests passed. Logical removal leaves existing runs, exports and private backups intact. See docs/memory.md.
+
+## Windows integrations · P2 / P5
+
+Shortcut registration, collision, release and persistence and explicit sign-in startup preferences implemented. Both default off. Five desktop tests, 33 frontend tests, lint, typecheck and production frontend build passed. cargo test --locked -p agentdesk-desktop transient_windows_collision_and_release -- --ignored --test-threads=1 passed on Windows. The transient key was released. No startup entry was created. Sign-in launch and physical focus remain unverified. See docs/desktop.md.
