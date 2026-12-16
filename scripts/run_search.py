@@ -28,14 +28,14 @@ DECISIONS = ["changes"] + ["approved", "rejected", "changes"] * 2
 QUERY = unread.command("search", f"query={TASK}")
 
 
-def seed(root):
+def seed(root, source=BASELINE, version="0.1.14"):
     """Build a paused, normalized history. Only the new demo role will dispatch."""
     root = Path(root).resolve()
     if root.exists() and any(root.iterdir()):
         raise ValueError("Use an empty temporary data directory")
-    info, _ = call(BASELINE, root, "doctor")
-    assert (info["version"], info["schema"], info["health"]) == ("0.1.14", 11, "ok")
-    call(BASELINE, root, "demo", "init", "--template", "demo")
+    info, _ = call(source, root, "doctor")
+    assert (info["version"], info["schema"], info["health"]) == (version, 11, "ok")
+    call(source, root, "demo", "init", "--template", "demo")
     uri = (root / "desk.sqlite").as_uri() + "?mode=rw"
     with closing(sqlite3.connect(uri, uri=True)) as db:
         raw = db.execute("SELECT snapshot FROM spaces WHERE slug='large'").fetchone()[0]
@@ -70,7 +70,7 @@ def seed(root):
         raw = json.dumps(state, separators=(",", ":"), ensure_ascii=False)
         db.execute("UPDATE spaces SET snapshot=? WHERE slug='large'", (raw,))
         db.commit()
-    call(BASELINE, root, "pause-all")
+    call(source, root, "pause-all")
     with closing(sqlite3.connect(uri, uri=True)) as db:
         counts, paused, idle = db.execute(
             "SELECT counts,paused,idle FROM workspace_layout WHERE slug='large'"
@@ -87,25 +87,25 @@ def seed(root):
     )
 
 
-def wait_for_draft(root, revision):
+def wait_for_draft(root, expected_schema, revision):
     # Wait outside the broker without warming or replacing its search cache.
     # A successful run advances the revision at enqueue, lease and completion.
     deadline = time.monotonic() + 30
     while time.monotonic() < deadline:
         schema, current = versions(root)
-        assert schema == 11 and current <= revision
+        assert schema == expected_schema and current <= revision
         if current == revision:
             return
         time.sleep(0.05)
     raise RuntimeError("Demo worker did not finish in time")
 
 
-def measure(client, revision, samples, index, stage, warmup):
+def measure(client, expected, samples, index, stage, warmup):
     first, latency = call(*client, *QUERY)
     again, repeat = call(*client, *QUERY)
     assert first == again
-    assert versions(client[1]) == (11, revision)
-    assert first["window"]["token"].startswith(f"large.{revision}.")
+    assert versions(client[1]) == expected
+    assert first["window"]["token"].startswith(f"large.{expected[1]}.")
     if not warmup:
         samples[f"first search after {stage}"][index].append(latency)
         samples[f"repeat after {stage}"][index].append(repeat)
@@ -163,7 +163,7 @@ def detail(client, reply):
     return result
 
 
-def resident(pair, control):
+def resident(pair, schemas, control):
     samples = {
         f"{kind} after {stage}": [[], []]
         for stage in ("run", "decision")
@@ -176,7 +176,7 @@ def resident(pair, control):
     with search.worker(pair[0]) as old, search.worker(pair[1]) as new:
         assert old.pid != new.pid
         revision = versions(pair[0][1])[1]
-        assert versions(pair[1][1]) == (11, revision)
+        assert versions(pair[1][1]) == (schemas[1], revision)
         evidence = search.check_probes(pair, unread.ACKED)
         archive = inbox.identical(pair, "search", search.PROBE)
         large_ledger.check(archive, "search", search.PROBE)
@@ -206,13 +206,15 @@ def resident(pair, control):
                 assert UUID(rid).version == 4 and rid not in ids[index]
                 ids[index].append(rid)
             revision += 3
-            for client in pair:
-                wait_for_draft(client[1], revision)
+            for client, schema in zip(pair, schemas, strict=True):
+                wait_for_draft(client[1], schema, revision)
             pending = []
             decided = []
             for index in order:
                 client = pair[index]
-                draft = measure(client, revision, samples, index, "run", i == 0)
+                draft = measure(
+                    client, (schemas[index], revision), samples, index, "run", i == 0
+                )
                 if i:
                     assert draft["runs"][1:] == final[index]["runs"]
                     assert draft["attempts"][:-1] == final[index]["attempts"]
@@ -234,7 +236,12 @@ def resident(pair, control):
                 )
                 assert reply == {"ok": True}
                 after = measure(
-                    client, revision + 1, samples, index, "decision", i == 0
+                    client,
+                    (schemas[index], revision + 1),
+                    samples,
+                    index,
+                    "decision",
+                    i == 0,
                 )
                 token = after["window"]["token"]
                 for prior in (draft, before):
@@ -266,8 +273,8 @@ def resident(pair, control):
     print(
         "PASS separate brokers, demo runs, attempts, decisions, search membership and review evidence"
     )
-    for client, prior in zip(pair, final, strict=True):
-        assert versions(client[1]) == (11, revision + 1)
+    for client, prior, schema in zip(pair, final, schemas, strict=True):
+        assert versions(client[1]) == (schema, revision + 1)
         fresh, _ = call(*client, *QUERY)
         prior["window"]["token"] = fresh["window"]["token"]
         assert fresh == prior
@@ -291,7 +298,9 @@ if __name__ == "__main__":
         seed(baseline)
         shutil.copytree(baseline, candidate)
         info, _ = call(cli, candidate, "doctor")
-        assert info["version"] == ("0.1.14" if control else "0.1.15")
-        assert (info["schema"], info["health"]) == (11, "ok")
-        assert versions(candidate) == versions(baseline)
-        resident(((BASELINE, baseline), (cli, candidate)), control)
+        schemas = (11, 11 if control else 12)
+        assert info["version"] == ("0.1.14" if control else "0.1.16")
+        assert (info["schema"], info["health"]) == (schemas[1], "ok")
+        assert versions(baseline) == (schemas[0], 2)
+        assert versions(candidate) == (schemas[1], 2)
+        resident(((BASELINE, baseline), (cli, candidate)), schemas, control)
