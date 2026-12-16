@@ -1,4 +1,5 @@
 use super::*;
+use execution::{Attempt, Offline, Outcome, Runtime};
 impl Desk {
     pub async fn tick_all(&self) {
         if let Ok(list) = self.spaces().await {
@@ -6,9 +7,23 @@ impl Desk {
                 let _ = self.tick(&w).await;
             }
         }
-        let _=sqlx::query("UPDATE audit SET delivered=1 WHERE correlation IN (SELECT correlation FROM audit WHERE delivered=0 LIMIT 100)").execute(&self.pool).await;
+        if self.drain().await.is_err() {
+            tracing::warn!("activity projection deferred");
+        }
     }
     pub async fn tick(&self, w: &str) -> Answer {
+        if !slug(w) {
+            return Err("invalid workspace".into());
+        }
+        let lock = std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(self.root.join(format!("scheduler-{w}.local")))
+            .map_err(err)?;
+        if lock.try_lock().is_err() {
+            return Ok(json!("busy"));
+        }
         let (mut c, v) = self.load(w).await?.ok_or("unknown workspace")?;
         let time = (self.clock)();
         if c.data.paused {
@@ -27,7 +42,10 @@ impl Desk {
                 } else {
                     s.task.clone()
                 };
-                if s.task.is_empty() && !c.data.tasks.iter().any(|t| t.id == task) {
+                if s.task.is_empty()
+                    && c.agent(&s.agent).is_ok()
+                    && !c.data.tasks.iter().any(|t| t.id == task)
+                {
                     c.data.tasks.push(Task {
                         id: task.clone(),
                         title: c.agent(&s.agent)?.goal.clone(),
@@ -72,6 +90,13 @@ impl Desk {
                 .iter()
                 .any(|t| t.id == r.task && t.owner == r.agent && t.status == "claimed");
         let r = &mut c.data.runs[i];
+        for unfinished in c
+            .attempts
+            .iter_mut()
+            .filter(|a| a.run.0 == r.id && a.ended.is_none())
+        {
+            unfinished.finish(time, Outcome::Interrupted)?;
+        }
         if !valid || r.attempt >= 3 {
             r.status = "failed".into();
             r.text = "Plan invalidated or retry limit reached".into();
@@ -84,13 +109,14 @@ impl Desk {
         let attempt = r.attempt;
         let runtime = r.runtime.clone();
         let input = r.input.clone();
+        c.attempts.push(Attempt::start(
+            r,
+            time,
+            c.pins.get(&id).cloned().unwrap_or_default(),
+        ));
         c.leases.insert(id.clone(), time + 30);
         self.save(w, v, &mut c, "running", "worker", time).await?;
-        let result = if runtime == "manual" {
-            adapters::runtime::handoff(&input)
-        } else {
-            adapters::runtime::demo(&runtime, &input)
-        };
+        let result = Offline.generate(&runtime, &input);
         let (mut c, v) = self.load(w).await?.ok_or("missing workspace")?;
         let r = c
             .data
@@ -113,6 +139,16 @@ impl Desk {
             }
         }
         let status = r.status.clone();
+        let outcome = match status.as_str() {
+            "manual" => Outcome::Handoff,
+            "succeeded" => Outcome::Succeeded,
+            _ => Outcome::Failed,
+        };
+        c.attempts
+            .iter_mut()
+            .find(|a| a.run.0 == id && a.number == attempt)
+            .ok_or("attempt missing")?
+            .finish((self.clock)(), outcome)?;
         self.save(w, v, &mut c, &status, "worker", time).await?;
         Ok(json!({"id":id,"status":status}))
     }

@@ -1,0 +1,124 @@
+//! Attempt fencing and runtime port. Only local draft generation is registered.
+use crate::{Answer, Run};
+use crate::{Args, Company, Desk, required};
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct RunId(pub String);
+pub(crate) trait RunStore {
+    async fn read(&self, workspace: &str) -> Answer<(Company, i64)>;
+    async fn enqueue(&self, context: &Context<'_>, state: &mut Company, version: i64)
+    -> Answer<()>;
+}
+pub(crate) struct Context<'a> {
+    pub workspace: &'a str,
+    pub actor: &'a str,
+    pub now: i64,
+}
+pub(crate) struct RequestRun<'a> {
+    pub fields: &'a Args,
+}
+impl RequestRun<'_> {
+    pub async fn execute(&self, ctx: Context<'_>, store: &impl RunStore) -> Answer {
+        if ctx.actor != "owner" {
+            return Err("only a local owner may request a run".into());
+        }
+        let fields = self.fields;
+        if fields
+            .keys()
+            .any(|k| !matches!(k.as_str(), "agent" | "task" | "runtime" | "plan" | "key"))
+            || required(fields, "key")?.starts_with("schedule:")
+            || fields["key"].len() > 128
+        {
+            return Err("unsupported request fields or reserved request key".into());
+        }
+        let (mut state, v) = store.read(ctx.workspace).await?;
+        if let Some(value) = state.replay(fields)? {
+            return Ok(value);
+        }
+        state.verify_source(fields)?;
+        let receipt = state.apply("start", fields, ctx.now, ctx.actor)?;
+        if let Err(conflict) = store.enqueue(&ctx, &mut state, v).await {
+            let (newer, _) = store.read(ctx.workspace).await?;
+            return newer.replay(fields)?.ok_or(conflict);
+        }
+        Ok(receipt)
+    }
+}
+impl RunStore for Desk {
+    async fn read(&self, workspace: &str) -> Answer<(Company, i64)> {
+        self.load(workspace)
+            .await?
+            .ok_or("workspace not found".into())
+    }
+    async fn enqueue(&self, ctx: &Context<'_>, state: &mut Company, v: i64) -> Answer<()> {
+        self.save(ctx.workspace, v, state, "start", ctx.actor, ctx.now)
+            .await
+    }
+}
+#[derive(Default, Serialize, Deserialize, Debug, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Outcome {
+    #[default]
+    Running,
+    Failed,
+    Succeeded,
+    Handoff,
+    Interrupted,
+    Cancelled,
+}
+#[derive(Serialize, Deserialize)]
+pub struct Attempt {
+    pub run: RunId,
+    pub number: u32,
+    pub started: i64,
+    pub ended: Option<i64>,
+    pub outcome: Outcome,
+    pub runtime: String,
+    pub skill_digest: String,
+    pub tokens: Option<u64>,
+    pub cost: Option<String>,
+}
+impl Attempt {
+    pub fn start(r: &Run, started: i64, skill_digest: String) -> Self {
+        Self {
+            run: RunId(r.id.clone()),
+            number: r.attempt,
+            started,
+            ended: None,
+            outcome: Outcome::Running,
+            runtime: r.runtime.clone(),
+            skill_digest,
+            tokens: None,
+            cost: None,
+        }
+    }
+    pub fn finish(&mut self, now: i64, outcome: Outcome) -> Answer<()> {
+        if self.ended.is_some() || outcome == Outcome::Running {
+            return Err("stale attempt".into());
+        }
+        self.ended = Some(now);
+        self.outcome = outcome;
+        Ok(())
+    }
+}
+pub trait Runtime {
+    fn generate(&self, runtime: &str, input: &str) -> Answer<String>;
+}
+pub struct Offline;
+impl Runtime for Offline {
+    fn generate(&self, runtime: &str, input: &str) -> Answer<String> {
+        match runtime {
+            "manual" => adapters::runtime::handoff(input),
+            _ => adapters::runtime::demo(runtime, input),
+        }
+    }
+}
+#[test]
+fn cancelled_attempt_rejects_late_answer() {
+    let mut a = Attempt::start(&Run::default(), 10, "demo".into());
+    a.finish(12, Outcome::Cancelled).unwrap();
+    assert!(a.finish(13, Outcome::Succeeded).is_err());
+    assert_eq!(a.outcome, Outcome::Cancelled);
+}

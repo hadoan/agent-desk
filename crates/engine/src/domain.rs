@@ -32,7 +32,8 @@ pub struct Company {
     month: String,
     grants: Args,
     deciders: Args,
-    history: Vec<Note>,
+    pub history: Vec<Note>,
+    pub attempts: Vec<crate::execution::Attempt>,
     generation: u32,
 }
 impl Company {
@@ -50,16 +51,25 @@ impl Company {
         c.board.workspace = w.into();
         c.data.agents = t.agents;
         c.data.schedules = t.schedules;
-        if let Some(raw)=a.get("seats"){
-            let seats:Args=serde_json::from_str(raw).map_err(|_|"invalid seat choices")?;
-            for (id,kind) in seats{
-                let member=c.data.agents.iter_mut().find(|x|x.id==id).ok_or("unknown seat")?;
-                check(matches!(kind.as_str(),"human"|"agent"),"invalid seat")?;
-                if member.kind!=kind{
-                    member.kind=kind;
-                    member.runtime="manual".into();
-                    member.skill=if member.kind=="agent"{"brief".into()}else{String::new()};
-                    c.data.schedules.retain(|s|s.agent!=id);
+        if let Some(raw) = a.get("seats") {
+            let seats: Args = serde_json::from_str(raw).map_err(|_| "invalid seat choices")?;
+            for (id, kind) in seats {
+                let member = c
+                    .data
+                    .agents
+                    .iter_mut()
+                    .find(|x| x.id == id)
+                    .ok_or("unknown seat")?;
+                check(matches!(kind.as_str(), "human" | "agent"), "invalid seat")?;
+                if member.kind != kind {
+                    member.kind = kind;
+                    member.runtime = "manual".into();
+                    member.skill = if member.kind == "agent" {
+                        "brief".into()
+                    } else {
+                        String::new()
+                    };
+                    c.data.schedules.retain(|s| s.agent != id);
                 }
             }
         }
@@ -106,7 +116,8 @@ impl Company {
     }
     pub fn view(&self) -> Answer {
         let mut v = json!(self.data);
-        v["grants"]=json!(self.grants);
+        v["grants"] = json!(self.grants);
+        v["attempts"] = json!(self.attempts);
         v["board"] = json!(self.board);
         Ok(v)
     }
@@ -221,12 +232,16 @@ impl Company {
             "runtime mismatch",
         )?;
         let skill = self.revision(&agent.skill)?;
-        let notes = self
+        let mut selected = self
             .data
             .notes
             .iter()
             .rev()
             .filter(|n| n.status == "active" && (n.scope == "shared" || n.scope == agent.id))
+            .collect::<Vec<_>>();
+        selected.sort_by_key(|n| !n.pinned);
+        let notes = selected
+            .into_iter()
             .take(8)
             .map(|n| format!("{}: {}", n.source, n.text))
             .collect::<Vec<_>>()
@@ -241,11 +256,17 @@ impl Company {
             skill.digest,
             notes.chars().take(4000).collect::<String>()
         );
+        input.push('\n');
         input.push_str(&planning::manager_evidence(&self.data, &agent.id, time));
         check(input.len() <= 60000, "context exceeds limit")?;
+        let plan = digest(json!([self.workspace, agent, task, skill.digest, input]).to_string());
         if preview {
-            return Ok(json!({"input":input,"runtime":runtime}));
+            return Ok(json!({"input":input,"runtime":runtime,"plan":plan}));
         }
+        check(
+            a.get("plan").is_none_or(|x| *x == plan),
+            "context changed, preview again",
+        )?;
         check(!self.data.paused, "workspace paused")?;
         let month = chrono::DateTime::from_timestamp(time, 0)
             .ok_or("invalid time")?
@@ -303,16 +324,14 @@ impl Company {
                         && matches!(get(a, "role"), "worker" | "reviewer"),
                     "invalid grant",
                 )?;
+                if get(a, "role") != "reviewer" {
+                    self.invalidate_reviewer(id);
+                }
                 self.grants.insert(id.into(), f("role"));
             }
             "revoke" => {
                 self.grants.remove(id);
-                for r in &mut self.data.runs {
-                    if self.deciders.get(&r.id).is_some_and(|x| x == id) && r.decision == "approved"
-                    {
-                        r.decision = "changes".into()
-                    }
-                }
+                self.invalidate_reviewer(id);
             }
             "agent" => {
                 check(
@@ -323,9 +342,13 @@ impl Company {
                         && matches!(get(a, "status"), "active" | "paused" | "archived"),
                     "invalid member",
                 )?;
+                if get(a, "status") != "active" {
+                    self.invalidate_reviewer(id);
+                }
                 let mut m = get(a, "manager");
+                let mut visited = std::collections::BTreeSet::new();
                 while !m.is_empty() {
-                    check(m != id, "manager cycle")?;
+                    check(m != id && visited.insert(m), "manager cycle")?;
                     m = &self.agent(m)?.manager
                 }
                 check(
@@ -467,6 +490,10 @@ impl Company {
                 }
             }
             "note" => {
+                check(
+                    get(a, "text").len() <= 8192 && get(a, "source").len() <= 512,
+                    "note exceeds context limit",
+                )?;
                 required(a, "id")?;
                 let scope = f("scope");
                 if scope != "private" && scope != "shared" {
@@ -476,6 +503,10 @@ impl Company {
                     self.history.push(self.data.notes.remove(i))
                 }
                 if get(a, "status") != "deleted" {
+                    check(
+                        matches!(get(a, "status"), "active" | "archived" | "proposed"),
+                        "invalid note status",
+                    )?;
                     self.data.notes.push(Note {
                         id: id.into(),
                         scope,
@@ -562,6 +593,10 @@ impl Company {
                             "not editable",
                         )?;
                         if action == "edit" {
+                            check(
+                                a.get("fingerprint").is_none_or(|x| *x == r.fingerprint),
+                                "stale draft",
+                            )?;
                             r.destination = required(a, "destination")?.into()
                         }
                         draft(
@@ -587,7 +622,9 @@ impl Company {
                     }
                     _ => {
                         check(
-                            r.decision == "approved" && time < r.expires,
+                            r.decision == "approved"
+                                && time < r.expires
+                                && required(a, "fingerprint")? == r.fingerprint,
                             "approval required",
                         )?;
                         r.receipt = required(a, "text")?.into();
@@ -597,13 +634,19 @@ impl Company {
             }
             "worker-start" => self.worker = Some(required(a, "id")?.into()),
             "worker-stop" => self.worker = None,
-            "worker-status" => return Ok(json!({"worker":self.worker})),
             a1 if a1.starts_with("flow_") || a1.starts_with("post_") => {
                 return self.board.apply(a1, a, &self.data.agents, time);
             }
             _ => return Err("unknown action".into()),
         }
         Ok(json!({"ok":true}))
+    }
+    fn invalidate_reviewer(&mut self, id: &str) {
+        for r in &mut self.data.runs {
+            if self.deciders.get(&r.id).is_some_and(|x| x == id) && r.decision == "approved" {
+                r.decision = "changes".into();
+            }
+        }
     }
 }
 pub fn live(r: &Run) -> bool {

@@ -25,6 +25,133 @@ fn plan() -> Value {
     json!({"task":"DEMO-1","agent":"cpo","runtime":"demo","key":"first"})
 }
 #[tokio::test]
+async fn parallel_request_cannot_authorize_itself() -> Answer<()> {
+    let (_tmp, d) = office().await;
+    for k in ["actor", "workspace", "credentials", "grant"] {
+        let mut bad = plan();
+        bad[k] = json!("owner");
+        assert!(call(&d, "start", bad).await.is_err());
+    }
+    let (a, b) = tokio::join!(call(&d, "start", plan()), call(&d, "start", plan()));
+    assert_eq!(a?, b?);
+    assert_eq!(call(&d, "state", json!({})).await?["used"], 1);
+    Ok(())
+}
+#[tokio::test]
+async fn expiry_and_clock_jump() -> Answer<()> {
+    let (tmp, d) = office().await;
+    call(&d, "start", plan()).await?;
+    d.tick("one").await?;
+    let r = &call(&d, "state", json!({})).await?["runs"][0];
+    let future = Desk::at(tmp.path().into(), || 1770100000).await?;
+    assert!(
+        call(
+            &future,
+            "decide",
+            json!({"id":r["id"],"fingerprint":r["fingerprint"],"decision":"approved"})
+        )
+        .await
+        .is_err()
+    );
+    Ok(())
+}
+#[tokio::test]
+async fn cycle_and_scheduled_edit() -> Answer<()> {
+    let (tmp, d) = office().await;
+    let state = call(&d, "state", json!({})).await?;
+    let mut m = state["agents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["id"] == "cmo")
+        .unwrap()
+        .clone();
+    m["manager"] = json!("seo");
+    assert!(call(&d, "agent", m).await.is_err());
+    let mut definition = json!({"id":"once","time":"09:45","zone":"UTC","rule":"daily","agent":"cpo","task":"DEMO-1","enabled":"true"});
+    call(&d, "schedule", definition.clone()).await?;
+    let next = call(&d, "next", json!({"id":"once"})).await?;
+    static AT: AtomicI64 = AtomicI64::new(0);
+    AT.store(next[0]["utc"].as_i64().unwrap(), Ordering::SeqCst);
+    let future = Desk::at(tmp.path().into(), || AT.load(Ordering::SeqCst)).await?;
+    future.tick("one").await?;
+    definition["enabled"] = json!("false");
+    call(&future, "schedule", definition).await?;
+    future.tick("one").await?;
+    assert_eq!(
+        call(&future, "state", json!({})).await?["runs"][0]["status"],
+        "cancelled"
+    );
+    Ok(())
+}
+#[tokio::test]
+async fn replace_runtime_pin_context_and_revoke() -> Answer<()> {
+    let (_tmp, d) = office().await;
+    let first = call(&d, "state", json!({})).await?;
+    let mut role = first["agents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["id"] == "cpo")
+        .unwrap()
+        .clone();
+    let mut cmd = plan();
+    for (i, runtime) in ["demo-cli", "demo-local"].into_iter().enumerate() {
+        role["runtime"] = json!(runtime);
+        call(&d, "agent", role.clone()).await?;
+        cmd["runtime"] = json!(runtime);
+        cmd["key"] = json!(format!("run-{i}"));
+        let preview = call(&d, "preview", cmd.clone()).await?;
+        cmd["plan"] = preview["plan"].clone();
+        call(&d, "start", cmd.clone()).await?;
+        d.tick("one").await?;
+    }
+    let current = call(&d, "state", json!({})).await?;
+    assert_eq!(current["runs"][0]["agent"], current["runs"][1]["agent"]);
+    assert_eq!(
+        current["attempts"][0]["skill_digest"],
+        current["attempts"][1]["skill_digest"]
+    );
+    assert_eq!(current["schedules"], first["schedules"]);
+    assert_eq!(current["tasks"], first["tasks"]);
+    let r = &current["runs"][0];
+    call(
+        &d,
+        "agent",
+        json!({"id":"review","kind":"human","name":"Reviewer","status":"active","manager":"owner"}),
+    )
+    .await?;
+    call(&d, "grant", json!({"id":"review","role":"reviewer"})).await?;
+    d.as_member(
+        request(
+            "one",
+            "decide",
+            json!({"id":r["id"],"fingerprint":r["fingerprint"],"decision":"approved"}),
+        ),
+        "review",
+    )
+    .await?;
+    call(&d, "revoke", json!({"id":"review"})).await?;
+    assert!(
+        call(
+            &d,
+            "receipt",
+            json!({"id":r["id"],"fingerprint":r["fingerprint"],"text":"synthetic"})
+        )
+        .await
+        .is_err()
+    );
+    call(
+        &d,
+        "note",
+        json!({"id":"change","scope":"shared","text":"revised","status":"active"}),
+    )
+    .await?;
+    cmd["key"] = json!("new");
+    assert!(call(&d, "start", cmd).await.is_err());
+    Ok(())
+}
+#[tokio::test]
 async fn offline_review_restore() -> Answer<()> {
     let (tmp, d) = office().await;
     let id = call(&d, "start", plan()).await?;

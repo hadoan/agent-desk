@@ -1,6 +1,20 @@
 use super::*;
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode};
 impl Desk {
+    pub(crate) async fn drain(&self) -> Answer<()> {
+        let mut tx = self.pool.begin().await.map_err(err)?;
+        sqlx::query("INSERT OR IGNORE INTO activity SELECT correlation,slug,version,action,actor,at FROM audit WHERE delivered=0 ORDER BY rowid LIMIT 100")
+            .execute(&mut *tx).await.map_err(err)?;
+        sqlx::query("UPDATE audit SET delivered=1 WHERE delivered=0 AND EXISTS (SELECT 1 FROM activity WHERE activity.correlation=audit.correlation)")
+            .execute(&mut *tx).await.map_err(err)?;
+        tx.commit().await.map_err(err)
+    }
+    pub(crate) async fn history(&self, w: &str, before: i64) -> Answer {
+        self.drain().await?;
+        let rows: Vec<(String,i64,String,String,i64)>=sqlx::query_as("SELECT correlation,version,action,actor,at FROM activity WHERE slug=? AND version<? ORDER BY version DESC LIMIT 100")
+            .bind(w).bind(before).fetch_all(&self.pool).await.map_err(err)?;
+        Ok(json!(rows.into_iter().map(|(id,v,action,actor,at)|json!({"id":id,"version":v.to_string(),"action":action,"actor":actor,"at":at})).collect::<Vec<_>>()))
+    }
     pub async fn at(root: PathBuf, clock: fn() -> i64) -> Answer<Self> {
         if !root.is_absolute() {
             return Err("absolute data root required".into());
@@ -48,6 +62,16 @@ impl Desk {
         actor: &str,
         time: i64,
     ) -> Answer<()> {
+        for attempt in state.attempts.iter_mut().filter(|a| a.ended.is_none()) {
+            if state
+                .data
+                .runs
+                .iter()
+                .any(|r| r.id == attempt.run.0 && r.status == "cancelled")
+            {
+                attempt.finish(time, execution::Outcome::Cancelled)?;
+            }
+        }
         let id = uid();
         let rows = &mut state.data.events;
         rows.insert(

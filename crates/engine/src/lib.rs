@@ -1,4 +1,5 @@
 mod domain;
+mod execution;
 mod knowledge;
 mod store;
 mod worker;
@@ -62,17 +63,29 @@ impl Desk {
             match a.as_str() {
                 "doctor" => {
                     return Ok(
-                        json!({"version":env!("CARGO_PKG_VERSION"),"root":self.root,"schema":1,"health":self.integrity().await?,"warning":"Optional providers disabled. Select Manual or Demo."}),
+                        json!({"version":env!("CARGO_PKG_VERSION"),"root":self.root,"schema":2,"health":self.integrity().await?,"warning":"Optional providers disabled. Select Manual or Demo."}),
                     );
                 }
                 "workspaces" => return Ok(json!(self.spaces().await?)),
                 "catalog" => return Ok(adapters::runtime::catalog()),
-                "template-preview" => return Ok(json!(planning::template(required(&args,"template")?)?)),
+                "template-preview" => {
+                    return Ok(json!(planning::template(required(&args, "template")?)?));
+                }
                 _ => {}
             }
         }
         if !slug(&w) {
             return Err("select a valid workspace".into());
+        }
+        if a == "start" {
+            let ctx = execution::Context {
+                workspace: &w,
+                actor,
+                now: (self.clock)(),
+            };
+            return execution::RequestRun { fields: &args }
+                .execute(ctx, self)
+                .await;
         }
         let mut record = self.load(&w).await?;
         let (mut state, v) = match (record.take(), a.as_str()) {
@@ -92,9 +105,59 @@ impl Desk {
             }
         }
         match a.as_str() {
+            "note-history" => {
+                let id = required(&args, "id")?;
+                return Ok(json!(
+                    state
+                        .history
+                        .iter()
+                        .chain(&state.data.notes)
+                        .filter(|n| n.id == id)
+                        .collect::<Vec<_>>()
+                ));
+            }
+            "export-memory" => {
+                let scope = required(&args, "scope")?;
+                let notes = state
+                    .data
+                    .notes
+                    .iter()
+                    .filter(|n| n.scope == scope)
+                    .collect::<Vec<_>>();
+                if get(&args, "format") == "markdown" {
+                    return Ok(json!(
+                        notes
+                            .iter()
+                            .map(|n| format!(
+                                "## {}\n\n{}\n\nSource: {} · {} · {}",
+                                n.id, n.text, n.source, n.confidence, n.status
+                            ))
+                            .collect::<Vec<_>>()
+                            .join("\n\n")
+                    ));
+                }
+                return Ok(json!(notes));
+            }
+            "export-skill" => {
+                let s = state.revision(required(&args, "id")?)?;
+                return Ok(
+                    json!({"version":1,"id":s.id,"source_digest":s.digest,"files":{"SKILL.md":s.text},"mode":"text-only"}),
+                );
+            }
+            "skill-test" => {
+                let s = state.revision(required(&args, "id")?)?;
+                let input = required(&args, "input")?;
+                let expected = required(&args, "expected")?;
+                let output = adapters::runtime::demo("demo", &format!("{}\n{input}", s.text))?;
+                return Ok(
+                    json!({"mode":"Demo text inclusion only","matched":output.contains(expected),"output":output,"revision":s.digest}),
+                );
+            }
             "inspect" => {
-                let path=PathBuf::from(required(&args,"path")?);
-                return tokio::task::spawn_blocking(move|| adapters::git::inspect(&path)).await.map_err(err)?;
+                let path = PathBuf::from(required(&args, "path")?);
+                return tokio::task::spawn_blocking(move || adapters::git::inspect(&path))
+                    .await
+                    .map_err(err)?;
             }
             "backup" => return self.backup(&w, &state).await,
             "restore" => {
@@ -106,7 +169,13 @@ impl Desk {
                 state = restored;
                 state.freeze();
             }
+            "history" => {
+                return self
+                    .history(&w, get(&args, "before").parse().unwrap_or(i64::MAX))
+                    .await;
+            }
             "state" => return state.view(),
+            "worker-status" => return Ok(json!({"worker":state.worker})),
             "tasks" => return Ok(json!(state.data.tasks)),
             "reviews" => {
                 return Ok(json!(
@@ -145,12 +214,7 @@ impl Desk {
                 let skill = knowledge::read(&args)?;
                 state.add_skill(skill)?;
             }
-            "preview" | "start" => {
-                if a == "start"
-                    && let Some(r) = state.replay(&args)?
-                {
-                    return Ok(r);
-                }
+            "preview" => {
                 state.verify_source(&args)?;
             }
             "claim" if actor != "owner" => {
