@@ -1,3 +1,9 @@
+# Local candidate 0.1.2
+
+- Page large workspaces, search results, reports and revision history. Reuse unchanged views during background refresh.
+- Filter long option lists and keep the current selection visible.
+- Review tracked source files during local verification.
+
 # Local candidate 0.1.1
 
 - Check the actual NSIS desktop payload and rehearse a two-release database transition before a disposable Windows trial.
