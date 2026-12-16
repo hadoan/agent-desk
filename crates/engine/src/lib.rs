@@ -1,8 +1,14 @@
+#[cfg(windows)]
+mod broker;
 mod domain;
 mod execution;
 mod knowledge;
 mod store;
 mod worker;
+#[cfg(windows)]
+pub use broker::Local;
+#[cfg(not(windows))]
+pub type Local = Desk;
 use contracts::*;
 use domain::*;
 use serde_json::{Value, json};
@@ -37,12 +43,18 @@ pub fn slug(s: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 impl Desk {
-    pub async fn open() -> Answer<Self> {
-        let root = std::env::var_os("AGENTDESK_DATA_DIR")
+    #[cfg(not(windows))]
+    pub async fn client() -> Answer<Self> {
+        Self::open().await
+    }
+    fn location() -> Answer<PathBuf> {
+        std::env::var_os("AGENTDESK_DATA_DIR")
             .map(PathBuf::from)
             .or_else(|| directories::BaseDirs::new().map(|b| b.data_local_dir().join("AgentDesk")))
-            .ok_or("no data directory")?;
-        Self::at(root, now).await
+            .ok_or("no data directory".into())
+    }
+    pub async fn open() -> Answer<Self> {
+        Self::at(Self::location()?, now).await
     }
     pub async fn call(&self, q: Request) -> Answer {
         self.as_member(q, "owner").await

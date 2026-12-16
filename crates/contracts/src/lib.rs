@@ -110,6 +110,7 @@ pub struct State {
     pub used: u32,
 }
 #[derive(Clone, Debug, Default, Deserialize, Serialize, TS)]
+#[serde(deny_unknown_fields)]
 pub struct Request {
     pub workspace: String,
     pub action: String,

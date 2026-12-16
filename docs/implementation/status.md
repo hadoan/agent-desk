@@ -63,3 +63,6 @@ AD-14 implemented and verified for staged path and private identifier review, sy
 ## Resume
 
 Inspect git status and latest commits. Run `pwsh -NoProfile -File scripts/verify.ps1`. Reproduce the native flow in docs/guide.md on a disposable root. Continue with the typed engine boundary, worker broker and per-capability approval enforcement before exposing any live adapter. Keep license decision, public ownership, contact route and signing pending.
+## Continuation · broker
+
+P5 and AD-02 implemented and verified on Windows with cargo test --locked -p engine broker:: and cargo test --locked -p agentdesk-cli. Windows desktop and CLI now use a user-restricted local named pipe with peer SID checks, framed requests and exclusive host election. The live test verified the serving worker PID, competing worker denial, pause, stop and recovery. Synthetic bad frames, wrong SID expectations and endpoint collision were rejected. A distinct Windows login remains untested. See docs/broker.md. Earlier notes about independent Windows engine instances are superseded.

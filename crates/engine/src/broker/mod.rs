@@ -1,0 +1,350 @@
+mod identity;
+use super::*;
+use serde::{Deserialize, Serialize};
+use std::{fs::File, sync::Arc, time::Duration};
+use tokio::{
+    io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
+    net::windows::named_pipe::{ClientOptions, NamedPipeServer},
+    sync::{Mutex, Semaphore},
+    time::{sleep, timeout},
+};
+const REQUEST: usize = 256 * 1024;
+const REPLY: usize = 16 * 1024 * 1024;
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Frame<T> {
+    version: u8,
+    id: String,
+    body: T,
+}
+#[derive(Serialize, Deserialize)]
+enum Operation {
+    Call(Request),
+    Tick(String),
+    TickAll,
+    Register(String, String),
+}
+async fn read<T: serde::de::DeserializeOwned>(
+    io: &mut (impl AsyncRead + Unpin),
+    max: usize,
+) -> Answer<Frame<T>> {
+    let n = io.read_u32().await.map_err(err)? as usize;
+    if n == 0 || n > max {
+        return Err("invalid broker frame".into());
+    }
+    let mut bytes = vec![0; n];
+    io.read_exact(&mut bytes).await.map_err(err)?;
+    let frame: Frame<T> = serde_json::from_slice(&bytes).map_err(err)?;
+    if frame.version != 1 || uuid::Uuid::parse_str(&frame.id).is_err() {
+        return Err("invalid broker header".into());
+    }
+    Ok(frame)
+}
+async fn write<T: Serialize>(
+    io: &mut (impl AsyncWrite + Unpin),
+    frame: Frame<T>,
+    max: usize,
+) -> Answer<()> {
+    let bytes = serde_json::to_vec(&frame).map_err(err)?;
+    if bytes.len() > max {
+        return Err("broker frame limit exceeded".into());
+    }
+    io.write_u32(bytes.len() as u32).await.map_err(err)?;
+    io.write_all(&bytes).await.map_err(err)
+}
+fn allowed(action: &str) -> bool {
+    matches!(
+        action,
+        "doctor"
+            | "workspaces"
+            | "catalog"
+            | "template-preview"
+            | "init"
+            | "state"
+            | "history"
+            | "tasks"
+            | "reviews"
+            | "start"
+            | "preview"
+            | "brief"
+            | "next"
+            | "schedule-preview"
+            | "inspect"
+            | "backup"
+            | "restore"
+            | "export-template"
+            | "skill"
+            | "export-skill"
+            | "skill-test"
+            | "review-skill"
+            | "note"
+            | "note-history"
+            | "export-memory"
+            | "agent"
+            | "task"
+            | "claim"
+            | "release"
+            | "complete"
+            | "handoff"
+            | "ack"
+            | "pause-all"
+            | "resume"
+            | "emergency"
+            | "budget"
+            | "schedule"
+            | "unschedule"
+            | "cancel"
+            | "edit"
+            | "result"
+            | "decide"
+            | "receipt"
+            | "grant"
+            | "revoke"
+            | "worker-stop"
+            | "worker-status"
+            | "flow_create"
+            | "flow_cancel"
+            | "flow_advance"
+            | "post_create"
+            | "post_confirm"
+            | "post_edit"
+            | "post_decide"
+            | "post_receipt"
+            | "post_report"
+    )
+}
+fn lock(root: &std::path::Path, name: &str) -> Answer<Option<File>> {
+    let f = File::options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(root.join(name))
+        .map_err(err)?;
+    match f.try_lock() {
+        Ok(()) => Ok(Some(f)),
+        Err(std::fs::TryLockError::WouldBlock) => Ok(None),
+        Err(e) => Err(err(e)),
+    }
+}
+async fn dispatch(d: &Desk, op: Operation) -> Answer {
+    match op {
+        Operation::Call(q) if allowed(&q.action) => {
+            let status = q.action == "worker-status";
+            let w = q.workspace.clone();
+            let mut result = d.call(q).await?;
+            if status {
+                if lock(&d.root, &format!("headless-{w}.local"))?.is_some() {
+                    result["worker"] = Value::Null;
+                }
+                result["broker_pid"] = json!(std::process::id());
+                result["protocol"] = json!(1);
+            }
+            Ok(result)
+        }
+        Operation::Register(w, id)
+            if uuid::Uuid::parse_str(&id).is_ok()
+                && slug(&w)
+                && lock(&d.root, &format!("headless-{w}.local"))?.is_none() =>
+        {
+            d.call(Request {
+                workspace: w,
+                action: "worker-start".into(),
+                args: Args::from([("id".into(), id)]),
+            })
+            .await
+        }
+        Operation::Tick(w) => d.tick(&w).await,
+        Operation::TickAll => {
+            d.tick_all().await;
+            Ok(Value::Null)
+        }
+        _ => Err("unsupported broker operation".into()),
+    }
+}
+async fn serve(mut pipe: NamedPipeServer, d: Desk) -> Answer<()> {
+    let frame: Frame<Operation> = timeout(Duration::from_secs(3), read(&mut pipe, REQUEST))
+        .await
+        .map_err(|_| "read timeout")??;
+    let result = dispatch(&d, frame.body).await;
+    timeout(
+        Duration::from_secs(5),
+        write(
+            &mut pipe,
+            Frame {
+                version: 1,
+                id: frame.id,
+                body: result,
+            },
+            REPLY,
+        ),
+    )
+    .await
+    .map_err(|_| "write timeout")??;
+    // Retain the pipe until the peer has consumed the reply.
+    let _ = timeout(Duration::from_secs(2), pipe.read_u8()).await;
+    Ok(())
+}
+async fn listen(
+    mut pipe: NamedPipeServer,
+    name: String,
+    user: String,
+    d: Desk,
+    _lock: File,
+) -> Answer<()> {
+    let limit = Arc::new(Semaphore::new(12));
+    loop {
+        let permit = limit.clone().acquire_owned().await.map_err(err)?;
+        pipe.connect().await.map_err(err)?;
+        let next = identity::bind(&name, &user, false).map_err(err)?;
+        if identity::verify(&pipe, true, &user).is_ok() {
+            let service = d.clone();
+            tokio::spawn(async move {
+                let _permit = permit;
+                let _ = serve(pipe, service).await;
+            });
+        }
+        pipe = next;
+    }
+}
+type Host = (Desk, tokio::task::JoinHandle<Answer<()>>);
+#[derive(Clone)]
+pub struct Local {
+    root: PathBuf,
+    user: String,
+    name: String,
+    leader: Arc<Mutex<Option<Host>>>,
+    persistent: bool,
+}
+impl Local {
+    pub async fn open() -> Answer<Self> {
+        let root = Desk::location()?;
+        if !root.is_absolute() || root.to_string_lossy().starts_with(r"\\") {
+            return Err("local absolute data root required".into());
+        }
+        std::fs::create_dir_all(&root).map_err(err)?;
+        let user = identity::sid(std::process::id()).map_err(err)?;
+        let canonical = root.canonicalize().map_err(err)?;
+        let name = format!(
+            r"\\.\pipe\AgentDesk-v1-{}",
+            digest(format!(
+                "{}:{}",
+                user,
+                canonical.to_string_lossy().to_lowercase()
+            ))
+        );
+        Ok(Self {
+            root,
+            user,
+            name,
+            leader: Default::default(),
+            persistent: true,
+        })
+    }
+    pub async fn client() -> Answer<Self> {
+        let mut local = Self::open().await?;
+        local.persistent = false;
+        Ok(local)
+    }
+    async fn route(&self, op: Operation) -> Answer {
+        for _ in 0..100 {
+            let mut guard = self.leader.lock().await;
+            if guard.as_ref().is_some_and(|(_, h)| h.is_finished()) {
+                *guard = None
+            }
+            if guard.is_none()
+                && let Some(file) = lock(&self.root, "broker.local")?
+            {
+                if !self.persistent {
+                    let service = Desk::at(self.root.clone(), now).await?;
+                    return dispatch(&service, op).await;
+                }
+                let pipe = identity::bind(&self.name, &self.user, true)
+                    .map_err(|_| "broker bind denied")?;
+                let d = Desk::at(self.root.clone(), now).await?;
+                let handle = tokio::spawn(listen(
+                    pipe,
+                    self.name.clone(),
+                    self.user.clone(),
+                    d.clone(),
+                    file,
+                ));
+                *guard = Some((d, handle));
+            }
+            if let Some((desk, _)) = &*guard {
+                let service = desk.clone();
+                drop(guard);
+                return dispatch(&service, op).await;
+            }
+            drop(guard);
+            let mut pipe = match ClientOptions::new().security_qos_flags(0).open(&self.name) {
+                Ok(p) => p,
+                Err(e) if matches!(e.raw_os_error(), Some(2 | 231)) => {
+                    sleep(Duration::from_millis(30)).await;
+                    continue;
+                }
+                Err(_) => return Err("broker connection refused".into()),
+            };
+            identity::verify(&pipe, false, &self.user).map_err(|_| "broker identity rejected")?;
+            let id = uid();
+            return timeout(Duration::from_secs(30), async {
+                write(
+                    &mut pipe,
+                    Frame {
+                        version: 1,
+                        id: id.clone(),
+                        body: op,
+                    },
+                    REQUEST,
+                )
+                .await?;
+                let reply: Frame<Answer> = read(&mut pipe, REPLY).await?;
+                if reply.id != id {
+                    return Err("broker reply mismatch".into());
+                }
+                reply.body
+            })
+            .await
+            .map_err(|_| "broker timeout, inspect state before retrying")?;
+        }
+        Err("broker unavailable".into())
+    }
+    pub async fn call(&self, q: Request) -> Answer {
+        self.route(Operation::Call(q)).await
+    }
+    pub async fn tick(&self, w: &str) -> Answer {
+        self.route(Operation::Tick(w.into())).await
+    }
+    pub async fn tick_all(&self) {
+        let _ = self.route(Operation::TickAll).await;
+    }
+    pub async fn worker(&self, w: &str) -> Answer {
+        if !self.persistent {
+            return Err("worker needs a persistent host".into());
+        }
+        if !slug(w) {
+            return Err("workspace required".into());
+        }
+        let _lease =
+            lock(&self.root, &format!("headless-{w}.local"))?.ok_or("worker already running")?;
+        let id = uid();
+        self.route(Operation::Register(w.into(), id.clone()))
+            .await?;
+        loop {
+            let status = self
+                .call(Request {
+                    workspace: w.into(),
+                    action: "worker-status".into(),
+                    args: Args::new(),
+                })
+                .await?;
+            if status["worker"] != id {
+                return Ok(json!("stopped"));
+            }
+            let _ = self.tick(w).await;
+            sleep(Duration::from_secs(2)).await;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

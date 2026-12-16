@@ -30,7 +30,7 @@ async fn desk(
     if matches!(action.as_str(), "worker-start" | "worker-stop") {
         return Err("use the worker CLI".into());
     }
-    let service = window.state::<engine::Desk>();
+    let service = window.state::<engine::Local>();
     service
         .call(Request {
             workspace,
@@ -51,7 +51,7 @@ fn main() {
         .plugin(tauri_plugin_single_instance::init(|app, _, _| show(app)))
         .invoke_handler(tauri::generate_handler![desk])
         .setup(|app| {
-            let service = tauri::async_runtime::block_on(engine::Desk::open())
+            let service = tauri::async_runtime::block_on(engine::Local::open())
                 .map_err(std::io::Error::other)?;
             app.manage(service.clone());
             tauri::async_runtime::spawn(async move {

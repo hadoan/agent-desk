@@ -1,6 +1,6 @@
 use clap::{Parser, Subcommand};
 use contracts::{Fault, Request};
-use engine::{Answer, Args, Desk};
+use engine::{Answer, Args, Local};
 use serde_json::{Value, json};
 
 #[derive(Parser)]
@@ -99,7 +99,11 @@ enum Run {
 }
 async fn execute(c: Cli) -> Answer {
     use Command::*;
-    let d = Desk::open().await?;
+    let d = if matches!(c.command, Worker(self::Worker::Start)) {
+        Local::open().await?
+    } else {
+        Local::client().await?
+    };
     let w = c.workspace.unwrap_or_default();
     let mut fields = Args::new();
     let mut projection = "";
