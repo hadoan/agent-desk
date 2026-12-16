@@ -2,7 +2,7 @@
 
 Local delivery · main · Windows x64 · 2026-12-16. The scope was ALL. This ledger distinguishes working subsets from incomplete acceptance criteria. No live integrations, company checkouts or external writes were used. All examples and tests use synthetic data.
 
-See [current build evidence and remaining work](#native-approval-release) at the end. Older builds are historical.
+See [current build evidence and remaining work](#windows-recovery-release) at the end. Older builds are historical.
 
 ## First verified slice
 
@@ -19,9 +19,9 @@ Commit e9121c5 integrated the shell, commands and independent modules. Git 2.38.
 | P4 adapters | simulated · provider decoders and offline HTTP streams. Real import-free module and Windows AppContainer fixture execution, stdio echo and process cancellation verified. MCP authorization tested offline | cargo test -p adapters | live loopback generation unverified. No verified vendor CLI or authorized paid provider dispatch |
 | P5 worker and calendar | implemented and verified · SQLite version fencing, DST, overnight, recovery and run-count ceiling | cargo test -p planning -p engine -p agentdesk-cli | actual sign-in test, automatic billing reconciliation and live tool runners |
 | P6 work and review | implemented and verified · branch and join validation, bounded retries, owner gates and restart | cargo test -p planning | native notification verification and automation beyond local evidence rules |
-| P7 engineering | implemented and verified · local metadata and temporary Git delivery test. PR registry simulated. GitHub library implemented but unverified | cargo test -p adapters --test tickets | local write workflow verified separately below. Projects, real PR reconciliation and remote push remain gated |
+| P7 engineering | implemented and verified · local metadata and temporary Git delivery test. PR registry simulated. GitHub library implemented but unverified | cargo test -p adapters --test tickets | local write workflow and manual PR and Project reconciliation verified. Remote automation and push remain gated |
 | P8 templates | implemented and verified · preset roundtrip, disabled starts, release confirmation, edits, synthetic receipt | cargo test -p planning and docs/planning.md | owner attests facts locally. Distinct verified team reviewers tested. 17 methods and two-window pilot reporting verified with synthetic data. Real pilot results unavailable |
-| P9 shared authority | implemented and verified · two authenticated loopback clients, revocation and expiry | cargo test -p agentdesk-team-server | remote access blocked. Native Credential Manager enrollment test, remote deployment and separate device tool runners pending |
+| P9 shared authority | implemented and verified · two authenticated loopback clients, revocation and expiry | cargo test -p agentdesk-team-server | remote access blocked. Synthetic Windows session enrollment passed. Remote deployment and separate device tool runners pending |
 | P10 release | implemented and verified · local unsigned x64 NSIS produced, native close and single-instance restore. Install lifecycle pending | pwsh -File scripts/verify.ps1 -Package | disposable install, relaunch, upgrade and removal, full package review and performance matrix |
 
 ## Regression evidence
@@ -33,15 +33,15 @@ Commit e9121c5 integrated the shell, commands and independent modules. Git 2.38.
 | AD-03 | implemented and verified · role-only principal denied and authenticated reviewer checked |
 | AD-04 | implemented and verified · two slugs, private notes and mocked workspace switch. Full device and credential isolation pending |
 | AD-05 | simulated · demo-cli and demo-local fixtures, no real model |
-| AD-06 | implemented and verified · package collision, changed auxiliary file, script execution disabled, edited review rejected |
-| AD-07 | implemented and verified · normal and Berlin DST dates each give 22 starts and one brief. Competing ticks, backlog skip and restart exercised with injected clock. Physical power loss pending |
+| AD-06 | implemented and verified · package collision, changed auxiliary file, script execution disabled, edited review rejected, run-bound instruction checks and explicit snapshot rollback passed |
+| AD-07 | implemented and verified · normal and Berlin DST dates each give 22 starts and one brief. Competing ticks, backlog skip and restart exercised with injected clock. Forced Windows worker exit and actual 105-second lease expiry verified. Physical power loss pending |
 | AD-08 | simulated · two roles, real local Git bare remote, dirty checkout preserved, failed check refused and ambiguous draft reconciled once per branch |
 | AD-09 | simulated · release gate, copy changes and manual publication receipt tested. No external send |
 | AD-10 | implemented and verified · bounded WebAssembly execution, concurrent monthly run count, cancelled command tree, late answer fencing. Concurrent monetary holds verified. Paid dispatch gated |
 | AD-11 | implemented and verified · isolated restore, migration v1 and activity redelivery. Restore clears membership grants for reauthorization. Full multi-version workflow replay pending |
-| AD-12 | implemented and verified · server integration uses actual loopback HTTP, two claimants and authenticated reviewer. Expiry unit test and offline refusal |
+| AD-12 | implemented and verified · server integration uses actual loopback HTTP, two claimants and authenticated reviewer. Expiry unit test, offline refusal and temporary Windows Credential Manager enrollment over pinned TLS passed |
 | AD-13 | implemented and verified · native startup and close, second launch restored original process, NSIS built. Tray menu Quit and installer lifecycle pending |
-| AD-14 | implemented and verified · tracked path review and synthetic screenshots. Initial release path scan found compiler home path. Rebuild and scan with scripts/package.ps1 before distribution. Final package path scan passed. Full notices pending |
+| AD-14 | implemented and verified · tracked path review and synthetic screenshots. Initial release path scan found compiler home path. Rebuild and scan with scripts/package.ps1 before distribution. Final package path scan passed. Source notices collected. Final redistribution review pending |
 
 ## Native observations
 
@@ -189,9 +189,9 @@ Implemented a Windows-only native stdio draft runner in adapters. The test binar
 
 Settings and CLI accept a native-v1 digest for an operator-provisioned standalone provider at a fixed workspace path. Manual handoff and explicit per-run consent are required. No schedule route or executable selection from an IPC path. A configured hard spend ceiling blocks the unpriced mode. The local Rust fixture completed through headless broker PID 6920 and returned a pending human decision. Ten connection tests passed including exact desktop confirmation. The native smoke now runs alongside the module smoke in scripts/verify.ps1. See docs/native.md. This implements the Windows process host, leaving vendor-specific client compatibility and account checks gated.
 
-## Native approval release
+## Earlier native approval release
 
-Current local Windows x64 build through d9a8c2d, 2026-12-16. These files supersede all earlier hashes. Unsigned and uninstalled.
+Historical Windows x64 build through d9a8c2d, 2026-12-16. These files supersede all earlier hashes. Unsigned and uninstalled.
 
 | File under target/release | SHA-256 |
 | --- | --- |
@@ -205,7 +205,7 @@ Current local Windows x64 build through d9a8c2d, 2026-12-16. These files superse
 - pwsh -NoProfile -File scripts/restricted.ps1 -Native -Cli .\target\release\agentdesk.exe passed with release headless worker 4124. Repeated with -Desktop and confirmed broker PID 19996 matched the native process. The Windows Activity panel displayed the pinned native-v1 LPAC destination, 43-byte fixture result and one pending decision. Quit exited. No remaining Agent Desk process, temporary LPAC stage or test package profile was found. The synthetic data directories are separate from personal data.
 - The two hosts have distinct boundaries. Native programs can access OS and private package resources. Only the import-free WebAssembly host has a one-slot unattended path. No vendor CLI, paid request, company checkout, live MCP connection, private credential or external publication was exercised.
 
-**Resume** with git status -sb and pwsh -NoProfile -File scripts/verify.ps1. Read docs/native.md, docs/restricted.md and the phase table above. ALL remains incomplete. The next local engineering step is crash cleanup for interrupted Windows staging and temporary profiles, with a durable identity record and forced-exit tests in a disposable Windows environment. Verify installation, upgrade and removal there too. No disposable VM was available in this session. Keep vendor CLI execution in Manual pending per-client isolation, supported authentication and separate owner-approved test scope. Live provider and team enrollment, GitHub Projects and remote PR reconciliation, full cross-user testing, production notices, signing and publication decisions remain open.
+This checkpoint predates crash cleanup. See the latest release entry for resumption instructions.
 
 ## Forced-exit recovery · P4 / P5 / AD-07, AD-10, AD-13
 
@@ -246,3 +246,26 @@ Generated the local review bundle under target/release/notices from the refreshe
 ## Provider command contracts · P1 / P4 / AD-02, AD-03
 
 Added a shared ProviderCommand enum and TypeScript union for 13 provider, MCP, scheduling and permission operations. Rust enforces owner access and rejects extra or missing fields before use. WebAssembly bytes are required only on the matching supervised runtime. The closed-shape regression and pnpm typecheck passed. The first combined verification passed 102 Rust and 80 frontend tests. A ts-rs warning about a Rust-only denial attribute prompted explicit TypeScript tagging instead of automatic Serde interpretation. The generated output was identical under cargo run --locked -p contracts -- --check. Removing the unused build feature also removed termcolor. The current notice bundle covers 407 Windows Rust dependencies with 755 references, 282 distinct texts and no missing packages. The broader action string protocol still needs incremental migration.
+
+## Windows recovery release
+
+Verified 2026-12-16 on Windows x64 at 7fa6009. The final pwsh -NoProfile -File scripts/verify.ps1 passed with 102 Rust tests and 80 frontend tests, the three-day smoke scenario, both restricted runtimes, forced exit, style, generated contracts and production build checks. The opt-in session credential test passed separately. The packaged desktop showed DEMO-1 awaiting human review in a disposable sample workspace. Activity showed wasm-v1 and no provider fee. Settings exposed Connections. Quit left no Agent Desk process running.
+
+The short forced-exit trial also passed against the release CLI. A live run survived the sweep, killing its worker stopped the job, and the next startup reclaimed the abandoned image and profile. A second startup was clean. The extended debug trial also confirmed expiry after 105 seconds without replay. Recovery assumes a private local data root. It does not guess ownership of legacy or unrecognized files. Power loss and reboot remain untested. See [native recovery](../native.md#recovery-after-forced-exit).
+
+Local unsigned 0.1.0 artifacts under target/release passed scripts/artifacts.ps1 and installer metadata inspection. SHA-256 values follow.
+
+| File | SHA-256 |
+| --- | --- |
+| agentdesk-desktop.exe | 641036CEE936C120B55EEBC82F79856D26F47BE1F59E0825840B157D76C5ACEC |
+| bundle/nsis/Agent Desk_0.1.0_x64-setup.exe | 20BDA1EC6BE6C07F14428449754CE55378C2827BE6EE141E62DE874B1B8ABFC7 |
+| agentdesk.exe | 24981EAC5633297A38D71E7A9DC4872AC4CB87D4513CAEEE4CB3F61DBC5B323E |
+| agentdesk-team-server.exe | ED6297EDF6255496253B2CBEA04445C9CDC9B8B7C9DB5F4FEC81084B3536DA4B |
+
+Resume with the [guest trial guide](../release-test.md). The machine-local target/release/recovery-trial/AgentDeskTrial.wsb references a staged CLI and installer with matching hashes. No disposable VM or Sandbox was available here. Installation, preservation through upgrade from a distinct prior version, removal and cross-account checks remain open. No installer ran on the host. Regenerate the kit after rebuilding. To repeat the extended trial against this build run the following from the repository root.
+
+~~~powershell
+pwsh -NoProfile -File scripts/restricted.ps1 -Native -ForceExit -WaitForLease -Cli .\target\release\agentdesk.exe
+~~~
+
+The phase and acceptance matrix above remains partial. Continue migrating the broader action protocol to closed types. Keep live provider and official CLI dispatch, live MCP and GitHub write verification separate from the local synthetic fixture evidence. Manual reconciliation records operator observations. Signing, redistribution review and publication remain owner decisions. The notice bundle is separate from the installer. No release was published.

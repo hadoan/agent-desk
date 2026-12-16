@@ -27,6 +27,10 @@ See [local worker control](docs/broker.md), [portable skills](docs/skills.md) an
 - [Delivery comparison](docs/pilot.md) shows two 14-day periods with explicit measurement coverage.
 - [Optional MCP echo](docs/mcp.md) requires an administrator-managed profile, a separate credential and an exact owner decision. No automatic discovery or remote calls.
 
+## Recovery and review
+
+The Windows host checks abandoned native runs when the engine opens. Use `agentdesk doctor --json` to retry and inspect `native_cleanup`. See [recovery details](docs/native.md#recovery-after-forced-exit) for the disposable forced-exit test. The [skills guide](docs/skills.md) covers run-linked examples and snapshot rollback. The [Git workflow](docs/git.md) covers manual reconciliation of uncertain draft and Project actions. [HTTP fixture coverage](docs/http-fixtures.md) distinguishes offline checks from live integration.
+
 ## Verify and package
 
 ```powershell
@@ -35,6 +39,8 @@ pwsh -NoProfile -File scripts/verify.ps1 -Package
 ```
 
 The smoke test creates a new temporary directory. The full script runs formatting, strict Clippy, Rust tests, CLI smoke, TypeScript drift checks, type checking, ESLint, React tests, frontend build and tool diagnostics. With -Package it also creates release binaries and an unsigned current-user installer under target/release/bundle/nsis. WebView2 must already be installed. No automatic updates or publication. For a headless client run `cargo build --locked --release -p agentdesk-cli`.
+
+The [Windows installer test guide](docs/release-test.md) describes the guarded guest trial. [Notice collection and artifact checks](THIRD_PARTY.md) are separate from installation.
 
 ## Roadmap
 
