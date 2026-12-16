@@ -19,7 +19,14 @@ struct Row {
     cost: usize,
     path: &'static str,
     key: Option<String>,
-    value: Value,
+    payload: Payload,
+}
+
+// Keep the largest collection typed. Reading an overview or a detail should
+// not allocate a JSON map and duplicate the strings of every other task.
+enum Payload {
+    Task(Box<Task>),
+    Json(Value),
 }
 const PAGE_BYTES: usize = 8 * 1024 * 1024;
 impl Row {
@@ -34,8 +41,37 @@ impl Row {
             cost,
             path,
             key,
-            value,
+            payload: Payload::Json(value),
         })
+    }
+
+    fn task(task: Task, scratch: &mut Vec<u8>) -> Answer<Self> {
+        scratch.clear();
+        serde_json::to_writer(&mut *scratch, &task).map_err(err)?;
+        let cost = scratch.len() + 8;
+        if cost > PAGE_BYTES {
+            return Err("invalid snapshot record size".into());
+        }
+        Ok(Self {
+            path: "/tasks",
+            key: None,
+            cost,
+            payload: Payload::Task(Box::new(task)),
+        })
+    }
+
+    fn json(&self) -> std::borrow::Cow<'_, Value> {
+        match &self.payload {
+            Payload::Json(v) => std::borrow::Cow::Borrowed(v),
+            Payload::Task(t) => std::borrow::Cow::Owned(json!(t)),
+        }
+    }
+
+    fn id(&self) -> &str {
+        match &self.payload {
+            Payload::Json(v) => v["id"].as_str().unwrap_or_default(),
+            Payload::Task(t) => &t.id,
+        }
     }
 }
 
@@ -92,6 +128,7 @@ impl Projection {
         let mut changed = Vec::with_capacity(delta.len());
         let mut refresh_summary = false;
         let mut resize = false;
+        let mut scratch = Vec::new();
         for (i, task) in delta {
             if task.id.trim().is_empty()
                 || changed.last() == Some(&i)
@@ -99,26 +136,28 @@ impl Projection {
             {
                 return Ok(false);
             }
-            let row = Row::new("/tasks", None, serde_json::to_value(task).map_err(err)?)?;
             if i < old_count {
                 let old = &self.rows[i];
-                if old.value["id"] != row.value["id"] {
+                let Payload::Task(prior) = &old.payload else {
+                    return Ok(false);
+                };
+                if prior.id != task.id {
                     return Ok(false);
                 }
-                refresh_summary |= (old.value["status"] == "done")
-                    != (row.value["status"] == "done")
-                    || old.value["dependencies"] != row.value["dependencies"];
+                refresh_summary |= (prior.status == "done") != (task.status == "done")
+                    || prior.dependencies != task.dependencies;
+                let row = Row::task(task, &mut scratch)?;
                 resize |= old.cost != row.cost;
                 edits.push((i, row));
             } else {
-                appended.push(row);
+                appended.push(Row::task(task, &mut scratch)?);
             }
             changed.push(i);
         }
         if !appended.is_empty() {
             let mut ids = std::collections::HashSet::new();
             for row in self.rows[..old_count].iter().chain(&appended) {
-                if !ids.insert(row.value["id"].as_str()) {
+                if !ids.insert(row.id()) {
                     return Ok(false);
                 }
             }
@@ -154,8 +193,12 @@ impl Projection {
         offsets
     }
 
-    fn build(mut header: Value, generation: String, size: usize) -> Answer<Self> {
-        let mut rows = vec![];
+    fn build(mut header: Value, tasks: Vec<Task>, generation: String, size: usize) -> Answer<Self> {
+        let mut rows = Vec::with_capacity(tasks.len());
+        let mut scratch = Vec::new();
+        for task in tasks {
+            rows.push(Row::task(task, &mut scratch)?);
+        }
         for &path in COLLECTIONS {
             let Some(field) = header.pointer_mut(path) else {
                 if path == "/spend/roles" {
@@ -164,6 +207,9 @@ impl Projection {
                 return Err("invalid snapshot collection".into());
             };
             match field {
+                Value::Array(items) if path == "/tasks" && !items.is_empty() => {
+                    return Err("invalid snapshot collection".into());
+                }
                 Value::Array(items) => {
                     for value in std::mem::take(items) {
                         rows.push(Row::new(path, None, value)?);
@@ -215,12 +261,12 @@ impl Projection {
                 .pointer_mut(row.path)
                 .ok_or("invalid snapshot path")?;
             if let Some(key) = &row.key {
-                target[key] = row.value.clone();
+                target[key] = row.json().into_owned();
             } else {
                 target
                     .as_array_mut()
                     .ok_or("invalid snapshot list")?
-                    .push(row.value.clone());
+                    .push(row.json().into_owned());
             }
         }
         Ok(())
@@ -300,7 +346,10 @@ impl Desk {
             .map_err(err)??;
         }
         if cache.as_ref().is_none_or(|p| p.generation != generation) {
-            let (mut state, v) = self.load(w).await?.ok_or("workspace not found")?;
+            let (mut state, v, tasks) = self
+                .load_for_projection(w)
+                .await?
+                .ok_or("workspace not found")?;
             if v != version {
                 return Err("stale version".into());
             }
@@ -312,7 +361,7 @@ impl Desk {
                     state.mask_knowledge_view();
                     let mut data = state.view()?;
                     data["spend"] = state.ledger.view(time);
-                    Projection::build(data, generation, size)
+                    Projection::build(data, tasks, generation, size)
                 })
                 .await
                 .map_err(err)??,

@@ -18,14 +18,14 @@ pub(super) fn select(rows: &[Row]) -> Vec<usize> {
                 | "/spend/roles"
                 | "/engineering/tickets" => true,
                 // Policy restrictions bind to an ID, not to an individual revision.
-                "/skills" => row.value["id"].as_str().is_some_and(|id| skills.insert(id)),
+                "/skills" => !row.id().is_empty() && skills.insert(row.id()),
                 "/schedules" => {
-                    row.value["enabled"] == true
-                        && row.value["task"]
+                    row.json()["enabled"] == true
+                        && row.json()["task"]
                             .as_str()
                             .is_some_and(|id| !id.trim().is_empty())
                 }
-                "/toolReceipts" => row.value["tool"] == "echo",
+                "/toolReceipts" => row.json()["tool"] == "echo",
                 _ => false,
             };
             include.then_some(index)
@@ -54,14 +54,12 @@ pub(super) fn trim(data: &mut Value, rows: &[Row]) {
         let mut tickets = HashSet::new();
         for row in rows {
             match row.path {
-                "/agents" if row.value["status"] == "active" => {
-                    if let Some(id) = row.value["id"].as_str() {
-                        active.insert(id);
-                    }
+                "/agents" if row.json()["status"] == "active" => {
+                    active.insert(row.id());
                 }
                 "/engineering/tickets" => {
-                    if let Some(id) = row.value["task"].as_str() {
-                        tickets.insert(id);
+                    if let Some(id) = row.json()["task"].as_str() {
+                        tickets.insert(id.to_owned());
                     }
                 }
                 _ => {}
@@ -100,7 +98,7 @@ mod tests {
     fn row(path: &'static str, value: Value) -> Row {
         Row {
             path,
-            value,
+            payload: super::super::Payload::Json(value),
             key: None,
             cost: 1,
         }

@@ -1,6 +1,7 @@
 //! Ordered records and key-addressed maps in a single workspace transaction.
 //! The header contains null placeholders that cannot decode as a legacy Company.
 use super::*;
+use sha2::{Digest, Sha256};
 use sqlx::{QueryBuilder, Sqlite, SqliteConnection};
 
 const ARRAYS: &[&str] = &[
@@ -195,66 +196,199 @@ pub(super) async fn write(
     Ok(())
 }
 
+// Use a primary-key seek instead of OFFSET. No single SQL aggregate needs
+// to hold a full large collection. A 512-row batch can span several kinds.
+const BATCH_SIZE: i64 = 512;
+
+#[derive(sqlx::FromRow)]
+struct Batch {
+    kind: String,
+    n: i64,
+    last: i64,
+    payloads: String,
+}
+
+impl Batch {
+    fn append<T: serde::de::DeserializeOwned>(&self, target: &mut Vec<T>) -> Answer<()> {
+        if self.last != target.len() as i64 + self.n - 1 {
+            return Err(INVALID.into());
+        }
+        let items: Vec<T> = serde_json::from_str(&format!("[{}]", self.payloads)).map_err(err)?;
+        if items.len() as i64 != self.n {
+            return Err(INVALID.into());
+        }
+        target.extend(items);
+        Ok(())
+    }
+}
+
 pub(super) async fn read(
     db: &mut SqliteConnection,
     w: &str,
     body: &str,
     counts: &str,
-) -> Answer<(Company, BTreeMap<String, String>)> {
-    let mut hashes = BTreeMap::new();
+    mut hashes: Option<&mut BTreeMap<String, String>>,
+) -> Answer<Company> {
     let mut root: Value = serde_json::from_str(body).map_err(err)?;
     let mut counts: Counts = serde_json::from_str(counts).map_err(err)?;
-    // Aggregate already encoded values in storage order, preserving integer
-    // precision and avoiding a separate async boundary per row.
-    let rows: Vec<(String, i64, i64, String)> = sqlx::query_as(
-        "SELECT kind,count(*),max(position),group_concat(payload,',') FROM
-        (SELECT kind,position,payload FROM workspace_records WHERE slug=? ORDER BY kind,position)
-        GROUP BY kind",
+    for &path in ARRAYS {
+        let slot = root.pointer_mut(path).ok_or(INVALID)?;
+        if !slot.is_null() {
+            return Err(INVALID.into());
+        }
+        *slot = Value::Array(Vec::new());
+    }
+
+    let mut tasks = Vec::<Task>::new();
+    let mut digests = BTreeMap::new();
+    let mut kind = String::new();
+    let mut start = 0;
+    loop {
+        let batches: Vec<Batch> = sqlx::query_as(
+            "SELECT kind,count(*) AS n,max(position) AS last,group_concat(payload,',') AS payloads
+             FROM (SELECT kind,position,payload FROM workspace_records
+                   WHERE slug=? AND (kind,position)>=(?,?)
+                   ORDER BY kind,position LIMIT ?)
+             GROUP BY kind ORDER BY kind",
+        )
+        .bind(w)
+        .bind(&kind)
+        .bind(start)
+        .bind(BATCH_SIZE)
+        .fetch_all(&mut *db)
+        .await
+        .map_err(err)?;
+        let mut rows = 0;
+        for batch in batches {
+            let path = ARRAYS
+                .iter()
+                .find(|p| name(p) == batch.kind)
+                .ok_or(INVALID)?;
+            // Decode tasks directly into their domain type. Avoid allocating
+            // and then immediately consuming a JSON object for every task.
+            if batch.kind == "tasks" {
+                batch.append(&mut tasks)?;
+            } else {
+                let items = root
+                    .pointer_mut(path)
+                    .and_then(Value::as_array_mut)
+                    .ok_or(INVALID)?;
+                batch.append(items)?;
+            }
+            if hashes.is_some() {
+                let hash = digests.entry(*path).or_insert_with(Sha256::new);
+                hash.update(if batch.kind == kind { b"," } else { b"[" });
+                hash.update(&batch.payloads);
+            }
+            rows += batch.n;
+            kind = batch.kind;
+            start = batch.last + 1;
+        }
+        if rows < BATCH_SIZE {
+            break;
+        }
+    }
+    for &path in ARRAYS {
+        let kind = name(path);
+        let n = if kind == "tasks" {
+            tasks.len()
+        } else {
+            root.pointer(path)
+                .and_then(Value::as_array)
+                .ok_or(INVALID)?
+                .len()
+        };
+        if counts.remove(kind) != Some(n) {
+            return Err(INVALID.into());
+        }
+        if let Some(hashes) = hashes.as_deref_mut() {
+            let hash = match digests.remove(path) {
+                Some(hash) => format!("{:x}", hash.chain_update(b"]").finalize()),
+                None => digest("[]"),
+            };
+            hashes.insert(kind.to_owned(), hash);
+        }
+    }
+
+    let fields: Vec<(String, String)> = sqlx::query_as(
+        "SELECT kind,group_concat(json_quote(field)||':'||payload,',') FROM
+         (SELECT kind,field,payload FROM workspace_fields WHERE slug=? ORDER BY kind,field)
+         GROUP BY kind",
     )
     .bind(w)
     .fetch_all(&mut *db)
     .await
     .map_err(err)?;
-    let mut arrays = BTreeMap::new();
-    for (kind, n, last, data) in rows {
-        if last != n - 1 {
-            return Err(INVALID.into());
-        }
-        arrays.insert(kind, data);
-    }
-    let fields:Vec<(String,String)>=sqlx::query_as(
-        "SELECT kind,group_concat(json_quote(field)||':'||payload,',') FROM workspace_fields WHERE slug=? GROUP BY kind")
-        .bind(w).fetch_all(&mut *db).await.map_err(err)?;
     let mut fields = fields.into_iter().collect::<BTreeMap<_, _>>();
-    for &path in ARRAYS.iter().chain(MAPS) {
+    for &path in MAPS {
         let kind = name(path);
         let slot = root.pointer_mut(path).ok_or(INVALID)?;
         if !slot.is_null() {
             return Err(INVALID.into());
         }
-        let is_list = ARRAYS.contains(&path);
-        let raw = if is_list {
-            format!("[{}]", arrays.remove(kind).unwrap_or_default())
-        } else {
-            format!("{{{}}}", fields.remove(kind).unwrap_or_default())
-        };
-        hashes.insert(kind.to_owned(), digest(&raw));
-        let (value, n) = if is_list {
-            let rows: Vec<Value> = serde_json::from_str(&raw).map_err(err)?;
-            let n = rows.len();
-            (Value::Array(rows), n)
-        } else {
-            let map: serde_json::Map<String, Value> = serde_json::from_str(&raw).map_err(err)?;
-            let n = map.len();
-            (Value::Object(map), n)
-        };
-        if counts.remove(kind) != Some(n) {
+        let raw = format!("{{{}}}", fields.remove(kind).unwrap_or_default());
+        if let Some(hashes) = hashes.as_deref_mut() {
+            hashes.insert(kind.to_owned(), digest(&raw));
+        }
+        let map: serde_json::Map<String, Value> = serde_json::from_str(&raw).map_err(err)?;
+        if counts.remove(kind) != Some(map.len()) {
             return Err(INVALID.into());
         }
-        *slot = value;
+        *slot = Value::Object(map);
     }
-    if !counts.is_empty() || !arrays.is_empty() || !fields.is_empty() {
+    if !counts.is_empty() || !fields.is_empty() {
         return Err(INVALID.into());
     }
-    Ok((serde_json::from_value(root).map_err(err)?, hashes))
+    let mut state: Company = serde_json::from_value(root).map_err(err)?;
+    state.data.tasks = tasks;
+    Ok(state)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn mixed_batches_preserve_order_counts_and_collection_hashes() -> Answer<()> {
+        let root = tempfile::tempdir().unwrap();
+        let desk = Desk::at(root.path().to_owned(), || 0).await?;
+        let mut state =
+            Company::create("cold", &Args::from([("template".into(), "blank".into())]))?;
+        // One owner and two lists, each crossing a batch, with an exact final boundary.
+        state.data.messages = (0..BATCH_SIZE + 1)
+            .map(|i| Message {
+                id: format!("m-{i}"),
+                ..Default::default()
+            })
+            .collect();
+        state.data.tasks = (0..2 * BATCH_SIZE - 2)
+            .map(|i| Task {
+                id: format!("t-{i}"),
+                title: format!("item {i}, \"quoted\""),
+                ..Default::default()
+            })
+            .collect();
+        state.note_versions.insert("k".into(), 42);
+        desk.save("cold", 0, &mut state, "init", "owner", 0).await?;
+
+        let (mut projection, v, tasks) = desk.load_for_projection("cold").await?.unwrap();
+        assert_eq!(v, 1);
+        assert!(projection.data.tasks.is_empty());
+        assert!(desk.basis.lock().unwrap().is_none());
+        projection.data.tasks = tasks;
+        assert_eq!(json!(projection), json!(state));
+
+        let (loaded, _) = desk.load("cold").await?.unwrap();
+        assert_eq!(json!(loaded), json!(state));
+        let basis = desk.basis.lock().unwrap().clone().unwrap();
+        let (_, parts) = split(&loaded, Some(&basis))?;
+        assert!(parts.unwrap().values.is_empty());
+
+        // Preserve the total count but introduce a gap in the next batch.
+        sqlx::query("UPDATE workspace_records SET position=4096 WHERE slug='cold' AND kind='tasks' AND position=512")
+            .execute(&desk.pool).await.map_err(err)?;
+        assert!(desk.load_for_projection("cold").await.is_err());
+        assert!(desk.load("cold").await.is_err());
+        Ok(())
+    }
 }

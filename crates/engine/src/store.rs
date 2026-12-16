@@ -92,6 +92,22 @@ impl Desk {
             .ok_or_else(|| "workspace not found".into())
     }
     pub(crate) async fn load(&self, w: &str) -> Answer<Option<(Company, i64)>> {
+        self.hydrate(w, true).await
+    }
+
+    // The owner projection consumes tasks directly and will never save this
+    // state, so it needs neither a second task tree nor a digest for each list.
+    pub(crate) async fn load_for_projection(
+        &self,
+        w: &str,
+    ) -> Answer<Option<(Company, i64, Vec<Task>)>> {
+        Ok(self.hydrate(w, false).await?.map(|(mut state, version)| {
+            let tasks = std::mem::take(&mut state.data.tasks);
+            (state, version, tasks)
+        }))
+    }
+
+    async fn hydrate(&self, w: &str, for_update: bool) -> Answer<Option<(Company, i64)>> {
         let mut tx = self.pool.begin().await.map_err(err)?;
         let record:Option<(String,i64,Option<String>)>=sqlx::query_as(
             "SELECT s.snapshot,s.version,l.counts FROM spaces s LEFT JOIN workspace_layout l ON s.slug=l.slug WHERE s.slug=?")
@@ -100,8 +116,11 @@ impl Desk {
             return Ok(None);
         };
         let mut state: Company = if let Some(counts) = counts {
-            let (state, hashes) = records::read(&mut tx, w, &body, &counts).await?;
-            if let Ok(mut cache) = self.basis.lock() {
+            let mut hashes = for_update.then(BTreeMap::new);
+            let state = records::read(&mut tx, w, &body, &counts, hashes.as_mut()).await?;
+            if let Some(hashes) = hashes
+                && let Ok(mut cache) = self.basis.lock()
+            {
                 *cache = Some(Arc::new(Basis {
                     slug: w.to_owned(),
                     version: v,

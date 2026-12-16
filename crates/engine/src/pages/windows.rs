@@ -59,7 +59,7 @@ impl Windows {
             }
         }
         for &position in changed {
-            index.insert(agents + position, &rows[position].value);
+            index.insert(agents + position, &rows[position].json());
         }
     }
 
@@ -68,34 +68,44 @@ impl Windows {
         let mut done = HashSet::new();
         let mut last = HashMap::new();
         for (i, row) in rows.iter().enumerate() {
-            let v = &row.value;
-            match row.path {
-                "/tasks" if v["status"] == "done" => {
-                    done.insert(text(v, "id"));
+            match &row.payload {
+                Payload::Task(t) if t.status == "done" => {
+                    done.insert(t.id.as_str());
                 }
-                "/runs" => {
+                Payload::Json(v) if row.path == "/runs" => {
                     last.insert(text(v, "task"), i);
                 }
                 _ => {}
             }
         }
         for (i, row) in rows.iter().enumerate() {
-            let v = &row.value;
-            if SEARCH.contains(&row.path) && !(row.path == "/notes" && v["status"] == "deleted") {
+            if SEARCH.contains(&row.path)
+                && !(row.path == "/notes" && row.json()["status"] == "deleted")
+            {
                 this.order.entry(row.path).or_default().push(i);
             }
-            let include = match row.path {
-                "/tasks" if v["status"] != "done" => {
+            let v = match &row.payload {
+                Payload::Task(t) => {
+                    if t.status == "done" {
+                        continue;
+                    }
                     this.open += 1;
-                    let blocked = text(v, "dependencies")
+                    let blocked = t
+                        .dependencies
                         .split(',')
                         .map(str::trim)
                         .any(|dep| !dep.is_empty() && !done.contains(dep));
                     if blocked {
                         this.blocked.insert(i);
                     }
-                    this.open <= 6 || blocked
+                    if this.open <= 6 || blocked {
+                        this.overview.push(i);
+                    }
+                    continue;
                 }
+                Payload::Json(v) => v,
+            };
+            let include = match row.path {
                 "/runs" => {
                     let task = text(v, "task");
                     let failed = v["status"] == "failed"
@@ -132,8 +142,8 @@ impl Windows {
         for (k, ids) in &mut this.order {
             match *k {
                 "/runs" | "/skills" => ids.reverse(),
-                "/notes" => ids.sort_by_key(|i| rows[*i].value["pinned"] != true),
-                "/messages" => ids.sort_by_key(|i| rows[*i].value["ack"] == true),
+                "/notes" => ids.sort_by_key(|i| rows[*i].json()["pinned"] != true),
+                "/messages" => ids.sort_by_key(|i| rows[*i].json()["ack"] == true),
                 _ => {}
             }
         }
@@ -146,7 +156,7 @@ impl Windows {
             let mut order = vec![];
             for path in SEARCH {
                 for &id in self.order.get(path).into_iter().flatten() {
-                    index.insert(order.len(), &rows[id].value);
+                    index.insert(order.len(), &rows[id].json());
                     order.push(id);
                 }
             }
@@ -283,23 +293,24 @@ impl Projection {
                 .into_iter()
                 .flatten()
                 .copied()
-                .find(|&i| self.rows[i].value["id"] == id)
+                .find(|&i| self.rows[i].id() == id)
                 .ok_or("unknown run")?;
-            let agent = text(&self.rows[run].value, "agent");
+            let run_value = self.rows[run].json();
+            let agent = text(&run_value, "agent");
             let skill = self
                 .rows
                 .iter()
                 .find(|r| r.path == "/skillBindings" && r.key.as_deref() == Some(id))
-                .and_then(|r| r.value.as_str());
+                .and_then(|r| r.json().as_str().map(str::to_owned));
             let mut ids = vec![run];
             for (i, row) in self.rows.iter().enumerate() {
                 if match row.path {
-                    "/attempts" => row.value["run"] == id,
+                    "/attempts" => row.json()["run"] == id,
                     "/connections" | "/spend/roles" => row.key.as_deref() == Some(agent),
                     "/skillBindings" | "/transmissions" => row.key.as_deref() == Some(id),
-                    "/skills" => {
-                        skill.is_some_and(|s| row.value["id"] == s && row.value["reviewed"] == true)
-                    }
+                    "/skills" => skill
+                        .as_deref()
+                        .is_some_and(|s| row.id() == s && row.json()["reviewed"] == true),
                     _ => false,
                 } {
                     ids.push(i);
@@ -314,7 +325,7 @@ impl Projection {
                 .get(path)
                 .into_iter()
                 .flatten()
-                .any(|&i| self.rows[i].value["id"] == record)
+                .any(|&i| self.rows[i].id() == record)
             {
                 return Err(if scope == "task" {
                     "unknown task"
@@ -327,9 +338,9 @@ impl Projection {
             for (i, row) in self.rows.iter().enumerate() {
                 if match row.path {
                     "/agents" => true,
-                    "/runs" => scope == "task" && row.value["task"] == record,
-                    "/tasks" => scope == "task" && row.value["id"] == record,
-                    "/notes" => scope == "note" && row.value["id"] == record,
+                    "/runs" => scope == "task" && row.json()["task"] == record,
+                    "/tasks" => scope == "task" && row.id() == record,
+                    "/notes" => scope == "note" && row.id() == record,
                     "/note_versions" | "/review_dates" | "/retention" => {
                         scope == "note" && row.key.as_deref() == Some(record)
                     }
@@ -346,11 +357,11 @@ impl Projection {
             let mut links = std::collections::BTreeSet::new();
             for &i in &ids {
                 let row = &self.rows[i];
-                let key = text(&row.value, "id");
+                let key = row.id();
                 for &linked in windows.related.get(key).into_iter().flatten() {
                     let r = &self.rows[linked];
                     if match (row.path, r.path) {
-                        ("/runs", "/attempts") => r.value["number"] == row.value["attempt"],
+                        ("/runs", "/attempts") => r.json()["number"] == row.json()["attempt"],
                         ("/skills", "/snapshotPins" | "/reviewedSkills")
                         | ("/runs", "/transmissions") => true,
                         _ => false,
@@ -393,7 +404,7 @@ impl Projection {
             };
             bytes += row.cost;
             if flag.is_some() {
-                bytes += serde_json::to_vec(&row.value["id"]).map_err(err)?.len() + 1;
+                bytes += serde_json::to_vec(row.id()).map_err(err)?.len() + 1;
             }
             if bytes > 8 * 1024 * 1024 {
                 if end == first {
@@ -402,7 +413,7 @@ impl Projection {
                 break;
             }
             if let Some(items) = flag {
-                items.push(&row.value["id"]);
+                items.push(row.id());
             }
             end += 1;
         }
@@ -434,13 +445,17 @@ mod tests {
 
     fn fixture(tasks: &[Task], version: i64) -> Answer<Projection> {
         let mut header = Company::default().view()?;
-        header["tasks"] = json!(tasks);
         header["agents"] = json!([{"id":"owner","name":"shared agent"}]);
         header["runs"] =
             json!([{"id":"failed","task":"one","status":"failed","text":"shared run"}]);
         header["messages"] = json!([{"id":"message","text":"shared message","ack":false}]);
         header["notes"] = json!([{"id":"memo","text":"shared note","status":"active"}]);
-        Projection::build(header, format!("lab.{version}.2026-03.2"), 2)
+        Projection::build(
+            header,
+            tasks.to_vec(),
+            format!("lab.{version}.2026-03.2"),
+            2,
+        )
     }
 
     fn window(p: &Projection, view: &str, term: &str) -> Answer {
@@ -568,6 +583,39 @@ mod tests {
             &before,
             &anchor(desk.pages.lock().await.as_deref().unwrap())
         ));
+        Ok(())
+    }
+
+    #[test]
+    fn cold_task_rows_preserve_json_cost_all_fields_and_lazy_search() -> Answer<()> {
+        let t = Task {
+            id: "café".into(),
+            title: "line\n\t\"quoted\"".into(),
+            owner: "owner".into(),
+            priority: "high".into(),
+            due: "2026-03-26".into(),
+            criteria: "back\\slash and \u{1} control".into(),
+            dependencies: "blocked".into(),
+            branch: "local".into(),
+            link: "reference".into(),
+            collaborators: "second".into(),
+            status: "claimed".into(),
+        };
+        let p = fixture(std::slice::from_ref(&t), 7)?;
+        let value = json!(t);
+        assert!(matches!(p.rows[0].payload, Payload::Task(_)));
+        assert_eq!(
+            p.rows[0].cost,
+            serde_json::to_vec(&value).unwrap().len() + 8
+        );
+        let overview = window(&p, "overview", "")?;
+        assert_eq!(overview["tasks"][0], value);
+        assert_eq!(overview["window"]["blocked"], json!([t.id]));
+        assert!(p.windows.get().unwrap().search.get().is_none());
+        for field in value.as_object().unwrap().values() {
+            let hits = window(&p, "work", field.as_str().unwrap())?;
+            assert_eq!(hits["tasks"][0], value);
+        }
         Ok(())
     }
 
