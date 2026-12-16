@@ -363,3 +363,7 @@ The Windows session test rejected a foreign workspace using the same device ID, 
 ## CLI contract smoke · AD-02, AD-06, AD-14
 
 scripts/replies.ps1 passed against the debug and release CLI with a fresh private data root in each child process. The test verifies 11 distinct response references, successful results, error codes, rejection of unexpected input, offline publisher proof, an altered manifest and import without review. Added to scripts/verify.ps1. The initial integrated suite passed 133 Rust and 103 frontend tests before the marker change below. A packaging scan still required remediation.
+
+## Credential marker regression · P3 / P10 / AD-14
+
+The first artifact check flagged a 52-byte sequence in all three executables. It consisted entirely of two credential detection prefixes followed by the compiled field and display strings Retention, days, until, pinned, false and Extracts. Added explicit line separators to the marker table, plus EC private key and classic GitHub token detection. The case-insensitive detection regression passed. All four rebuilt artifacts passed the unchanged scripts/artifacts.ps1. This is a direct-byte scan with known patterns and does not prove absence of all private data.

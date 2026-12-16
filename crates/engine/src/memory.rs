@@ -35,21 +35,49 @@ fn pin(args: &Args) -> Answer<bool> {
     }
 }
 
+// Keep each prefix terminated in the binary as well as in the source.
+// Adjacent string literals can otherwise resemble a single long credential.
+const CREDENTIAL_MARKERS: &str = concat!(
+    "-----begin private key-----\n",
+    "-----begin rsa private key-----\n",
+    "-----begin ec private key-----\n",
+    "-----begin openssh private key-----\n",
+    "authorization: bearer \n",
+    "api_key=\n",
+    "password=\n",
+    "github_pat_\n",
+    "sk-proj-\n",
+    "sk-ant-\n",
+);
+
 pub(crate) fn contains_credential(value: &str) -> bool {
     let text = value.to_ascii_lowercase();
-    [
-        "-----begin private key-----",
-        "-----begin rsa private key-----",
-        "-----begin openssh private key-----",
-        "authorization: bearer ",
-        "api_key=",
-        "password=",
-        "github_pat_",
-        "sk-proj-",
-        "sk-ant-",
-    ]
-    .iter()
-    .any(|marker| text.contains(marker))
+    CREDENTIAL_MARKERS
+        .lines()
+        .any(|marker| text.contains(marker))
+        || text.as_bytes().windows(40).any(|s| {
+            matches!(&s[..4], b"ghp_" | b"gho_" | b"ghu_" | b"ghs_" | b"ghr_")
+                && s[4..].iter().all(u8::is_ascii_alphanumeric)
+        })
+}
+
+#[test]
+fn credential_markers_remain_separate_and_case_insensitive() {
+    assert_eq!(CREDENTIAL_MARKERS.lines().count(), 10);
+    for marker in CREDENTIAL_MARKERS.lines() {
+        assert!(!marker.is_empty());
+        assert!(contains_credential(&format!(
+            "Note: {}placeholder",
+            marker.to_uppercase()
+        )));
+    }
+    for kind in ['p', 'o', 'u', 's', 'r'] {
+        assert!(contains_credential(&format!("gh{kind}_{}", "x".repeat(36))));
+    }
+    assert!(!contains_credential(
+        "Check password requirements and the ghp_ prefix."
+    ));
+    assert!(!contains_credential(""));
 }
 
 fn quoted(value: &str) -> String {
