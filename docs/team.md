@@ -37,7 +37,20 @@ The client uses only `https://127.0.0.1:39147` and trusts only the selected serv
 
 ## Exercise two clients
 
-From the repository root, run `cargo test --locked -p agentdesk-team-server`. The test uses an ephemeral loopback port and synthetic users. It creates a draft via the demo runtime, races two task claims, tests a reviewer against an outdated fingerprint, revokes membership, fences an old lease after regrant, checks replay safety and disconnects the server. A separate unit test checks elapsed time and clock rollback. No remote service or cloud account is used.
+From the repository root, run `cargo test --locked -p agentdesk-team-server`. The tests use synthetic users, ephemeral loopback ports for HTTP and a free port 39147 for the pinned client. They create a draft via the demo runtime, race two task claims, test a reviewer against an outdated fingerprint, revoke membership, fence an old lease after regrant, check replay safety and disconnect the server. A separate unit test checks elapsed time and clock rollback. No remote service or cloud account is used.
+
+### Optional Windows session credential test
+
+The normal suite skips Credential Manager. To exercise native enrollment explicitly, ensure the team port is free and run this one test on Windows.
+
+```powershell
+cargo test --locked -p agentdesk-team-server tls::windows_enrollment::credential_manager_device -- --ignored --exact --test-threads=1
+if ($LASTEXITCODE) { throw 'Synthetic enrollment check failed' }
+```
+
+The fixture creates separate temporary client and server directories, generates a fresh device UUID and secret, and pins the disposable server certificate. It checks the exact generated credential name for absence before writing one generic Windows credential with session persistence. It accepts no credential target or secret from the caller and never enumerates credentials. The normal engine command must read the synthetic task over TLS and reject reviewer access for the worker.
+
+The guard verifies the session credential still matches the generated value before removing it. Cleanup runs before propagating request errors and during ordinary panic unwinding. The test checks that the exact target is absent and that the client can no longer read it. Abrupt process termination can bypass cleanup. Session persistence limits the lifetime to the current Windows sign-in. This check covers the local credential and authenticated client path. It does not enroll any real member or test multiple Windows accounts.
 
 For an interactive trial, build both binaries and start from a **fresh** PowerShell session. Use one unique random device secret per user. Do not paste credentials into command arguments, record transcripts or commit the server directory.
 
