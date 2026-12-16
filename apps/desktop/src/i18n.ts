@@ -12,6 +12,16 @@ export function useText() {
 const dictionary: Record<string, string[]> = Object.fromEntries(
   `
 Today|Heute|Hôm nay
+Quit|Beenden|Thoát
+Propose skill revision|Überarbeitung vorschlagen|Đề xuất sửa kỹ năng
+Example|Beispiel|Ví dụ
+Text only|Nur Text|Chỉ văn bản
+Successful attempts|Erfolgreiche Versuche|Lần thành công
+Cost unknown|Kosten unbekannt|Chưa rõ chi phí
+Demo inclusion test|Textprüfung (Demo)|Kiểm tra nội dung mẫu
+Input|Eingabe|Đầu vào
+Expected text|Erwarteter Text|Nội dung mong đợi
+Export|Exportieren|Xuất
 Work|Aufgaben|Công việc
 Inbox|Posteingang|Hộp thư
 Organization|Organisation|Tổ chức

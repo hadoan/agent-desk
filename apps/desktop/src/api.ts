@@ -35,6 +35,14 @@ export interface Post {
   qualified: number | null;
 }
 export type Snapshot = State & {
+  attempts?: {
+    run: string;
+    number: number;
+    started: number;
+    ended: number | null;
+    outcome: string;
+    skill_digest: string;
+  }[];
   grants?: Args;
   board: { flows: Flow[]; posts: Post[] };
 };

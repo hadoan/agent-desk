@@ -93,6 +93,10 @@ export function Desk({
   const [menu, toggle] = useState(false);
   const [notice, notify] = useState("");
   const search = useRef<HTMLInputElement>(null);
+  const content = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (content.current) content.current.scrollTop = 0;
+  }, [page, workspace]);
   useEffect(() => {
     const handle = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key === "k" && !panel) {
@@ -136,6 +140,10 @@ export function Desk({
           "post_report",
           "schedule-preview",
           "export-template",
+          "export-memory",
+          "export-skill",
+          "note-history",
+          "skill-test",
         ].includes(action)
       )
         set({ kind: "response", value: result });
@@ -199,6 +207,10 @@ export function Desk({
         </nav>
         <footer>
           {nav("Settings", Settings)}
+          <button onClick={() => void call(workspace, "quit")}>
+            <X />
+            {t("Quit")}
+          </button>
           <span className="local">
             <Database />
             {t("Local only")}
@@ -212,7 +224,7 @@ export function Desk({
           onClick={() => toggle(false)}
         />
       )}
-      <div className="content">
+      <div className="content" ref={content}>
         <div className="bar">
           <button
             className="mobile flat"

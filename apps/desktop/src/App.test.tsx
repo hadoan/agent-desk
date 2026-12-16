@@ -106,7 +106,7 @@ function fixture(spaces: string[] = []) {
       case "brief":
         return { summary: "Morning summary", decision: "", risks: [] };
       case "preview":
-        return { input: "Demo input", runtime: "demo" };
+        return { input: "Demo input", runtime: "demo", plan: "test-digest" };
       case "start":
         s.runs = [run];
         return { id: run.id };

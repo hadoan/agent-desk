@@ -269,7 +269,11 @@ function Work({
     a.owner || s.agents.find((x) => x.kind === "agent")?.id || "",
   );
   const person = s.agents.find((x) => x.id === agent);
-  const [preview, show] = useState<{ input: string; runtime: string }>();
+  const [preview, show] = useState<{
+    input: string;
+    runtime: string;
+    plan: string;
+  }>();
   const [error, fail] = useState<unknown>();
   const [key] = useState(() => crypto.randomUUID());
   const args = { agent, task: a.id };
@@ -361,7 +365,12 @@ function Work({
                 className="primary"
                 disabled={s.paused}
                 onClick={() =>
-                  save("start", { ...args, runtime: preview.runtime, key })
+                  save("start", {
+                    ...args,
+                    runtime: preview.runtime,
+                    plan: preview.plan,
+                    key,
+                  })
                 }
               >
                 <Play />
@@ -516,13 +525,52 @@ function SkillEditor({
   const other = s.skills.filter(
     (x) => x.id === a?.id && x.digest !== a?.digest,
   );
+  const attempts =
+    s.attempts?.filter((x) => x.skill_digest === a?.digest) ?? [];
   return (
     <>
       {a && (
         <>
           <Badge>{a.reviewed ? "reviewed" : "unreviewed"}</Badge>
           <small>{a.digest}</small>
+          <p>
+            {a.path || "Agent Desk"} · {t("Text only")}
+          </p>
+          <p>
+            {t("Successful attempts")} ·{" "}
+            {attempts.filter((x) => x.outcome === "succeeded").length} /{" "}
+            {attempts.length} · {t("Cost unknown")}
+          </p>
           <Json value={a.text} />
+          {attempts.length > 0 && (
+            <details>
+              <summary>{t("Activity")}</summary>
+              {attempts.map((x) => (
+                <p key={x.run + x.number}>
+                  {stamp(x.started)} · {x.run} · #{x.number} · {x.outcome}
+                </p>
+              ))}
+            </details>
+          )}
+          {a.reviewed && (
+            <>
+              <button onClick={() => save("export-skill", { id: a.id })}>
+                {t("Export")} · SKILL.md
+              </button>
+              <details>
+                <summary>{t("Demo inclusion test")}</summary>
+                <Submit
+                  action="skill-test"
+                  save={save}
+                  extra={{ id: a.id }}
+                  label="Preview"
+                >
+                  <Field name="input" label="Input" required />
+                  <Field name="expected" label="Expected text" required />
+                </Submit>
+              </details>
+            </>
+          )}
           {!a.reviewed && (
             <button
               className="primary"
@@ -540,7 +588,7 @@ function SkillEditor({
           <summary>
             {t("History")} · {o.digest.slice(0, 12)}
           </summary>
-          <Json value={o.text} />
+          <Json value={lineChanges(o.text, a?.text ?? "")} />
         </details>
       ))}
       <label className="check">
@@ -680,15 +728,57 @@ export function Editor({ panel: p, s, workspace, open, save }: Props) {
       return <Work record={p.record} {...{ workspace, s, open, save }} />;
     case "run": {
       const current = s.runs.find((x) => x.id === p.record.id);
+      const source = s.attempts?.find((x) => x.run === p.record.id);
+      const revision = s.skills.find((x) => x.digest === source?.skill_digest);
       return (
-        <Result
-          record={
-            current && ["queued", "running"].includes(p.record.status)
-              ? current
-              : p.record
-          }
-          save={save}
-        />
+        <>
+          {s.attempts
+            ?.filter((x) => x.run === p.record.id)
+            .map((x) => (
+              <small key={x.number}>
+                #{x.number} · {x.outcome} ·{" "}
+                {x.ended === null
+                  ? "…"
+                  : Math.max(0, x.ended - x.started) + " s"}{" "}
+                · {t("Cost unknown")}
+              </small>
+            ))}
+          <Result
+            record={
+              current && ["queued", "running"].includes(p.record.status)
+                ? current
+                : p.record
+            }
+            save={save}
+          />
+          {revision &&
+            current &&
+            ["failed", "succeeded"].includes(current.status) && (
+              <details>
+                <summary>
+                  {t("Propose skill revision")} · {revision.name}
+                </summary>
+                <Submit action="skill" save={save} extra={{ id: revision.id }}>
+                  <Field
+                    name="text"
+                    label="SKILL.md"
+                    kind="area"
+                    required
+                    value={
+                      revision.text.trimEnd() +
+                      "\n\n## " +
+                      t("Example") +
+                      " · " +
+                      current.task +
+                      "\n" +
+                      t("Expected text") +
+                      "\n"
+                    }
+                  />
+                </Submit>
+              </details>
+            )}
+        </>
       );
     }
     case "skill":
@@ -720,48 +810,80 @@ export function Editor({ panel: p, s, workspace, open, save }: Props) {
     case "note": {
       const a = p.record;
       return (
-        <Submit action="note" save={save}>
-          <Id record={a} />
-          <Field
-            name="scope"
-            label="Scope"
-            value={a?.scope || "private"}
-            options={[
-              "private",
-              "shared",
-              ...s.agents.filter((x) => x.kind === "agent").map((x) => x.id),
-            ]}
-            required
-          />
-          <Field name="source" label="Source" value={a?.source} required />
-          <Field
-            name="confidence"
-            label="Confidence"
-            value={a?.confidence || "medium"}
-          />
-          <Field
-            name="status"
-            label="Status"
-            value={a?.status || "active"}
-            options={["active", "archived", "deleted"]}
-            required
-          />
-          <Field
-            name="pinned"
-            label="Pinned"
-            value={a?.pinned ?? false}
-            options={["true", "false"]}
-            required
-          />
-          <Field
-            name="text"
-            label="Note"
-            kind="area"
-            value={a?.text}
-            required
-          />
-        </Submit>
+        <>
+          {a && (
+            <div className="actions">
+              <button onClick={() => save("note-history", { id: a.id })}>
+                {t("History")}
+              </button>
+              {["markdown", "json"].map((format) => (
+                <button
+                  key={format}
+                  onClick={() =>
+                    save("export-memory", { scope: a.scope, format })
+                  }
+                >
+                  {t("Export")} · {a.scope} · {format}
+                </button>
+              ))}
+            </div>
+          )}
+          <Submit action="note" save={save}>
+            <Id record={a} />
+            <Field
+              name="scope"
+              label="Scope"
+              value={a?.scope || "private"}
+              options={[
+                "private",
+                "shared",
+                ...s.agents.filter((x) => x.kind === "agent").map((x) => x.id),
+              ]}
+              required
+            />
+            <Field name="source" label="Source" value={a?.source} required />
+            <Field
+              name="confidence"
+              label="Confidence"
+              value={a?.confidence || "medium"}
+            />
+            <Field
+              name="status"
+              label="Status"
+              value={a?.status || "active"}
+              options={["active", "proposed", "archived", "deleted"]}
+              required
+            />
+            <Field
+              name="pinned"
+              label="Pinned"
+              value={a?.pinned ?? false}
+              options={["true", "false"]}
+              required
+            />
+            <Field
+              name="text"
+              label="Note"
+              kind="area"
+              value={a?.text}
+              required
+            />
+          </Submit>
+        </>
       );
     }
   }
+}
+function lineChanges(before: string, after: string) {
+  const left = before.replaceAll("\r\n", "\n").split("\n");
+  const right = after.replaceAll("\r\n", "\n").split("\n");
+  const lines: string[] = [];
+  for (let i = 0; i < Math.max(left.length, right.length); i++) {
+    if (left[i] === right[i]) lines.push("  " + left[i]);
+    else {
+      if (i < left.length) lines.push("- " + left[i]);
+      if (i < right.length) lines.push("+ " + right[i]);
+    }
+  }
+  return lines.join("\n");
 }

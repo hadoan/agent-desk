@@ -23,6 +23,13 @@ async fn desk(
     {
         return Err("unauthorized".into());
     }
+    if action == "quit" {
+        window.app_handle().exit(0);
+        return Ok(serde_json::Value::Null);
+    }
+    if matches!(action.as_str(), "worker-start" | "worker-stop") {
+        return Err("use the worker CLI".into());
+    }
     let service = window.state::<engine::Desk>();
     service
         .call(Request {
