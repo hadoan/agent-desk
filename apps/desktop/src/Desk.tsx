@@ -33,7 +33,7 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
-import { useWorkspace, useExpanded, useRecord } from "./workspace";
+import { useWorkspace, useExpanded, useRecord, useSection } from "./workspace";
 import { call, type Command } from "./api";
 import { Alert, Avatar, Brand, Modal } from "./ui";
 import { Locale, useText } from "./i18n";
@@ -212,7 +212,15 @@ export function Desk({
     fail(undefined);
     try {
       const result = await call(workspace, ...command);
-      await client.invalidateQueries({ queryKey: [workspace] });
+      // Derived views change keys as soon as the overview generation advances.
+      // Refetching them with the old token would race every write.
+      await client.invalidateQueries({
+        queryKey: [workspace],
+        predicate: ({ queryKey }) =>
+          !["window", "expanded", "detail", "collection"].includes(
+            String(queryKey[1]),
+          ),
+      });
       if (
         [
           "inspect",
@@ -250,16 +258,21 @@ export function Desk({
     }
   }
   const s = state.data;
-  const needsAll =
+  const needsAll = !!s?.window && !query && page === "Settings";
+  const scope =
     !!s?.window &&
     !query &&
-    !["Today", "Work", "Activity", "Memory"].includes(page);
+    ["Inbox", "Skills", "Workflows", "Outbox"].includes(page)
+      ? page.toLowerCase()
+      : undefined;
+  const section = useSection(workspace, s?.window?.token, scope);
   const expanded = useExpanded(
     workspace,
     needsAll ? s?.window?.token : undefined,
     needsAll,
   );
-  const pageData = needsAll ? expanded.data : s;
+  const source = scope ? section : expanded;
+  const pageData = needsAll || scope ? source.data : s;
   const pending = s
     ? s.messages.filter((m) => !m.ack).length +
       s.board.posts.filter((p) => p.status === "pending").length +
@@ -442,9 +455,9 @@ export function Desk({
                   s={pageData}
                   go={navigate}
                 />
-              ) : expanded.isError ? (
+              ) : source.isError ? (
                 <>
-                  <Alert error={expanded.error} />
+                  <Alert error={source.error} />
                   <button onClick={() => void state.refetch()}>
                     {t("Retry")}
                   </button>
@@ -522,14 +535,19 @@ export function Desk({
 function PanelEditor(props: ComponentProps<typeof Editor>) {
   const t = useText();
   const { workspace, panel, s } = props;
-  const [token] = useState(s.window?.token);
+  const [opening] = useState(s.window?.token);
+  const token = panel.kind === "run" ? s.window?.token : opening;
   const detail =
     !!token &&
-    (panel.kind === "work" || (panel.kind === "note" && !!panel.record));
+    (panel.kind === "run" ||
+      panel.kind === "work" ||
+      (panel.kind === "note" && !!panel.record));
   const full =
     !!token &&
     !detail &&
-    !["task", "event", "emergency", "response", "note"].includes(panel.kind);
+    !["task", "event", "emergency", "response", "note", "post"].includes(
+      panel.kind,
+    );
   const record = useRecord(workspace, token, panel);
   const expanded = useExpanded(workspace, full ? token : undefined, full);
   const source = detail ? record : full ? expanded : undefined;

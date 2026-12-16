@@ -1,6 +1,6 @@
 import type { Panel } from "./navigation";
 import { useQuery } from "@tanstack/react-query";
-import { call, faultInfo, type Snapshot } from "./api";
+import { call, faultInfo, type CommandArgs, type Snapshot } from "./api";
 
 const size = 100;
 function invalid(): never {
@@ -124,16 +124,71 @@ export async function readWorkspace(
   return first;
 }
 
+// Keep a logical window private until every transport part is checked.
+export async function readWindow(
+  workspace: string,
+  args: CommandArgs<"state">,
+  signal: AbortSignal,
+) {
+  signal.throwIfAborted();
+  const first = await call(workspace, "state", args);
+  signal.throwIfAborted();
+  const meta = first.window;
+  if (!meta) {
+    if (args.view !== "overview" || args.known || first.page) invalid();
+    return first;
+  }
+  if (
+    first.board.workspace !== workspace ||
+    meta.scope !== args.view ||
+    !meta.token ||
+    first.page ||
+    (args.view !== "overview" &&
+      (meta.token !== args.known || meta.unchanged)) ||
+    (meta.unchanged && !!meta.more)
+  )
+    invalid();
+  const seen = new Set<string>();
+  let more = meta.more;
+  while (more !== undefined) {
+    if (!more || seen.has(more)) invalid();
+    seen.add(more);
+    const part = await call(workspace, "state", {
+      ...args,
+      known: meta.token,
+      part: more,
+    });
+    signal.throwIfAborted();
+    const next = part.window;
+    if (
+      !next ||
+      next.token !== meta.token ||
+      next.scope !== meta.scope ||
+      next.offset !== meta.offset ||
+      next.total !== meta.total ||
+      next.unchanged ||
+      part.board.workspace !== workspace ||
+      part.page
+    )
+      invalid();
+    merge(first, part);
+    more = next.more;
+  }
+  delete meta.more;
+  return first;
+}
+
 export async function readOverview(
   workspace: string,
   signal: AbortSignal,
   previous?: Snapshot,
 ) {
   const known = previous?.window?.token;
-  const data = await call(workspace, "state", {
-    view: "overview",
-    ...(known ? { known } : {}),
-  });
+  const data = await readWindow(
+    workspace,
+    { view: "overview", ...(known ? { known } : {}) },
+    signal,
+  );
   signal.throwIfAborted();
   const meta = data.window;
   if (!meta) {
@@ -194,12 +249,16 @@ export function useWindowRows(
       signal.throwIfAborted();
       if (term) await delay(signal);
       signal.throwIfAborted();
-      const data = await call(workspace, "state", {
-        view: scope,
-        known: token,
-        query: term,
-        offset: String(offset),
-      });
+      const data = await readWindow(
+        workspace,
+        {
+          view: scope,
+          known: token,
+          query: term,
+          offset: String(offset),
+        },
+        signal,
+      );
       signal.throwIfAborted();
       const meta = data.window;
       if (
@@ -217,6 +276,24 @@ export function useWindowRows(
       )
         invalid();
       return data;
+    },
+  });
+}
+
+export function useSection(
+  workspace: string,
+  token: string | undefined,
+  scope: string | undefined,
+) {
+  return useQuery({
+    queryKey: [workspace, "collection", scope, token],
+    enabled: !!(token && scope),
+    staleTime: Infinity,
+    gcTime: 0,
+    retry: false,
+    queryFn: ({ signal }) => {
+      if (!scope || !token) invalid();
+      return readWindow(workspace, { view: scope, known: token }, signal);
     },
   });
 }
@@ -249,9 +326,11 @@ export function useRecord(
   const view =
     panel?.kind === "work"
       ? "task"
-      : panel?.kind === "note"
-        ? "note"
-        : undefined;
+      : panel?.kind === "run"
+        ? "run"
+        : panel?.kind === "note"
+          ? "note"
+          : undefined;
   const record = panel && "record" in panel ? panel.record?.id : undefined;
   return useQuery({
     queryKey: [workspace, "detail", token, view, record],
@@ -261,11 +340,11 @@ export function useRecord(
     retry: false,
     queryFn: async ({ signal }) => {
       if (!token || !record || !view) invalid();
-      const data = await call(workspace, "state", {
-        view,
-        known: token,
-        record,
-      });
+      const data = await readWindow(
+        workspace,
+        { view, known: token, record },
+        signal,
+      );
       signal.throwIfAborted();
       if (
         data.window?.token !== token ||

@@ -1,7 +1,7 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import { emptySnapshot, taskFixture, faultFixture } from "./fixtures";
-import { readWorkspace } from "./workspace";
+import { readWorkspace, readWindow, readOverview } from "./workspace";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 const ipc = vi.mocked(invoke);
@@ -77,4 +77,82 @@ it("stops a cancelled workspace read and propagates stale cursor errors", async 
   await expect(
     readWorkspace("sample", new AbortController().signal),
   ).rejects.toEqual(stale);
+});
+
+it("assembles a split overview and retains it across a conditional poll", async () => {
+  const header = {
+    scope: "overview",
+    token: "sample.1",
+    total: 2,
+    offset: 0,
+    open_tasks: 2,
+    unchanged: false,
+    blocked: [],
+    failures: [],
+  };
+  const first = {
+    ...emptySnapshot(),
+    window: { ...header, more: "segment" },
+    tasks: [taskFixture("a", "One", "owner")],
+  };
+  const tail = {
+    ...emptySnapshot(),
+    window: header,
+    tasks: [taskFixture("b", "Two", "owner")],
+  };
+  ipc
+    .mockResolvedValueOnce(first)
+    .mockResolvedValueOnce(tail)
+    .mockResolvedValueOnce({
+      ...emptySnapshot(),
+      window: { ...header, unchanged: true },
+    });
+  const signal = new AbortController().signal;
+  const result = await readOverview("sample", signal);
+  expect(ipc).toHaveBeenNthCalledWith(2, "desk", {
+    action: "state",
+    workspace: "sample",
+    args: { view: "overview", known: header.token, part: "segment" },
+  });
+  expect(result.tasks.map((t) => t.id)).toEqual(["a", "b"]);
+  expect(result.window?.more).toBeUndefined();
+  expect((await readOverview("sample", signal, result)).tasks).toBe(
+    result.tasks,
+  );
+});
+it("rejects foreign, repeated and inconsistent window continuations", async () => {
+  const header = {
+    scope: "work",
+    token: "sample.1",
+    total: 2,
+    offset: 0,
+    open_tasks: 2,
+    unchanged: false,
+    blocked: [],
+    failures: [],
+  };
+  for (const changed of [
+    { scope: "memory" },
+    { more: "segment" },
+    { token: "another" },
+    { offset: 50 },
+    { total: 3 },
+  ]) {
+    ipc
+      .mockResolvedValueOnce({
+        ...emptySnapshot(),
+        window: { ...header, more: "segment" },
+      })
+      .mockResolvedValueOnce({
+        ...emptySnapshot(),
+        window: { ...header, ...changed },
+      });
+    await expect(
+      readWindow(
+        "sample",
+        { view: "work", known: "sample.1" },
+        new AbortController().signal,
+      ),
+    ).rejects.toThrow("Invalid workspace page");
+  }
 });
