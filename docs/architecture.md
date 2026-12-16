@@ -13,7 +13,7 @@ UI->>Desk: start(workspace, task, agent, key)
 Desk->>DB: read aggregate and version
 Desk->>Company: verify source, claim, budget and plan
 Company-->>Desk: queued receipt
-Desk->>DB: CAS snapshot and append audit in one transaction
+Desk->>DB: Check generation, persist changes and append audit atomically
 Desk-->>UI: run ID
 Worker->>DB: claim by version and set attempt deadline
 Worker->>Worker: offline generation or handoff
@@ -26,7 +26,7 @@ Desk->>DB: record decision and reviewer
 
 The start command enters execution::RequestRun with a trusted Context. The RunStore port reads a workspace and atomically enqueues a planned run. Concurrent use of the same key returns the winning receipt only if both payloads match. A desktop preview binds the reviewed role, task, input and revision. The scheduler uses the same planning rules inside its slot transaction. Attempt records include a typed RunId and Outcome.
 
-SQLx migrations and WAL avoid a database service. A slug selects one aggregate. Version checks prevent lost updates. Only engine storage writes state. Conflicts require a refresh. This is optimized for small teams. Busy or long-lived workspaces will eventually need paginated projections and normalized run history. The durable audit records versions and correlation IDs. Migration 4 bounds the [displayed history](activity.md) by age and count. The window reads audit rows until the local projection catches up. A local consumer copies up to 100 audit records per pass to the activity history, with unique correlation IDs. Delivery marks that local copy only. External systems would require separate reconciliation.
+SQLx migrations and WAL avoid a database service. A slug selects one aggregate. Version checks prevent lost updates. Only engine storage writes state. Conflicts require a refresh. Migration 5 separates ordered records and keyed values from the workspace header for larger workspaces. The durable audit records versions and correlation IDs. Migration 4 bounds the [displayed history](activity.md) by age and count. The window reads audit rows until the local projection catches up. A local consumer copies up to 100 audit records per pass to the activity history, with unique correlation IDs. Delivery marks that local copy only. External systems would require separate reconciliation.
 
 ## ADR 2 · Recovery and scheduling
 
@@ -44,12 +44,24 @@ The OS account owns personal state. Changing a role title cannot create a verifi
 
 The engine builds a search index lazily from the redacted owner projection. The desktop, CLI and broker share the [window protocol](commands.md#indexed-workspace-reads). This keeps a second copy of private note text off disk. Search never opens imported skill files, starts a provider or sends input outside the local command path. Team clients cannot use the owner projection.
 
-The token represents a workspace, SQLite version, UTC billing month and projection size. It conveys freshness only. Every read still passes actor checks. The store verifies the version before and after each window read. The first request after a write rebuilds the projection. Earlier readers may finish computing against an immutable snapshot, but a conflicting writer forces a refresh. One projection is retained per engine, with extra references only while requests are in flight.
+The token represents a workspace, SQLite version, UTC billing month and projection size. It conveys freshness only. Every read still passes actor checks. The store verifies the version before and after each window read. The first request after a write applies compatible task and control changes or rebuilds the projection as described below. Earlier readers may finish computing against an immutable snapshot, but a conflicting writer forces a refresh. One projection is retained per engine, with extra references only while requests are in flight.
 
-The dashboard carries totals and selected records. Lists request a particular range, and record editors request their related evidence. The client joins parts before displaying results. An editor keeps the note revision or manual review evidence it opened. Background reads cannot replace an owner's in-progress edits with a newer version. A generation change drops obsolete list requests. Settings and editors needing complete cross-collection joins retain the original paged read.
+The dashboard carries totals and selected records. Lists request a particular range, and record editors request their related evidence. The client joins parts before displaying results. An editor keeps the note revision or manual review evidence it opened. Background reads cannot replace an owner's in-progress edits with a newer version. A generation change drops obsolete list requests. Settings has its own reduced window. Editors needing complete cross-collection joins retain the original paged read.
 
 The index accelerates selective searches and reduces transfers. The full aggregate still determines cold-read and write costs. Benchmark a realistic edit workload before introducing durable derived indexes. Any future persistent index needs its own retention, redaction, restore and corruption-recovery tests.
 
 ## Upgrade strategy
 
 Back up before changing versions. Use forward SQLx migrations, preserve earlier migration checksums and test an isolated copy. For downgrade, stop all clients and restore a private copy taken with the older binary into a fresh root. Do not mix a database with WAL files from a different version.
+
+## ADR 6 · Incremental SQLite storage
+
+Keep one workspace version as the concurrency boundary. On a full save the engine chooses row storage at 128 entries across the selected lists (including agents) or a compact JSON size of 256 KiB. These are implementation thresholds. Opening an old database installs migration 5 without rewriting existing workspace bodies. Promotion happens inside a successful write. A smaller restore can return to inline storage and cascade removal of the row layout.
+
+The [storage module](../crates/engine/src/store/records.rs) lists 15 arrays and 20 maps. The header has null placeholders. A manifest records counts, scheduler eligibility and the generation of the last general save. Arrays use positions to preserve order and repeated identifiers. Map rows use field names. Full reads check positions and counts inside one read transaction. Backups contain complete logical records and can be restored independently of these tables.
+
+On a full read the engine retains one set of collection SHA-256 digests per Desk. A matching workspace and version allow the next save to skip unchanged collections before starting a write transaction. A cache miss increases work only. SQLite compares the remaining payloads, removes obsolete records and changes the revision only for new or changed rows. A version conflict or failed audit rolls back the transaction.
+
+For a workspace without workflows or unfinished attempts, owner task edits, claims, releases and completions use the existing domain rules with the requested task and agent. Pause, resume, budget and worker controls can update the header alone. Emergency and team commands retain full processing. The scheduler skips hydration only when there are no due entries, review or retention dates, or active or queued runs.
+
+A warm, exclusively held projection can apply the latest task revisions since its version, plus pause and limit changes. The engine updates search entries and summaries, and recalculates page boundaries when needed. A general save, an incompatible generation or an active reader triggers a fresh projection. This preserves immutable views for in-flight readers. Cold loads, complex mutations and complete exports still scale with workspace size. Reordering a list can rewrite its shifted suffix.

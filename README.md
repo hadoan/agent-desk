@@ -2,6 +2,8 @@
 
 Agent Desk is a local Windows workspace for people and AI assistants. Use the Demo runtime to try a deterministic workflow or Manual to prepare input and bring back a human-reviewed draft. All schedules start disabled. No login, telemetry, hosted database or model key is required. This is a local pilot. Apache-2.0 is a **candidate** pending owner approval. Do not redistribute yet.
 
+Upgrading an existing workspace? Follow the [schema 5 upgrade steps](docs/guide.md#upgrade-an-existing-desk-to-014) before opening it with 0.1.4.
+
 ## Start
 
 Use Windows x64, stable Rust MSVC, Visual Studio C++ tools, a Windows SDK, WebView2, Node 22 LTS, pnpm 10.26 and PowerShell 7. See [Windows prerequisites](https://v2.tauri.app/start/prerequisites/). Dependency installation and first builds need internet or cached packages. Runtime works offline.

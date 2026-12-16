@@ -69,7 +69,7 @@ Treat `page.next` and `page.token` as opaque strings. Pass the same workspace an
 
 After assembling a complete snapshot, send its token as `known` on a first-page request to check for changes. When `page.unchanged` is true, keep the complete local collections and refresh only the rolling events. Otherwise restart assembly from the new first page. Never supply both `known` and `cursor`.
 
-The engine caches one owner projection per Desk and checks the SQLite version on every page read. The first read after a write still decodes the stored workspace and builds the projection. The desktop uses indexed windows for common reads and retains full paging for Settings and editors with broader dependencies. Rendering and broker messages are bounded independently. Total resident data still scales with workspace size.
+The engine caches one owner projection per Desk and checks the SQLite version on every page read. A warm projection can apply task and control changes by revision. Cold reads and general writes require a projection rebuild. See [incremental storage](architecture.md#adr-6--incremental-sqlite-storage). The desktop uses indexed windows for common reads and retains full paging for editors with broader dependencies. Rendering and broker messages are bounded independently. Total resident data still scales with workspace size.
 
 ## Indexed workspace reads
 
@@ -81,9 +81,10 @@ The owner can use `state` with a `view` field instead of `page_size`. The two pr
 | search | Up to 50 matches across people, tasks, messages, runs, skills, visible notes, schedules, workflows and posts |
 | work, activity, memory | Up to 50 tasks, runs or notes respectively, including relevant list metadata |
 | task, note, run | An exact record with related data for its editor. Supply the record ID in `record` |
+| settings | Permissions, agent and skill identities, task references, active schedules, budgets, ticket and connection context, echo receipts and the latest retained event. Task details are included for active claims and ticket work. |
 | inbox, skills, workflows, outbox | A single collection for the selected screen, including pending decisions in the inbox |
 
-All arguments are strings. For the four 50-row views, send a zero-based nonnegative `offset` and an optional `query` of up to 1,024 UTF-8 bytes. The engine filters before slicing. Overshooting returns the last page. Secondary collections allow a query but no offset. Overview and details take neither. The following example reads a logical window, including any continuation parts, and collects its matching tasks.
+All arguments are strings. For the four 50-row views, send a zero-based nonnegative `offset` and an optional `query` of up to 1,024 UTF-8 bytes. The engine filters before slicing. Overshooting returns the last page. Secondary collections allow a query but no offset. Overview, Settings and details take neither. The following example reads a logical window, including any continuation parts, and collects its matching tasks.
 
 ~~~powershell
 $cli = '.\target\release\agentdesk.exe'

@@ -1,3 +1,10 @@
+# Local candidate 0.1.4
+
+- Store large workspace lists and maps as revisioned SQLite rows. Upgrade on write and keep full workspace backups portable.
+- Update individual tasks, controls and cached search results incrementally when the workspace permits it.
+- Read Settings and its latest activity event together without loading unrelated task pages.
+- Back up before upgrading. Schema 5 requires the new binaries for every process sharing the data directory.
+
 # Local candidate 0.1.3
 
 - Search workspace values through a local, generation-bound substring index.
