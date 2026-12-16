@@ -7,6 +7,7 @@ name = "adapters"
 version = "0.1.0"
 dependencies = [
  "command-group",
+ "getrandom 0.4.4",
  "reqwest 0.12.28",
  "serde",
  "serde_json",

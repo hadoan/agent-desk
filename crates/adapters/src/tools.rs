@@ -1,6 +1,8 @@
 //! Narrow, opt-in tools. All public methods are for a trusted composition root.
 //! Never obtain executable paths, grants or server addresses from model output.
-use crate::process::{exchange, read_limited};
+use crate::process::exchange;
+#[cfg(any(test,not(windows)))]
+use crate::process::read_limited;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -90,22 +92,27 @@ impl Registration {
             version: u8,
             draft: String,
         }
-        let dir = tempfile::tempdir().map_err(|_| "private_root")?;
         let body = crate::runtime::handoff(input)?;
-        exchange(
-            &mut self.command(dir.path())?,
-            cancel,
-            move |mut stdin, stdout| {
-                writeln!(stdin, "{body}").map_err(|_| "write")?;
-                drop(stdin);
-                let result: Answer =
-                    serde_json::from_str(&read_limited(stdout)?).map_err(|_| "invalid_response")?;
-                if result.version != 1 {
-                    return Err("version".into());
-                }
-                crate::runtime::import(&result.draft)
-            },
-        )
+        #[cfg(windows)]
+        let output = crate::native::exchange(&self.executable, &self.expected, body, cancel)?;
+        #[cfg(not(windows))]
+        let output = {
+            let dir = tempfile::tempdir().map_err(|_| "private_root")?;
+            exchange(
+                &mut self.command(dir.path())?,
+                cancel,
+                move |mut stdin, stdout| {
+                    writeln!(stdin, "{body}").map_err(|_| "write")?;
+                    drop(stdin);
+                    read_limited(stdout)
+                },
+            )?
+        };
+        let result: Answer = serde_json::from_str(&output).map_err(|_| "invalid_response")?;
+        if result.version != 1 {
+            return Err("version".into());
+        }
+        crate::runtime::import(&result.draft)
     }
 
     /// The caller passes a separate authorization callback. This is invoked
@@ -360,11 +367,19 @@ mod tests {
             .prefix("stdio fixture ")
             .tempdir()
             .unwrap();
+        let canary = dir.path().join("private.txt");
+        std::fs::write(&canary, "private fixture").unwrap();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let executable = dir
             .path()
             .join(format!("server{}", std::env::consts::EXE_SUFFIX));
         assert!(
             Command::new("rustc")
+                .env("AD_FIXTURE_PRIVATE", &canary)
+                .env(
+                    "AD_FIXTURE_PORT",
+                    listener.local_addr().unwrap().port().to_string()
+                )
                 .args(["--edition=2024", "tests/fixtures/server.rs", "-o"])
                 .arg(&executable)
                 .status()
@@ -374,6 +389,52 @@ mod tests {
         let hash = digest(&executable).unwrap();
         assert!(Registration::trusted(&executable, "invalid").is_err());
         let registered = Registration::trusted(&executable, &hash).unwrap();
+        #[cfg(windows)]
+        {
+            let probe = crate::native::exchange(
+                &executable,
+                &hash,
+                "isolation-probe".into(),
+                &AtomicBool::new(false),
+            )
+            .unwrap();
+            eprintln!("{probe}");
+            assert!(
+                ["10013", "10107"]
+                    .iter()
+                    .any(|e| probe.starts_with(&format!(
+                        "read=Some(5) write=Some(5) socket=Some({e}) child=Some("
+                    )))
+            );
+            listener.set_nonblocking(true).unwrap();
+            assert_eq!(
+                listener.accept().unwrap_err().kind(),
+                std::io::ErrorKind::WouldBlock
+            );
+            assert_eq!(
+                crate::native::exchange(
+                    &executable,
+                    &hash,
+                    "overflow".into(),
+                    &AtomicBool::new(false)
+                )
+                .unwrap_err(),
+                "output_limit"
+            );
+            let cancel = Arc::new(AtomicBool::new(false));
+            let signal = cancel.clone();
+            let t = thread::spawn(move || {
+                thread::sleep(Duration::from_millis(800));
+                signal.store(true, Ordering::Release)
+            });
+            let start = Instant::now();
+            assert_eq!(
+                crate::native::exchange(&executable, &hash, "stall".into(), &cancel).unwrap_err(),
+                "cancelled"
+            );
+            t.join().unwrap();
+            assert!(start.elapsed() < Duration::from_secs(8));
+        }
         let cancel = Arc::new(AtomicBool::new(false));
         assert_eq!(
             registered.draft("hello", &cancel).unwrap(),
