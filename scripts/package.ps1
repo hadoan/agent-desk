@@ -6,10 +6,12 @@ $env:CARGO_ENCODED_RUSTFLAGS= $flags -join $separator
 $env:CARGO_BUILD_JOBS='8'
 pnpm --dir apps/desktop exec tauri build --bundles nsis
 if($LASTEXITCODE){throw 'Windows packaging failed'}
-$target=(cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).target_directory
+$metadata=cargo metadata --locked --no-deps --format-version 1 | ConvertFrom-Json
+$target=$metadata.target_directory
+$version=($metadata.packages | Where-Object name -eq 'agentdesk-desktop').version
 if($LASTEXITCODE){throw 'Cargo metadata failed'}
 $exe=Join-Path $target 'release/agentdesk-desktop.exe'
-$installer=Join-Path $target 'release/bundle/nsis/Agent Desk_0.1.0_x64-setup.exe'
+$installer=Join-Path $target "release/bundle/nsis/Agent Desk_$($version)_x64-setup.exe"
 foreach($file in $exe,$installer){
   $bytes=[IO.File]::ReadAllBytes($file)
   foreach($text in [Text.Encoding]::ASCII.GetString($bytes),[Text.Encoding]::Unicode.GetString($bytes)){

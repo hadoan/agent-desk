@@ -168,7 +168,7 @@ fn bounded(text: &str) -> Outcome<String> {
     crate::runtime::import(text)
 }
 fn init() -> Value {
-    json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":VERSION,"capabilities":{},"clientInfo":{"name":"agentdesk","version":"0.1.0"}}})
+    json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":VERSION,"capabilities":{},"clientInfo":{"name":"agentdesk","version":env!("CARGO_PKG_VERSION")}}})
 }
 fn initialized() -> Value {
     json!({"jsonrpc":"2.0","method":"notifications/initialized"})

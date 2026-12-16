@@ -56,6 +56,7 @@ Invoke-StudyMemory memory-file scope=cpo format=markdown confirm=study
 Use `note-remove id=filter version=2 confirm=filter` only after deciding to remove this example. For private note text, pipe a JSON object of string fields into `agentdesk --workspace study action note --stdin` to avoid shell argument history.
 
 Verify the SQLite behavior with `cargo test --locked -p engine --test memory` and the editor interactions with `pnpm --dir apps/desktop exec vitest run --environment jsdom src/Memory.test.tsx`.
+
 ## Historical credentials
 
 The owner view, history, memory exports and new plaintext backups mask recognized credential markers in older notes and skill-check examples. A note with a credential-like identifier is omitted. Masked notes cannot supply context or summaries. A restored sanitized backup cannot recover omitted fields. The original workspace remains unchanged.

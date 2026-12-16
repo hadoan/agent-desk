@@ -106,5 +106,5 @@ emit(
 emit(
   "artifacts",
   artifacts,
-  "Local Windows x64 release files. Hashes cover complete files. Installer contents have not been independently unpacked.",
+  "Local Windows x64 release files. Hashes cover complete files. Use release-test.ps1 -Inspect to verify the embedded desktop separately.",
 );
