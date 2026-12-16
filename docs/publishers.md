@@ -6,6 +6,8 @@ Obtain the key and its association with the intended publisher through a separat
 
 Keep the digest with the review. Compare it with the actual package digest again if the file is reopened for import. Review the instructions, assets, license and requested tools before enabling a skill. Verification grants no permission, approval or execution rights.
 
+The verifier uses [ring’s Ed25519 verification interface](https://docs.rs/ring/0.17.14/ring/signature/static.ED25519.html). The signed message layout below is specific to Agent Desk.
+
 ## Detached manifest v1
 
 The manifest is one UTF-8 JSON object of at most 2,048 bytes including whitespace. All six fields are required exactly once. Unknown fields, nested credentials, embedded public keys and trailing data are rejected. The separate public key is exactly 64 lowercase hex characters encoding the raw 32-byte Ed25519 key.

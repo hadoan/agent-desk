@@ -15,6 +15,7 @@ if($IsWindows){
     Invoke-Verified cargo build --locked -p agentdesk-cli
     $target=(cargo metadata --locked --no-deps --format-version 1 | ConvertFrom-Json).target_directory
     if($LASTEXITCODE){throw 'Cargo metadata failed'}
+    Invoke-Verified pwsh -NoProfile -File scripts/replies.ps1 -Cli (Join-Path $target 'debug/agentdesk.exe')
     Invoke-Verified pwsh -NoProfile -File scripts/restricted.ps1 -Cli (Join-Path $target 'debug/agentdesk.exe')
     Invoke-Verified pwsh -NoProfile -File scripts/restricted.ps1 -Cli (Join-Path $target 'debug/agentdesk.exe') -Native
     Invoke-Verified pwsh -NoProfile -File scripts/restricted.ps1 -Cli (Join-Path $target 'debug/agentdesk.exe') -Native -ForceExit

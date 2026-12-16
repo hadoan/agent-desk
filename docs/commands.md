@@ -1,6 +1,6 @@
 # Version 1 command contract
 
-The [command declarations](../crates/contracts/src/commands.rs) are the source for 102 flat commands plus the nested team call. The first bracket lists required fields and the second lists optional fields. The [team contract](../crates/contracts/src/team.rs) enumerates 14 operations. All wire values inside args are strings. Existing hyphenated and underscored action spellings remain stable.
+The [command declarations](../crates/contracts/src/commands.rs) are the source for 103 flat commands plus the nested team call. The first bracket lists required fields and the second lists optional fields. The [team contract](../crates/contracts/src/team.rs) enumerates 14 operations. All wire values inside args are strings. Existing hyphenated and underscored action spellings remain stable.
 
 ```json
 {"workspace":"sample","action":"claim","args":{"agent":"cpo","task":"DEMO-1"}}
@@ -8,9 +8,38 @@ The [command declarations](../crates/contracts/src/commands.rs) are the source f
 
 The unique action tag selects a closed payload. The CLI accepts the same fields through the documented subcommands or `action NAME FIELD=VALUE`. For JSON, `action NAME --stdin` reads one fields object. Use one source per field. Unknown and repeated fields, missing required keys, nulls and non-string values fail. Raw CLI input is capped at 128 KiB. Command fields are limited to 40 entries and 128 KiB of combined keys and values. The team HTTP body has a separate 8 KiB limit.
 
-The Tauri bridge accepts a typed action and fields from the main window. React receives generated discriminated unions. The broker reads a typed CommandRequest inside the versioned frame. The raw Rust Request remains available to string-map clients and is validated before routing. The engine converts validated payloads into a routing enum and legacy field maps for existing domain validation and stable replay fingerprints. Historical event names and saved JSON remain strings. Replies still include JSON projections.
+The Tauri bridge accepts a typed action and fields from the main window. React receives generated discriminated unions. The broker reads a typed CommandRequest inside the versioned frame. The raw Rust Request remains available to string-map clients and is validated before routing. The engine converts validated payloads into a routing enum and legacy field maps for existing domain validation and stable replay fingerprints. Historical event names and saved JSON remain strings. All 104 actions have generated response types. Internal projections are checked before leaving the engine.
 
 Authorization is separate. Only the desktop handles Quit and desktop preferences. An authenticated worker must register through the worker path. The broker explicitly allows supported actions. Team identity and workspace come from enrollment. A recognized action grants no permission, and valid field names do not establish that a value, transition, budget, revision or consent is valid.
+
+## Results and errors
+
+A caller selects the command and its arguments. The [reply registry](../crates/contracts/src/responses/mod.rs) selects the result type. Rust matches every action explicitly. The desktop imports generated Responses and TeamResponses, so the selected command also determines the result of call and useRead. For example, state returns a Snapshot and next returns an array of Start. A successful verification of a publisher produces a PublisherProof. It does not import content.
+
+The local broker uses version 1 frames. It checks the response ID against the in-flight request and decodes each result using the original action and any shape-selecting arguments. For example, git-diff list=true expects a change list while a normal diff expects a patch. An empty array from reviews remains a review list. It cannot grant membership, confirm delivery or acknowledge a write. The team server projects a narrower set of fields from private run data. The client checks the selected operation, HTTPS response limits, object shape, version and unexpected credential echoes. Token counts above the safe integer range travel as decimal strings.
+
+The CLI keeps the default bare JSON success payload. Add `--envelope` to receive version, action, correlation and result. The action is the business operation or a CLI projection such as agent-list, logs, inbox-list or worker-once. Correlations identify individual responses, including repeated calls with the same logical run key. Use the durable receipt ID to identify a run across retries. The response reference is not a request key or an audit row ID.
+
+~~~powershell
+$cli = '.\target\release\agentdesk.exe'
+& $cli --json --envelope doctor
+& $cli --workspace sample --envelope action state
+pwsh -NoProfile -File scripts/replies.ps1 -Cli $cli
+~~~
+
+CLI usage errors exit 2. A rejected operation exits 1. Both write the [versioned fault](../crates/contracts/src/fault.rs) to stderr. Success writes only the payload to stdout and exits 0. Tauri rejects with the same fault shape. The team service keeps its HTTP status and returns the fault as JSON. Each fault has a stable code, reviewed message, version 1 and UUID reference. Match the code rather than parsing the human message. Treat invalid_response and reconcile as uncertain outcomes. Read current state before repeating an operation that may already have taken effect.
+
+| Example code | Operator response |
+| --- | --- |
+| invalid_fields | Check required and duplicate fields. |
+| refresh_required | Reload the affected item and review it again. |
+| denied | Check current role, membership and capability restrictions. |
+| invalid_publisher | Check the selected file and manifest against an independently trusted public key. |
+| invalid_certificate | Check the local workspace, enrolled device and pinned public certificate. |
+| budget_exceeded | Inspect the limits and outstanding reservations. |
+| offline | Recheck the service and the operation status before resubmitting. |
+
+Unrecognized internal reasons fall back to action_failed. No raw provider or parser diagnostic is included. Generated fault messages and codes are validated before the UI displays a reference. The Rust string-map compatibility methods and internal adapter errors are distinct from this public transport contract.
 
 ## Changing a command
 

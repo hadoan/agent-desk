@@ -1,0 +1,60 @@
+# Run in a child pwsh. Exercise public CLI responses without touching user data.
+param([string]$Cli='target/debug/agentdesk.exe')
+$ErrorActionPreference='Stop'
+$env:AGENTDESK_DATA_DIR=Join-Path ([IO.Path]::GetTempPath()) ("desk-replies-"+[guid]::NewGuid().ToString('N'))
+$refs=[Collections.Generic.HashSet[guid]]::new()
+
+function Invoke-ReplyCheck([string]$Action,[hashtable]$Fields=@{},[string]$Failure='') {
+    $PSNativeCommandUseErrorActionPreference=$false
+    $data=$Fields | ConvertTo-Json -Compress
+    $raw=$data | & $Cli --workspace replies --json --envelope action $Action --stdin 2>&1
+    $exitCode=$LASTEXITCODE
+    $body=($raw -join "`n") | ConvertFrom-Json
+    if($body.version -ne 1 -or !$refs.Add([guid]::ParseExact($body.correlation,'D'))){
+        throw "Invalid version or reused correlation on $Action"
+    }
+    $keys=($body.PSObject.Properties.Name | Sort-Object) -join ','
+    if($Failure){
+        if($exitCode -ne 1 -or $body.code -cne $Failure -or !$body.message -or
+            $keys -cne 'code,correlation,message,version' -or ($raw -join '').Contains('private-marker')){
+            throw "Unexpected error contract on $Action"
+        }
+        return
+    }
+    if($exitCode -ne 0 -or $body.action -cne $Action -or $keys -cne 'action,correlation,result,version'){
+        throw "Unexpected result on $Action ($($body.code))"
+    }
+    $body.result
+}
+
+# Public test vector in docs/publishers.md. No signing key is needed.
+$key='e3c5ed598a0078da8de942d188adee1e1b09d7a9ce15a4932d87541828197183'
+$manifest=@{
+    schema=1
+    publisher='demo-press'
+    version='1.2.3'
+    name='proof'
+    digest='175c14589afb8f0bac5a5e3c54e8179dcd5abc59b4fa632a31a9c7b66d98ce6f'
+    signature='d1035fdf84ac970df63c6cc4d1388c12576adabe2e609ab1af8b2bae806db1e3547d76252eeb19f54c294862c61bc1ddab4bdb4404814512127fe021fe4c1e04'
+}
+if((Invoke-ReplyCheck doctor).health -cne 'ok'){throw 'Unhealthy temporary root'}
+if(!(Invoke-ReplyCheck init @{template='blank'}).ok){throw 'Missing acknowledgement'}
+Invoke-ReplyCheck state @{actor='private-marker'} invalid_fields
+Invoke-ReplyCheck next @{id='private-marker'} not_found
+$null=Invoke-ReplyCheck skill @{id='source';text="---`nname: proof`ndescription: Check evidence.`n---`nRead the notes.`n"}
+$null=Invoke-ReplyCheck review-skill @{id='source';digest=$manifest.digest}
+$file=Invoke-ReplyCheck archive-skill @{id='source';digest=$manifest.digest;parent=$env:AGENTDESK_DATA_DIR}
+$check=@{archive=$file.path;manifest=($manifest | ConvertTo-Json -Compress);public_key=$key}
+$proof=Invoke-ReplyCheck verify-publisher $check
+if($proof.digest -cne $manifest.digest -or $proof.publisher -cne $manifest.publisher -or
+    $proof.key_fingerprint -cne '23d6e04f25ecc68e2ac5ea114957f44552fdf0bf93dd7e618187490c65ae6c33'){
+    throw 'Wrong proof'
+}
+$check.manifest=$check.manifest.Replace('demo-press','private-marker')
+Invoke-ReplyCheck verify-publisher $check invalid_publisher
+$null=Invoke-ReplyCheck skill @{id='checked';archive=$file.path;expected_digest=$proof.digest}
+$state=Invoke-ReplyCheck state
+if($state.skills.Count -ne 2 -or $state.skills[1].reviewed -or $state.skills[1].digest -cne $proof.digest -or $state.runs.Count){
+    throw 'Verification must not grant approval or start work'
+}
+"PASS $($refs.Count) versioned CLI replies / typed failures / publisher proof / separate unapproved import"

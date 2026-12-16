@@ -16,7 +16,7 @@ Choose **Open demo** and create a workspace. Select the shared calendar task on 
 
 ![Today in a synthetic workspace](docs/screens/today.jpg)
 
-See [typed commands](docs/commands.md), [local worker control](docs/broker.md), [portable skills](docs/skills.md) and [monetary limits](docs/spend.md). The [walkthrough](docs/guide.md) covers manual work, schedules, skills, recovery and the CLI. See [architecture and decisions](docs/architecture.md), [planning](docs/planning.md), [runtime matrix and extension guide](docs/providers.md), [engineering](docs/git.md), [team pilot](docs/team.md), [third-party review](THIRD_PARTY.md) and [implementation ledger](docs/implementation/status.md).
+See [typed commands, replies and faults](docs/commands.md), [local worker control](docs/broker.md), [portable skills](docs/skills.md) and [monetary limits](docs/spend.md). The [walkthrough](docs/guide.md) covers manual work, schedules, skills, recovery and the CLI. See [architecture and decisions](docs/architecture.md), [planning](docs/planning.md), [runtime matrix and extension guide](docs/providers.md), [engineering](docs/git.md), [team pilot](docs/team.md), [third-party review](THIRD_PARTY.md) and [implementation ledger](docs/implementation/status.md).
 
 ## Local operation and review
 
@@ -26,6 +26,10 @@ See [typed commands](docs/commands.md), [local worker control](docs/broker.md), 
 - [Role methods](docs/presets.md), [workspace memory](docs/memory.md) and [activity history](docs/activity.md) describe what travels with a template, what remains in the workspace and what the operator can export.
 - [Delivery comparison](docs/pilot.md) shows two 14-day periods with explicit measurement coverage.
 - [Optional MCP echo](docs/mcp.md) requires an administrator-managed profile, a separate credential and an exact owner decision. No automatic discovery or remote calls.
+
+## Skill publishers
+
+[Check a detached signature offline](docs/skills.md#verify-an-archive-before-import) using an independently trusted public key. The verified import checks the digest again and still requires review. Try the synthetic round trip with `pwsh -NoProfile -File scripts/replies.ps1 -Cli .\target\release\agentdesk.exe`.
 
 ## Recovery and review
 
@@ -44,4 +48,4 @@ The [Windows installer test guide](docs/release-test.md) describes the guarded g
 
 ## Roadmap
 
-Extend typed replies, native release tests, isolated native provider execution and external effect reconciliation. Keep all connections opt-in. Larger team databases, SSO, mobile clients and a community registry are later extensions.
+Extend native release tests, isolated native provider execution and external effect reconciliation. Keep all connections opt-in. Larger team databases, SSO, mobile clients and a community registry are later extensions.
