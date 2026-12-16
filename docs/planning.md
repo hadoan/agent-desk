@@ -70,7 +70,7 @@ if ($LASTEXITCODE) { throw 'Workflow rejected' }
 & $cli --workspace study action flow_advance id=flow-1 step=finding decision=done 'evidence=Question in sample brief'
 ```
 
-Inspect `action state` for the current board. Repeat with the next ready step and its evidence. Submit `approve` or `reject` for a gate. Only the authenticated local owner may make a gate decision. A manual non-gate step accepts `done`, `reject` or up to two `retry` outcomes. A `when` value of `rejected` waits for at least one rejected parent. `always` runs when all parents settle. Default success paths skip rejected branches. Pass the current `revision` to reject stale changes. Cancel with `action flow_cancel id=flow-1`. Each graph is pinned to one instance. To change it, start a new one.
+Inspect `action state` for the current board. Repeat with the next ready step and its evidence. Submit `approve` or `reject` for a gate. Only the authenticated local owner may make a gate decision. A manual non-gate step accepts `done`, `reject` or up to two `retry` outcomes. A `when` value of `rejected` waits for at least one rejected parent. `always` runs when all parents settle. Default success paths skip rejected branches. Pass the current `revision` to reject stale changes. Every human gate decision requires this field, including purely manual workflows. Cancel with `action flow_cancel id=flow-1`. Each graph is pinned to one instance. To change it, start a new one.
 
 ### Advance from local evidence
 

@@ -279,3 +279,7 @@ Verified the six contract tests including round trips and malformed fields, 13 p
 ## Workspace switch regressions · P2 / AD-04
 
 The first full migration verification passed 108 Rust and 88 frontend tests, including four new app-level switch scenarios. Delayed initial state, history, file, MCP and calendar responses stayed scoped. Search, duplicated entity IDs, unsaved settings and pagination were exercised with synthetic data and mocked IPC. Separate Windows login testing remains open. Repeat with pnpm --dir apps/desktop exec vitest run --environment jsdom src/Isolation.test.tsx.
+
+## Workflow recovery and owner decisions · P6 / AD-03, AD-09, AD-11
+
+Manual owner gates now require the current revision, as automated gates already did. Stored graphs reject out-of-order dependencies, duplicate identifiers and invalid gate owners before evaluation. The SQLite research scenario recorded evidence from research, marketing, product and engineering, reopened at the owner gate, rejected omitted and stale revisions and a role-only decision, then accepted one of two concurrent decisions. Reopening again preserved the completed flow without replay. Evidence was entered locally and no inference or external delivery occurred. Both cargo test --locked -p engine --test workflow tests and all 14 cargo test --locked -p planning tests passed.

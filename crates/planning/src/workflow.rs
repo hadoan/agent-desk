@@ -26,6 +26,7 @@ pub struct Board {
 pub struct Flow {
     pub id: String,
     pub name: String,
+    #[serde(deserialize_with = "stored_steps")]
     pub steps: Vec<Step>,
     pub status: FlowStatus,
     pub revision: u32,
@@ -118,6 +119,31 @@ pub struct Step {
     pub source_digest: String,
     #[serde(default)]
     pub recorded_by: String,
+}
+
+// Rehydrated graphs must satisfy the ordering assumed by refresh. Check
+// topology independently of current account status so an archived role
+// does not make its historical evidence unreadable.
+fn stored_steps<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<Step>, D::Error> {
+    let steps = Vec::<Step>::deserialize(d)?;
+    let mut seen = BTreeSet::new();
+    if !(1..=64).contains(&steps.len()) {
+        return Err(serde::de::Error::custom("invalid stored workflow size"));
+    }
+    for step in &steps {
+        let def = &step.def;
+        if !valid_id(&def.id)
+            || def.after.len() > 16
+            || def.after.iter().collect::<BTreeSet<_>>().len() != def.after.len()
+            || !def.after.iter().all(|id| seen.contains(id))
+            || !seen.insert(&def.id)
+            || step.failures.len() > 2
+            || (def.gate && (def.actor != "owner" || def.automation != Automation::Manual))
+        {
+            return Err(serde::de::Error::custom("invalid stored workflow step"));
+        }
+    }
+    Ok(steps)
 }
 
 impl StepDefinition {
@@ -395,6 +421,9 @@ impl Flow {
             .iter_mut()
             .find(|s| s.def.id == step && s.status == StepStatus::Ready)
             .ok_or("step not ready")?;
+        if s.def.gate {
+            required(args, "revision", 16)?;
+        }
         s.def.check(agents)?;
         if s.def.automation != Automation::Manual {
             return Err("automatic step requires verified evidence".into());
@@ -537,6 +566,10 @@ impl Board {
                 {
                     return Err("stale workflow".into());
                 }
+                let next_revision = f
+                    .revision
+                    .checked_add(1)
+                    .ok_or("workflow revision exhausted")?;
                 if action == contracts::Action::FlowCancel {
                     f.status = FlowStatus::Cancelled;
                 } else {
@@ -549,7 +582,7 @@ impl Board {
                         f.settle(ctx);
                     }
                 }
-                f.revision += 1;
+                f.revision = next_revision;
                 Ok(json!({"id":id,"revision":f.revision,"status":f.status}))
             }
             _ => self.apply_post(action, args, now),
@@ -573,6 +606,7 @@ mod tests {
         let args = Args::from([
             ("id".into(), "flow-1".into()),
             ("step".into(), step.into()),
+            ("revision".into(), b.flows[0].revision.to_string()),
             ("decision".into(), decision.into()),
             ("evidence".into(), "verified draft".into()),
         ]);
@@ -598,6 +632,21 @@ mod tests {
         .unwrap();
         b
     }
+    #[test]
+    fn stored_graph_rejects_reordered_edges_and_forged_gates() {
+        let saved = serde_json::to_value(create()).unwrap();
+        for (index, field, value) in [
+            (0, "after", json!(["review"])),
+            (2, "after", json!(["absent"])),
+            (4, "actor", json!("cmo")),
+            (2, "id", json!("marketing")),
+        ] {
+            let mut bad = saved.clone();
+            bad["flows"][0]["steps"][index][field] = value;
+            assert!(serde_json::from_value::<Board>(bad).is_err());
+        }
+    }
+
     #[test]
     fn restart_at_gate_resume_exactly_once() {
         let mut b = create();
