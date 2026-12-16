@@ -207,6 +207,17 @@ impl Desk {
             {
                 return Ok(result);
             }
+            if matches!(
+                a,
+                Action::PauseAll
+                    | Action::Resume
+                    | Action::WorkerStart
+                    | Action::WorkerStop
+                    | Action::Budget
+            ) && let Some(result) = self.update_header(&w, a, &args).await?
+            {
+                return Ok(result);
+            }
             if a == Action::WorkerStatus
                 && let Some(status) = self.row_worker_status(&w).await?
             {

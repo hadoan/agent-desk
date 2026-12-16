@@ -3,7 +3,70 @@
 //! path whenever either could participate.
 use super::*;
 
+pub(crate) struct Delta {
+    pub tasks: Vec<(usize, Task)>,
+    pub paused: bool,
+    pub limit: u32,
+}
+
 impl Desk {
+    // All supported commands overwrite exactly one scalar. Never route
+    // Emergency through this path: it also cancels runs and revokes slots.
+    pub(crate) async fn update_header(
+        &self,
+        w: &str,
+        action: Action,
+        args: &Args,
+    ) -> Answer<Option<Value>> {
+        let head: Option<(i64, String)> = sqlx::query_as(
+            "SELECT version,snapshot FROM spaces JOIN workspace_layout USING(slug)
+             WHERE slug=? AND task_safe=1",
+        )
+        .bind(w)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(err)?;
+        let Some((version, raw)) = head else {
+            return Ok(None);
+        };
+        let mut header: Value = serde_json::from_str(&raw).map_err(err)?;
+        let mut state = Company::default();
+        let time = (self.clock)();
+        let reply = state.apply(action, args, time, "owner")?;
+        match action {
+            Action::PauseAll | Action::Resume => {
+                header["data"]["paused"] = json!(state.data.paused)
+            }
+            Action::WorkerStart | Action::WorkerStop => header["worker"] = json!(state.worker),
+            Action::Budget => header["data"]["limit"] = json!(state.data.limit),
+            _ => return Err("invalid control".into()),
+        }
+        let mut tx = self.pool.begin().await.map_err(err)?;
+        let changed = sqlx::query(
+            "UPDATE spaces SET version=version+1,snapshot=? WHERE slug=? AND version=?",
+        )
+        .bind(header.to_string())
+        .bind(w)
+        .bind(version)
+        .execute(&mut *tx)
+        .await
+        .map_err(err)?;
+        if changed.rows_affected() != 1 {
+            return Err("version conflict, refresh and retry".into());
+        }
+        if matches!(action, Action::PauseAll | Action::Resume) {
+            sqlx::query("UPDATE workspace_layout SET paused=? WHERE slug=?")
+                .bind(state.data.paused)
+                .bind(w)
+                .execute(&mut *tx)
+                .await
+                .map_err(err)?;
+        }
+        Self::audit(&mut tx, w, version, "owner", action.name(), time).await?;
+        tx.commit().await.map_err(err)?;
+        Ok(Some(reply))
+    }
+
     pub(crate) async fn idle_tick(&self, w: &str) -> Answer<Option<Value>> {
         let paused: Option<bool> =
             sqlx::query_scalar("SELECT paused FROM workspace_layout WHERE slug=? AND idle=1")
@@ -115,19 +178,21 @@ impl Desk {
 
     // General commits advance task_base. Later edits and appends never
     // reorder tasks, so a single read can coalesce repeated edits by position.
-    pub(crate) async fn task_delta(
-        &self,
-        w: &str,
-        from: i64,
-        to: i64,
-    ) -> Answer<Option<Vec<(usize, Task)>>> {
+    pub(crate) async fn task_delta(&self, w: &str, from: i64, to: i64) -> Answer<Option<Delta>> {
         let mut tx = self.pool.begin().await.map_err(err)?;
-        let base:Option<i64>=sqlx::query_scalar(
-            "SELECT task_base FROM workspace_layout JOIN spaces USING(slug) WHERE slug=? AND version=?")
-            .bind(w).bind(to).fetch_optional(&mut *tx).await.map_err(err)?;
-        if base.is_none_or(|v| v > from) {
+        let header: Option<(bool, u32)> = sqlx::query_as(
+            "SELECT paused,json_extract(snapshot,'$.data.limit') FROM workspace_layout
+             JOIN spaces USING(slug) WHERE slug=? AND version=? AND task_base<=?",
+        )
+        .bind(w)
+        .bind(to)
+        .bind(from)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(err)?;
+        let Some((paused, limit)) = header else {
             return Ok(None);
-        }
+        };
         let rows:Vec<(i64,String)>=sqlx::query_as(
             "SELECT position,payload FROM workspace_records WHERE slug=? AND kind='tasks' AND revision>? ORDER BY position")
             .bind(w).bind(from).fetch_all(&mut *tx).await.map_err(err)?;
@@ -141,6 +206,10 @@ impl Desk {
                 ))
             })
             .collect::<Answer<Vec<_>>>()?;
-        Ok(Some(delta))
+        Ok(Some(Delta {
+            tasks: delta,
+            paused,
+            limit,
+        }))
     }
 }

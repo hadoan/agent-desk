@@ -490,3 +490,86 @@ async fn audit_failure_rolls_back_both_promotion_and_incremental_edits() -> Answ
     }
     Ok(())
 }
+
+#[tokio::test]
+async fn controls_do_not_resubmit_collections_and_cannot_skip_audit() -> Answer<()> {
+    let (root, d, db) = fixture().await?;
+    legacy(&d, &db, "lab", "blank", 135, None).await?;
+    save_header(&d, "lab").await?;
+    let reader = open(&root).await?;
+    let view = || json!({"view":"search","query":"original lab"});
+    let initial = call(&reader, "state", view()).await?;
+    let before = records(&db, "lab", "").await;
+    for table in ["workspace_records", "workspace_fields"] {
+        for op in ["INSERT", "UPDATE", "DELETE"] {
+            sqlx::query(&format!("CREATE TRIGGER reject_{table}_{op} BEFORE {op} ON {table} BEGIN SELECT RAISE(ABORT,'unexpected collection write'); END")).execute(&db).await.unwrap();
+        }
+    }
+    call(&d, "pause-all", json!({})).await?;
+    assert_eq!(d.tick("lab").await?, "paused");
+    call(&d, "budget", json!({"limit":"1234"})).await?;
+    let changed = call(&reader, "state", view()).await?;
+    assert_eq!(changed["limit"], 1234);
+    assert_eq!(changed["paused"], true);
+    assert_eq!(changed["tasks"], initial["tasks"]);
+    assert_ne!(changed["window"]["token"], initial["window"]["token"]);
+    call(&d, "worker-start", json!({"id":"one"})).await?;
+    assert_eq!(
+        call(&reader, "worker-status", json!({})).await?["worker"],
+        "one"
+    );
+    call(&d, "worker-stop", json!({})).await?;
+    assert!(call(&reader, "worker-status", json!({})).await?["worker"].is_null());
+    call(&d, "resume", json!({})).await?;
+    assert_eq!(d.tick("lab").await?, "idle");
+    let last = stored(&db, "lab").await;
+    assert!(call(&d, "budget", json!({"limit":"0"})).await.is_err());
+    sqlx::query("CREATE TRIGGER reject_control_audit BEFORE INSERT ON audit BEGIN SELECT RAISE(ABORT,'reject'); END").execute(&db).await.unwrap();
+    assert!(call(&d, "pause-all", json!({})).await.is_err());
+    assert_eq!(stored(&db, "lab").await, last);
+    assert_eq!(d.tick("lab").await?, "idle");
+    assert_same_rows(&before, &records(&db, "lab", "").await);
+    let restored = call(&open(&root).await?, "state", json!({})).await?;
+    assert_eq!(restored["limit"], 1234);
+    assert_eq!(restored["paused"], false);
+    Ok(())
+}
+
+#[tokio::test]
+async fn competing_normalized_claims_have_one_winner_and_one_audit_row() -> Answer<()> {
+    let (root, d, db) = fixture().await?;
+    legacy(&d, &db, "lab", "demo", 155, None).await?;
+    save_header(&d, "lab").await?;
+    let other = open(&root).await?;
+    let claim = |agent: &str| json!({"task":"item-10","agent":agent});
+    let (left, right) = tokio::join!(
+        call(&d, "claim", claim("cpo")),
+        call(&other, "claim", claim("cto"))
+    );
+    assert_ne!(left.is_ok(), right.is_ok());
+    let owner = if left.is_ok() { "cpo" } else { "cto" };
+    let audit: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM audit WHERE slug='lab' AND action='claim'")
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    assert_eq!(audit, 1);
+    let row = call(&d, "state", json!({"view":"task","record":"item-10"})).await?;
+    assert_eq!(row["tasks"][0]["owner"], owner);
+    assert!(
+        call(
+            &d,
+            "task",
+            json!({"id":"item-10","title":"takeover","owner":"owner"})
+        )
+        .await
+        .is_err()
+    );
+    assert!(call(&d, "release", claim("owner")).await.is_err());
+    call(&other, "release", claim(owner)).await?;
+    call(&d, "claim", claim("owner")).await?;
+    call(&d, "complete", claim("owner")).await?;
+    let after = call(&other, "state", json!({"view":"overview"})).await?;
+    assert_eq!(after["window"]["open_tasks"], 154);
+    Ok(())
+}

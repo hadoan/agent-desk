@@ -30,6 +30,7 @@ impl Desk {
         let pool = SqlitePool::connect_with(
             SqliteConnectOptions::new()
                 .filename(root.join("desk.sqlite"))
+                .foreign_keys(true)
                 .journal_mode(SqliteJournalMode::Wal)
                 .create_if_missing(true),
         )

@@ -265,9 +265,13 @@ impl Desk {
         .await
         .map_err(|e| e.message)?;
         while self
-            .load(w)
-            .await?
-            .is_some_and(|(c, _)| c.worker.as_ref() == Some(&id))
+            .call(Request {
+                workspace: w.into(),
+                action: "worker-status".into(),
+                args: Args::new(),
+            })
+            .await?["worker"]
+            == id
         {
             let _ = self.tick(w).await;
             tokio::time::sleep(std::time::Duration::from_secs(2)).await;

@@ -290,8 +290,10 @@ impl Desk {
             let next = generation.clone();
             *cache = tokio::task::spawn_blocking(move || -> Answer<Option<Arc<Projection>>> {
                 let projection = Arc::get_mut(&mut snapshot).ok_or("invalid snapshot")?;
+                projection.header["paused"] = json!(delta.paused);
+                projection.header["limit"] = json!(delta.limit);
                 Ok(projection
-                    .patch_tasks(delta, next, size)?
+                    .patch_tasks(delta.tasks, next, size)?
                     .then_some(snapshot))
             })
             .await
