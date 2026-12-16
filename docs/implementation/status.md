@@ -2,7 +2,7 @@
 
 Local delivery · main · Windows x64 · 2026-12-16. The scope was ALL. This ledger distinguishes working subsets from incomplete acceptance criteria. No live integrations, company checkouts or external writes were used. All examples and tests use synthetic data.
 
-See [current build evidence and remaining work](#incremental-persistence-release) at the end. Older builds are historical.
+See [current build evidence and remaining work](#cold-hydration-and-native-updates) at the end. Older builds are historical.
 
 ## First verified slice
 
@@ -14,7 +14,7 @@ Commit e9121c5 integrated the shell, commands and independent modules. Git 2.38.
 |---|---|---|---|
 | P0 Windows host, contracts, migrations, CLI | implemented and verified · native debug and release launch, schema 5 migration and health, generated request, reply and error bindings | pnpm --dir apps/desktop exec tauri dev and scripts/smoke.ps1 | clean machine installation |
 | P1 request, dispatch, review | implemented and verified · restart, exclusive claim, manual import, duplicate key and stale fingerprint tests. Demo simulated | cargo test -p engine -p agentdesk-cli | extend capability scopes to future live tools |
-| P2 desktop | implemented and verified · first run, Today, preview, approval, reopen, native publisher proof and safe error reference. The 0.1.2 native Work page displayed 50 of 10,003 tasks. Indexed navigation, partial reads, draft retention and the 0.1.4 Settings window passed with simulated IPC. German and Vietnamese task flows use simulated IPC | pnpm test and docs/screens | Windows system contrast and DPI matrix, full translation coverage and physical shortcut focus |
+| P2 desktop | implemented and verified · first run, Today, preview, approval, reopen, native publisher proof and safe error reference. The 0.1.2 native Work page displayed 50 of 10,003 tasks. 0.1.5 native checks covered pagination, claims, board, indexed search, draft retention and Settings refresh in an isolated WebView. German and Vietnamese task flows use simulated IPC | pnpm test and docs/screens | Windows system contrast and DPI matrix, full translation coverage and physical shortcut focus |
 | P3 knowledge | implemented and verified · folder hashing, same name across IDs, source drift, note isolation, pinned offline publisher proof, archive swap rejection and review | cargo test -p engine | managed trust and revocation, semantic improvement tests, redaction beyond notes and skill examples, secure disposal |
 | P4 adapters | simulated · provider decoders and offline HTTP streams. Real import-free module and Windows AppContainer fixture execution, stdio echo and process cancellation verified. MCP authorization tested offline | cargo test -p adapters | live loopback generation unverified. No verified vendor CLI or authorized paid provider dispatch |
 | P5 worker and calendar | implemented and verified · SQLite version fencing, DST, overnight, recovery and run-count ceiling | cargo test -p planning -p engine -p agentdesk-cli | actual sign-in test, automatic billing reconciliation and live tool runners |
@@ -29,7 +29,7 @@ Commit e9121c5 integrated the shell, commands and independent modules. Git 2.38.
 | ID | Evidence and limits |
 |---|---|
 | AD-01 | implemented and verified · created workspace and draft with native Tauri. No provider configured. No packet capture |
-| AD-02 | implemented and verified · CLI read desktop-created pending draft and shared worker rules. Shared Windows broker verified by live PID and access checks, including indexed search, incremental reads, record lookup, single-row task edits, multipart Settings and stale generation refusal |
+| AD-02 | implemented and verified · CLI read desktop-created pending draft and shared worker rules. Shared Windows broker verified by live PID and access checks, including indexed search, incremental reads, record lookup, single-row task edits, multipart Settings, stale generation refusal and native cross-client refresh |
 | AD-03 | implemented and verified · role-only principal denied and authenticated reviewer checked |
 | AD-04 | implemented and verified · two slugs, private notes and delayed mocked workspace switches across settings, activity, search, files and tools. Cross-workspace row isolation survived backup and restore. Foreign window tokens were rejected and private note markers excluded from indexed results. Windows session credential and certificate isolation verified across local slugs. Separate OS logins untested |
 | AD-05 | simulated · demo-cli and demo-local fixtures, no real model |
@@ -40,7 +40,7 @@ Commit e9121c5 integrated the shell, commands and independent modules. Git 2.38.
 | AD-10 | implemented and verified · bounded WebAssembly execution, concurrent monthly run count, cancelled command tree, late answer fencing. Concurrent monetary holds and preservation through restore verified. Paid dispatch gated |
 | AD-11 | implemented and verified · isolated restore, migration v1 and activity redelivery. Verified v1 upgrade, workflow restore and resume, grant reset, reauthorization, denial retention, clock rollback and no repeated slot. Schema 5 promotion, rollback on audit failure, row restore and return to inline storage passed. Future versions untested |
 | AD-12 | implemented and verified · server integration uses actual loopback HTTP, two claimants and authenticated reviewer. Expiry unit test, offline refusal and workspace-scoped Windows Credential Manager enrollment and negative authorization over pinned TLS passed |
-| AD-13 | implemented and verified · native startup and close, second launch restored original process, NSIS built. In-app Quit verified. 0.1.0 and 0.1.1 unpacked applications verified. Tray menu Quit and installed lifecycle deferred. The indexed screens and reduced Settings view have automated desktop coverage only |
+| AD-13 | implemented and verified · native startup and close, second launch restored original process, NSIS built. In-app Quit verified. 0.1.0 and 0.1.1 unpacked applications verified. Tray menu Quit and installed lifecycle deferred. Native indexed screens and reduced Settings passed in a separate test instance. Physical DPI and OS contrast remain open |
 | AD-14 | implemented and verified · tracked path review and synthetic screenshots. Initial release path scan found compiler home path. Rebuild and scan with scripts/package.ps1 before distribution. Direct release artifact scan and automated Git index review passed. Source notices and schema-validated CycloneDX reports generated. Final redistribution review pending |
 
 ## Native observations
@@ -555,4 +555,50 @@ Standalone and NSIS builds passed. After the standalone rebuild, packaging and i
 | CLI | 2717811C7F326DE75749E2C87105EB45D4F72E66A524BDE2F9DD81320B3DBD86 |
 | Team server | BBFFAE451A8249909066449D0547C1DCDC68732FE37335C23313D5DB3546C67E |
 
-**Resume here.** The previous interactive desktop session was still open and was left untouched. After it is closed, exercise 0.1.4 in a fresh temporary data root with the desktop workload. Check indexed navigation, a task change from another client, Settings refresh, keyboard focus, contrast and physical DPI in the native WebView. Current desktop evidence for those changes uses simulated IPC. Measure cold projection cost before changing the layout further. Keep the Windows Sandbox installer trial deferred. Native accessibility, translation coverage, separate logins, reboot, sign-in notifications and longer sleep and streaming trials are open. Real providers, remote integrations, customer pilots and multi-host deployment remain unverified. No new external access, installation, signing or publication was performed. License, repository owner, security contact, signing and third-party redistribution review remain owner decisions.
+**Historical follow-up.** The previous interactive desktop session was still open and was left untouched. After it is closed, exercise 0.1.4 in a fresh temporary data root with the desktop workload. Check indexed navigation, a task change from another client, Settings refresh, keyboard focus, contrast and physical DPI in the native WebView. Current desktop evidence for those changes uses simulated IPC. Measure cold projection cost before changing the layout further. Keep the Windows Sandbox installer trial deferred. Native accessibility, translation coverage, separate logins, reboot, sign-in notifications and longer sleep and streaming trials are open. Real providers, remote integrations, customer pilots and multi-host deployment remain unverified. No new external access, installation, signing or publication was performed. License, repository owner, security contact, signing and third-party redistribution review remain owner decisions.
+
+## Cold hydration and native updates
+
+2026-12-16 on local main. Unsigned Windows x64 candidate 0.1.5. The phase and AD tables above remain the ALL acceptance matrix. No new dependency, schema change, external service, install or publication.
+
+**Implementation.** Starting at fa6b2ce, ca653ce added the controlled cold-read comparison. 77be25c added ordered 512-row reads, direct task decoding and typed task projections. Reads for display skip the write-side digest pass. See [ADR 7](../architecture.md#adr-7--cold-workspace-reads). Full views still traverse the workspace, map collections still aggregate by kind, and initial search visits all indexed values. 263c3a1 fixed a stale run limit input discovered in native testing. 78a7315 extended the workload test. bb052c5 fixed read races observed during dispatch. A stale list, section or detail now requests the active overview after a short delay, joins an in-flight refresh and discards the obsolete read when the token advances. Write conflicts remain visible. Release commit da0235d includes the version and operating notes.
+
+**Process-cold benchmark.** On an Intel Core i7-12700K, 20 logical processors and 32 GiB of RAM, Python seeded copies of one normalized synthetic schema 5 database with 10,003 tasks and 19,271,821 source JSON bytes. Each view used one discarded warmup per executable and six alternating measurements per version. The process and engine were fresh for each read. File caches were warm. The final comparison ran after compilation, including CLI startup and response serialization. All JSON fields matched. The improvement applies to this workload.
+
+| Median elapsed | 0.1.4 | 0.1.5 | Reduction |
+| --- | ---: | ---: | ---: |
+| Overview | 256.0 ms | 168.2 ms | 34% |
+| Last task | 265.1 ms | 162.4 ms | 39% |
+
+**Native Windows evidence.** The previous interactive desktop stayed open. A separate release-profile Tauri build used a temporary identifier and title with the same application code, a private WebView profile and synthetic data directory. Each trial checked the broker PID. The packaged binary uses the production identifier and excludes the trial identifier. The packaged installer was inspected separately. See [reproduction steps](../desktop.md#extended-queue).
+
+- Today reflected a CLI edit without a manual refresh. Keyboard navigation reached Work page 201 of 201 and focused the pagination status. The list kept its page while a second client edited, claimed and appended records. It showed 10,001 through 10,004. Ctrl+K found both changed titles. Editing the two matching sets replaced the old result while preserving the query. A detail view opened the new task ID and criteria.
+- The initial native Settings trial exposed a stale input. The summary showed 847 and the untouched input still showed 1,000. After fixing it, a restart preserved the changes and both controls followed 847 to 625. An unsaved 626 remained while the summary moved to 740. After both values reached 626, the next change to 810 updated both. The regression test also checks retained focus.
+- High contrast and 200% in-app text rendered Work, Settings, Today and Activity in the WebView. Alt+2 and the board showed the latest rows. Two CLI claims and a completion put the corresponding cards into claimed and done. The navigation rail scrolled to Quit. These checks cover app appearance, not Windows forced colors or physical display scaling.
+- On one restart the window was observed by 587 ms, broker ownership by 1,088 ms and a CLI overview by 1,303 ms. A populated Today accessibility tree with the edited task, 10,004 open tasks and limit 847 was observed within 2.213 s including test harness startup. Closing to tray preserved the broker. Over 30.533 seconds paused in the tray the host consumed 46.875 ms of CPU time and peaked at 37,335,040 sampled private bytes, excluding WebView2 processes. A second launch restored the original process. In-app Quit exited the test instances.
+- Three offline rounds respected the eight-run and one-active-run-per-role limits. One request was cancelled in 29 ms. The desktop completed 23 drafts in 45,073 ms including polling and submitting subsequent rounds. The CLI made 208 bounded log reads with 25 distinct counts, maximum 42 ms. The final state had 120 events. Host private memory peaked at 13,672,448 bytes. Top-level data including SQLite sidecars changed from 620,616 to 4,681,376 bytes. Checkpoints affect these totals. No model or network wait was involved.
+- During that workload Activity briefly displayed a refresh error before recovering on the next poll. The new regression first failed with the old behavior. After the fix, an edit during Work navigation appeared within 1.101 seconds of starting the navigation check. On the final trial a second demo run was submitted immediately before opening Activity. It showed loading followed by both successful drafts pending review without a manual retry. All test desktop instances were closed.
+
+**Verification.** scripts/verify.ps1 exited 0 with 167 Rust passes, 156 frontend passes at that point, formatting, strict lint, locked dependencies, binding checks, calendar and broker smoke, both restricted runtimes, forced exit and cleanup. Two opt-in Windows tests passed separately for transient shortcut collision and session device enrollment. After the final read-race change, TypeScript, lint, all 157 frontend tests across 22 files and both desktop builds passed. The previous incremental experiment again measured a 37,112-byte WAL with one changed record, an unchanged 851-byte header, one audit entry, correct search and a cold restart. Both debug and release passed 22 CLI checks. The 0.1.4 to 0.1.5 CLI rehearsal preserved one pending review and its receipt. Source review passed with 256 tracked entries, 19 fixtures and three private terms. Four files passed release scanning, NSIS payload inspection passed and the CycloneDX reports validated with 416 source packages and four release files.
+
+~~~powershell
+cargo test --locked -p engine --test incremental --test pages --test windows
+pwsh -NoProfile -File scripts/verify.ps1
+python scripts/cold.py
+python scripts/incremental.py
+pwsh -NoProfile -File scripts/workload.ps1 -Cli .\target\release\agentdesk.exe -Rounds 3
+pwsh -NoProfile -File scripts/release-test.ps1 -Inspect
+pwsh -NoProfile -File scripts/release-test.ps1 -RehearseCli -BaselineRoot .\target\baseline-0.1.4
+pwsh -NoProfile -File scripts/artifacts.ps1
+node scripts/sbom.mjs
+~~~
+
+| 0.1.5 artifact | SHA-256 |
+| --- | --- |
+| Agent Desk_0.1.5_x64-setup.exe | 6AF294627566619B79C8610745EFDA20BFB32FC27603625A9A1431268CB67311 |
+| Desktop inside NSIS | 2DBF2D7FD2ABCF30D7E9C0E177C3BE3CBEE87CE2E60AAB75B457E2996E891E99 |
+| Standalone desktop | 09D0BDCF0D135B3A3C5C1C18B77D1D350CF98BE0AB09A288E2D2B5E8A14D392D |
+| CLI | B8947100F46E0939424FF21EE3DAAA35E1D9807A7DCFA9CAA3106275FF5EFC0B |
+| Team server | CE2A9FB41BD792ED866EBDAFB9597F0CF0A7CA501303E9767B363699FE828396 |
+
+**Resume here.** Keep the Windows Sandbox installer lifecycle deferred. Further local performance work can target loading only the rows required for a cold task detail or dashboard while retaining the current generation, redaction and summary checks. Windows forced colors, physical DPI, screen reader, separate logins, sign-in notifications, actual sleep and reboot and complete localization remain open. The queue workload measures local activity polling. Live streaming providers, remote integrations, multi-host team deployment and real pilot evidence remain unverified. No customer accounts or workspaces were accessed. Owner decisions remain on license approval, repository ownership, security contact, signing and third-party redistribution review.
