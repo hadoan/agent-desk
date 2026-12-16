@@ -55,7 +55,7 @@ pub(super) struct Parts {
     paused: bool,
 }
 
-pub(super) fn split(state: &Company) -> Answer<(String, Option<Parts>)> {
+pub(super) fn split(state: &Company, basis: Option<&Basis>) -> Answer<(String, Option<Parts>)> {
     let mut root = serde_json::to_value(state).map_err(err)?;
     let records = ARRAYS
         .iter()
@@ -78,6 +78,13 @@ pub(super) fn split(state: &Company) -> Answer<(String, Option<Parts>)> {
             _ => return Err(INVALID.into()),
         };
         counts.insert(name(path).into(), count);
+        // Do this outside the write transaction. An unrelated operation
+        // should not send every large collection back through SQLite.
+        if let Some(hash) = basis.and_then(|b| b.hashes.get(name(path)))
+            && *hash == digest(serde_json::to_vec(&value).map_err(err)?)
+        {
+            continue;
+        }
         values.insert(name(path), value);
     }
     let task_safe =
@@ -193,7 +200,8 @@ pub(super) async fn read(
     w: &str,
     body: &str,
     counts: &str,
-) -> Answer<Company> {
+) -> Answer<(Company, BTreeMap<String, String>)> {
+    let mut hashes = BTreeMap::new();
     let mut root: Value = serde_json::from_str(body).map_err(err)?;
     let mut counts: Counts = serde_json::from_str(counts).map_err(err)?;
     // Aggregate already encoded values in storage order, preserving integer
@@ -224,16 +232,19 @@ pub(super) async fn read(
         if !slot.is_null() {
             return Err(INVALID.into());
         }
-        let (value, n) = if ARRAYS.contains(&path) {
-            let rows: Vec<Value> =
-                serde_json::from_str(&format!("[{}]", arrays.remove(kind).unwrap_or_default()))
-                    .map_err(err)?;
+        let is_list = ARRAYS.contains(&path);
+        let raw = if is_list {
+            format!("[{}]", arrays.remove(kind).unwrap_or_default())
+        } else {
+            format!("{{{}}}", fields.remove(kind).unwrap_or_default())
+        };
+        hashes.insert(kind.to_owned(), digest(&raw));
+        let (value, n) = if is_list {
+            let rows: Vec<Value> = serde_json::from_str(&raw).map_err(err)?;
             let n = rows.len();
             (Value::Array(rows), n)
         } else {
-            let map: serde_json::Map<String, Value> =
-                serde_json::from_str(&format!("{{{}}}", fields.remove(kind).unwrap_or_default()))
-                    .map_err(err)?;
+            let map: serde_json::Map<String, Value> = serde_json::from_str(&raw).map_err(err)?;
             let n = map.len();
             (Value::Object(map), n)
         };
@@ -245,5 +256,5 @@ pub(super) async fn read(
     if !counts.is_empty() || !arrays.is_empty() || !fields.is_empty() {
         return Err(INVALID.into());
     }
-    serde_json::from_value(root).map_err(err)
+    Ok((serde_json::from_value(root).map_err(err)?, hashes))
 }

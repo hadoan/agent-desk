@@ -33,6 +33,7 @@ pub type Args = BTreeMap<String, String>;
 pub struct Desk {
     pool: SqlitePool,
     pages: pages::Cache,
+    basis: store::BasisCache,
     startup_cleanup: Value,
     root: PathBuf,
     clock: fn() -> i64,

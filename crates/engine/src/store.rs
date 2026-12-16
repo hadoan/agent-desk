@@ -1,6 +1,16 @@
 mod records;
 mod task;
 use super::*;
+use std::sync::{Arc, Mutex};
+
+// One bounded hint per Desk. A cache miss or concurrent read can only
+// cause extra comparisons. The durable SQL version still fences the write.
+pub(crate) type BasisCache = Arc<Mutex<Option<Arc<Basis>>>>;
+pub(crate) struct Basis {
+    slug: String,
+    version: i64,
+    hashes: BTreeMap<String, String>,
+}
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode};
 impl Desk {
     pub(crate) async fn drain(&self) -> Answer<()> {
@@ -44,6 +54,7 @@ impl Desk {
             clock,
             startup_cleanup,
             pages: Default::default(),
+            basis: Default::default(),
         })
     }
     pub(crate) async fn cleanup_native(root: &std::path::Path) -> Value {
@@ -89,7 +100,15 @@ impl Desk {
             return Ok(None);
         };
         let mut state: Company = if let Some(counts) = counts {
-            records::read(&mut tx, w, &body, &counts).await?
+            let (state, hashes) = records::read(&mut tx, w, &body, &counts).await?;
+            if let Ok(mut cache) = self.basis.lock() {
+                *cache = Some(Arc::new(Basis {
+                    slug: w.to_owned(),
+                    version: v,
+                    hashes,
+                }));
+            }
+            state
         } else {
             serde_json::from_str(&body).map_err(err)?
         };
@@ -140,7 +159,13 @@ impl Desk {
         // Display events come from the retained audit window on read. Do not
         // duplicate stale event copies in new workspace snapshots or backups.
         state.data.events.clear();
-        let (body, parts) = records::split(state)?;
+        let basis = self
+            .basis
+            .lock()
+            .ok()
+            .and_then(|b| b.clone())
+            .filter(|b| b.slug == w && b.version == v);
+        let (body, parts) = records::split(state, basis.as_deref())?;
         let mut packages = Vec::new();
         for package in &state.pending_packages {
             package.validate()?;

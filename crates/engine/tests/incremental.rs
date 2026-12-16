@@ -573,3 +573,38 @@ async fn competing_normalized_claims_have_one_winner_and_one_audit_row() -> Answ
     assert_eq!(after["window"]["open_tasks"], 154);
     Ok(())
 }
+
+#[tokio::test]
+async fn general_write_skips_untouched_collections_before_upsert() -> Answer<()> {
+    let (_root, d, db) = fixture().await?;
+    legacy(&d, &db, "lab", "blank", 135, None).await?;
+    save_header(&d, "lab").await?;
+    sqlx::query("CREATE TRIGGER reject_resend BEFORE INSERT ON workspace_records
+        WHEN NEW.kind IN ('tasks','agents') BEGIN SELECT RAISE(ABORT,'unchanged array resubmitted'); END")
+        .execute(&db).await.unwrap();
+    add_note(&d, "one", "Keep me").await?;
+    let data = call(&d, "state", json!({})).await?;
+    assert_eq!(data["tasks"].as_array().unwrap().len(), 135);
+    assert_eq!(data["notes"][0]["id"], "one");
+    Ok(())
+}
+
+#[tokio::test]
+async fn restoring_small_backup_clears_the_promoted_layout() -> Answer<()> {
+    let (root, d, db) = fixture().await?;
+    legacy(&d, &db, "lab", "blank", 126, None).await?;
+    let saved = call(&d, "backup", json!({})).await?;
+    call(&d, "task", json!({"id":"tail","title":"extra"})).await?;
+    add_note(&d, "later", "remove on restore").await?;
+    assert!(layout(&db).await.is_some());
+    assert!(!fields(&db).await.is_empty());
+    call(&d, "restore", json!({"id":saved["id"],"confirm":"lab"})).await?;
+    assert!(layout(&db).await.is_none());
+    assert!(fields(&db).await.is_empty());
+    assert!(records(&db, "lab", "").await.is_empty());
+    drop(d);
+    let restored = call(&open(&root).await?, "state", json!({})).await?;
+    assert_eq!(restored["tasks"].as_array().unwrap().len(), 126);
+    assert_eq!(restored["notes"], json!([]));
+    Ok(())
+}
