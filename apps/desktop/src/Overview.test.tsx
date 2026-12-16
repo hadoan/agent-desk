@@ -97,8 +97,13 @@ function reply(scope: string, token: string, record = ""): Snapshot {
   } else if (scope === "work") {
     s.tasks = [task];
   } else if (scope === "task") {
-    s.tasks = [task];
-    s.agents = [agentFixture("editor")];
+    s.tasks = token === first ? [task] : [{
+      ...task,
+      title: "Revised calendar",
+      owner: "reviewer",
+      criteria: "Verify updated scope",
+    }];
+    s.agents = [agentFixture("editor"), agentFixture("reviewer")];
     s.runs = [completed];
   } else if (scope === "run") {
     if (record === "manual") {
@@ -162,6 +167,8 @@ function mount({
       typeof request.args !== "object"
     )
       throw Error("Invalid request");
+    if (request.action === "preview")
+      return { input: "Old instructions", runtime: "manual", plan: "old-plan" };
     if (request.action === "note") throw faultFixture("refresh_required");
     if (request.action !== "state") throw Error("Unexpected action");
     const args = request.args;
@@ -294,6 +301,31 @@ it("loads Work and the selected task incrementally, opening related run metadata
     request({ view: "run", known: first, record: "r1" }),
   );
   expect(new Set(reads)).toEqual(new Set(["overview", "work", "task", "run"]));
+});
+
+it("updates open task details, preserves handoff text and retires an old preview", async () => {
+  const { refresh } = mount();
+  await click("Work");
+  await click(/Review calendar/);
+  const dialog = within(await screen.findByRole("dialog"));
+  fireEvent.click(await dialog.findByRole("button", { name: /Preview/ }));
+  await dialog.findByText("Old instructions");
+  fireEvent.click(dialog.getByText("Hand off", { selector: "summary" }));
+  const note = dialog.getByLabelText(/Message/);
+  fireEvent.change(note, { target: { value: "Not sent" } });
+  await refresh();
+  await dialog.findByText(/Revised calendar/);
+  expect(dialog.getByText("Verify updated scope")).toBeTruthy();
+  expect(dialog.getByDisplayValue("Not sent")).toBe(note);
+  expect(dialog.getByDisplayValue("reviewer")).toBeTruthy();
+  expect(dialog.queryByText("Old instructions")).toBeNull();
+  expect(dialog.queryByText("Run now")).toBeNull();
+  expect(ipc).toHaveBeenCalledWith(
+    "desk",
+    request({ view: "task", known: second, record: task.id }),
+  );
+  fireEvent.click(dialog.getByRole("button", { name: "Edit" }));
+  expect(await screen.findByDisplayValue("Revised calendar")).toBeTruthy();
 });
 
 it("pins the note editor version across an overview refresh and reloads the next opening", async () => {

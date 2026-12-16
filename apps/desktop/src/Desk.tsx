@@ -528,13 +528,15 @@ function PanelEditor(props: ComponentProps<typeof Editor>) {
   const t = useText();
   const { workspace, panel, s } = props;
   const [opening] = useState(s.window?.token);
-  const token =
-    panel.kind === "run" &&
-    ["queued", "running", "supervising", "retry_wait"].includes(
-      panel.record.status,
-    )
-      ? s.window?.token
-      : opening;
+  // A task inspection tracks new claims and edits. The separate edit form,
+  // note revisions and human review evidence stay bound to the opening data.
+  const live =
+    panel.kind === "work" ||
+    (panel.kind === "run" &&
+      ["queued", "running", "supervising", "retry_wait"].includes(
+        panel.record.status,
+      ));
+  const token = live ? s.window?.token : opening;
   const detail =
     !!token &&
     (panel.kind === "run" ||
@@ -557,5 +559,16 @@ function PanelEditor(props: ComponentProps<typeof Editor>) {
         {t("Loading…")}
       </p>
     );
+  if (panel.kind === "work" && record.data) {
+    return (
+      <fieldset disabled={record.isPlaceholderData} aria-busy={record.isPlaceholderData}>
+        <Editor
+          {...props}
+          panel={{ kind: "work", record: record.data.tasks[0] }}
+          s={record.data}
+        />
+      </fieldset>
+    );
+  }
   return <Editor {...props} s={source?.data ?? s} />;
 }

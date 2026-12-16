@@ -303,11 +303,15 @@ function Work({
   save,
 }: { record: Task } & Pick<Props, "workspace" | "s" | "open" | "save">) {
   const t = useText();
-  const [agent, pick] = useState(
-    a.owner || s.agents.find((x) => x.kind === "agent")?.id || "",
-  );
+  const [choice, pick] = useState("");
+  const agent = a.owner || s.agents.find((x) => x.id === choice)?.id ||
+    s.agents.find((x) => x.kind === "agent")?.id || "";
   const person = s.agents.find((x) => x.id === agent);
-  const [preview, show] = useState<Responses["preview"]>();
+  const [inspected, show] = useState<{
+    token?: string;
+    result: Responses["preview"];
+  }>();
+  const preview = inspected?.token === s.window?.token ? inspected?.result : undefined;
   const [error, fail] = useState<unknown>();
   const [key] = useState(() => crypto.randomUUID());
   const args = { agent, task: a.id };
@@ -318,13 +322,14 @@ function Work({
     show(undefined);
     fail(undefined);
     try {
-      show(
-        await call(workspace, "preview", {
+      show({
+        token: s.window?.token,
+        result: await call(workspace, "preview", {
           ...args,
           runtime: person?.runtime ?? "",
           key,
         }),
-      );
+      });
     } catch (e) {
       fail(e);
     } finally {

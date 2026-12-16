@@ -391,7 +391,7 @@ export function useRecord(
   return useQuery<Snapshot>({
     queryKey: [workspace, "detail", token, view, record],
     placeholderData: (previous, last) =>
-      view === "run" &&
+      (view === "run" || view === "task") &&
       last?.queryKey[0] === workspace &&
       last.queryKey[3] === view &&
       last.queryKey[4] === record
@@ -409,6 +409,8 @@ export function useRecord(
       if (
         data.window?.token !== token ||
         data.window.scope !== view ||
+        (view === "task" &&
+          (data.tasks.length !== 1 || data.tasks[0].id !== record)) ||
         data.board.workspace !== workspace
       )
         invalid();
