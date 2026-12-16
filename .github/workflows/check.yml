@@ -5,6 +5,7 @@ permissions:
 jobs:
   windows:
     runs-on: windows-latest
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
         with:
@@ -13,14 +14,24 @@ jobs:
         with:
           node-version: 22
       - run: corepack enable
+      - name: Validate release safeguards without installing
+        run: pwsh -NoProfile -File scripts/release-test.ps1 -SelfTest
       - run: pwsh -File scripts/verify.ps1 -Package
+      - name: Verify packaged executable metadata and hashes
+        run: pwsh -NoProfile -File scripts/release-test.ps1 -Inspect
+      - name: Check packaged desktop for private build paths
+        run: pwsh -NoProfile -File scripts/artifacts.ps1 -DesktopOnly
+      - name: Detect lockfile and binding changes
+        run: git diff --exit-code -- Cargo.lock pnpm-lock.yaml apps/desktop/src/generated.ts
       - run: pnpm audit --prod
       - run: cargo install cargo-deny --locked
       - run: cargo deny check advisories licenses
   headless:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - run: cargo test --locked -p engine -p agentdesk-cli -p planning
+      - run: cargo build --locked -p agentdesk-cli -p agentdesk-team-server
+      - run: cargo test --locked -p engine -p agentdesk-cli -p planning -p agentdesk-team-server

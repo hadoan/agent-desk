@@ -214,3 +214,7 @@ Windows native runs now journal the stage, image and profile under the private d
 - cargo test --locked -p adapters --lib passed 23 tests including seven recovery cases. Strict adapter and engine Clippy passed.
 - pwsh -NoProfile -File scripts/restricted.ps1 -Native -ForceExit -WaitForLease passed. The script terminated only its own synthetic broker. Windows terminated the child. The stage and profile survived the crash, disappeared on restart and remained absent after another restart. After the 105-second lease, one run remained failed with two attempts (handoff and native execution), no replay.
 - This used a disposable application root and temporary AppContainer on the Windows host. It did not simulate sudden disk power loss or a machine reboot. Recovery covers newly journaled resources only. Legacy or unverifiable artifacts require separate review.
+
+## Windows lifecycle safeguards · P10 / AD-11, AD-13, AD-14
+
+scripts/release-test.ps1 -SelfTest and -Inspect passed on the prior 0.1.0 artifacts with both PowerShell 7 and Windows PowerShell 5.1. A guarded attended guest harness verifies installation, relaunch, optional earlier-version upgrade and data preservation across uninstall. CI now covers the offline guards, metadata, artifact path and lockfile checks. No disposable Windows Sandbox, VM command or earlier distinct version is available here. No actual installation, upgrade or uninstallation occurred. Hosted CI remains unverified. See docs/release-test.md.
