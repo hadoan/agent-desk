@@ -238,3 +238,7 @@ Eight runtime tests including 70 synthetic HTTP/1.1 exchanges exercised fixed-pa
 ## Skill improvement and offline rollback · P3 / AD-06, AD-11
 
 Proposal examples bind to a finished run, stable skill ID, active base and proposed digest. A check must match the instruction body independently of the example or header. Approval rechecks the proposal and invalidates unfinished work and unfulfilled decisions. Restore uses an explicitly confirmed previously reviewed snapshot. Backups with mismatched package metadata or reviewed text are refused. Three skill review tests plus 13 office tests and eight focused desktop tests passed. See docs/skills.md. Literal checks do not establish semantic quality.
+
+## Windows source notices · P10 / AD-14
+
+Generated the local review bundle under target/release/notices from the refreshed inventory. The initial local scan left packages without root license files. Added nested LICENSES handling and digest-pinned upstream sources for omitted files. node scripts/notices.mjs --fetch and a subsequent offline node scripts/notices.mjs both reported 408 Rust packages, 758 notice references, 282 distinct texts and zero missing packages. See THIRD_PARTY.md. These materials do not constitute owner approval or a redistribution clearance.

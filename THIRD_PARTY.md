@@ -37,3 +37,19 @@ if ($LASTEXITCODE) {throw 'artifact review failed'}
 ~~~
 
 Use -DesktopOnly when only the installer and desktop have been built. The check looks for known machine paths and a limited set of secret patterns in direct binary bytes, including both UTF-16LE alignments. It prints each SHA-256. It cannot certify the absence of sensitive content or inspect compressed payloads. Complete installer and license review before redistribution.
+
+## Windows source notice bundle
+
+After refreshing the Cargo and frontend inventories above, run these commands from the project root.
+
+~~~powershell
+node scripts/notices.mjs --fetch
+if ($LASTEXITCODE) {throw 'source notice collection failed'}
+node scripts/notices.mjs
+if ($LASTEXITCODE) {throw 'offline notice replay failed'}
+Get-Content target/release/notices/missing.tsv
+~~~
+
+The default run reads only installed package files and the local hash cache. The opt-in fetch reads a small set of public upstream license files for crates whose published packages omit root licenses. The file [notice-sources.json](scripts/notice-sources.json) pins repositories, original release commits, filenames and SHA-256 values. The collector matches those commits to Cargo package provenance. For selectors it includes the [Mozilla Public License 2.0 text](https://www.mozilla.org/media/MPL/2.0/index.815ca599c9df.txt) referenced in the package source. No provider, credential or application setting is involved.
+
+Under target/release/notices, rust.txt contains grouped source notices, sources.tsv lists provenance and byte hashes, missing.tsv flags crates without a collected license file, and frontend.txt contains frontend notices. An empty missing list reports file coverage only. Review exact component inclusion, attribution and distribution terms separately. This directory also covers build-time and test dependencies. It is a local review artifact outside the installer.
