@@ -7,7 +7,7 @@
     "type": "git",
     "url": "https://github.com/hadoan/agent-desk"
   },
-  "version": "0.1.8",
+  "version": "0.1.9",
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 1420 --strictPort",

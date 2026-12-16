@@ -1,3 +1,10 @@
+# Local candidate 0.1.9
+
+- Open unfiltered Activity pages and individual runs without loading unrelated history in normalized workspaces.
+- Keep the matching attempt and transmission on each list row. Open the run for all attempts and reviewed skill evidence.
+- Freeze the result and decision fingerprint when a live run reaches review. Reject replies for other runs and show stale-read errors.
+- Build the attempt index in schema 8. Back up before upgrading all processes together.
+
 # Local candidate 0.1.8
 
 - Load only actionable run and message bodies for Today in normalized workspaces. Keep older decisions visible when later runs supersede failures.

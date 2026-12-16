@@ -1,10 +1,10 @@
 # Operating the local desk
 
-## Upgrade an existing desk to 0.1.8
+## Upgrade an existing desk to 0.1.9
 
 Pause dispatch and let active work settle. Use the existing CLI to run `backup` for each workspace and keep the backup files private. Stop the headless worker, use Quit in the desktop and stop any team process using the same data. Keep an offline copy of the closed data directory before changing versions.
 
-Use the new version for every process accessing that directory. Run `doctor` and check for schema 7 and healthy storage. The new indexes track pending or manual runs, failures and unread messages. First open scans existing run and message records. Upgrades from versions before 0.1.7 also build task summaries and indexes for run and field lookups. Allow time and free disk space for this one-time step. Inline workspaces still switch to row storage on a successful large write. Verify pending reviews and schedules before resuming. Never point an older binary at the upgraded directory. To roll back, use the matching old binaries and a separate copy of the pre-upgrade data. Later changes will be absent from that copy.
+Use the new version for every process accessing that directory. Run `doctor` and check for schema 8 and healthy storage. The first open indexes attempt records by run and attempt number. Upgrades from versions before 0.1.8 also index pending or manual runs, failures and unread messages. Upgrades from versions before 0.1.7 also build task summaries and indexes for run and field lookups. Allow time and free disk space for this one-time step. Inline workspaces still switch to row storage on a successful large write. Verify pending reviews and schedules before resuming. Never point an older binary at the upgraded directory. To roll back, use the matching old binaries and a separate copy of the pre-upgrade data. Later changes will be absent from that copy.
 
 ## Try a task
 
@@ -19,6 +19,12 @@ Run now creates one receipt. The tray worker handles queued work. Open Inbox to 
 Choose Blank to start from scratch. Create a skill, approve its digest, then create an agent in Agents. Human seats in Organization are records only. Use a separate verified team enrollment for shared access. Choose Manual for a real handoff. Create work, claim it for that agent and preview it. Copy only authorized input from the manual run to the chosen destination. Enter the returned plain-text result, review and decide. Any provider costs and terms are the operator's responsibility.
 
 ![Organization chart in a maximized Windows window](screens/organization.jpg)
+
+## Inspect a run
+
+Open **Activity** to browse the latest runs first. Use the page number to jump through long histories. Each row shows the matching attempt when available. Open a row to inspect retries, the result, destination, transmission evidence and the review fingerprint. Reviewed skill evidence follows the binding recorded for the run.
+
+An active run follows worker updates until its result is ready. The review panel then holds that version so a later edit cannot replace the text under review. If the panel reports a stale read or the decision fails after a concurrent edit, close it, reopen the run and review the current result before deciding. A decision does not send anything externally.
 
 ## CLI
 

@@ -102,7 +102,7 @@ if ($LASTEXITCODE) { throw 'Desktop workload failed' }
 
 ### Large-workspace check
 
-With a verified 0.1.6 CLI at `target/baseline-0.1.6/agentdesk.exe` and a candidate in `target/release`, run `python scripts/cold.py` from the repository root. This optional comparison warms file caches, alternates fresh CLI processes and compares all fields of overview, last-task and late Work page replies. The two workspaces start as copies of one normalized schema 5 synthetic database. The script checks the candidate migration to schema 7 and reports first and repeat health checks separately. Add `--control` to run 0.1.6 against itself. The test does not flush the Windows file cache or measure time spent rendering the WebView.
+With a verified 0.1.6 CLI at `target/baseline-0.1.6/agentdesk.exe` and a candidate in `target/release`, run `python scripts/cold.py` from the repository root. This optional comparison warms file caches, alternates fresh CLI processes and compares all fields of overview, last-task and late Work page replies. The two workspaces start as copies of one normalized schema 5 synthetic database. The script checks the candidate migration to schema 8 and reports first and repeat health checks separately. Add `--control` to run 0.1.6 against itself. The test does not flush the Windows file cache or measure time spent rendering the WebView.
 
 For a visual check, in a fresh PowerShell session with an isolated desktop build, use the following commands. Quit the test instance before reusing its executable. The fixture starts paused and has no enabled schedules.
 
@@ -141,3 +141,36 @@ if ($LASTEXITCODE -or $status.broker_pid -ne $app.Id) { throw 'Wrong broker' }
 ~~~
 
 Today should start with four open tasks, three decisions, three unread messages and one failure. Check that the Inbox badge drops from six to five, the open count drops to three and the failure disappears. Confirm that the review order is unchanged. Search for `archiveprobe` to locate both archived records. Use Quit to end the trial and close the temporary shell.
+
+### Activity and review evidence check
+
+Keep the verified 0.1.8 CLI at `target/baseline-0.1.8/agentdesk.exe`. Build the release CLI and run both checks from the repository root.
+
+~~~powershell
+python -B -u scripts/activity.py
+python -B -u scripts/activity.py --retry-heavy
+~~~
+
+Both fixtures contain 10,000 runs, 11,003 attempts, 9,999 synthetic transmissions, 10,000 bindings with pinned skill digests and 10,000 messages. The second fixture includes 9,000 failed runs. Add `--control` to compare two copies of 0.1.8. The comparisons use six alternating fresh CLI reads per version after warmup and check the complete first and last Activity pages, a pending review, filtered Activity, workspace search and unchanged revisions. After the read-only comparison the script edits one draft on the candidate copy, verifies a new fingerprint and checks that every evidence collection is unchanged.
+
+For a native check, quit any production instance first. In a separate PowerShell session create a synthetic paused workspace and start the standalone build.
+
+~~~powershell
+$env:AGENTDESK_DATA_DIR = Join-Path ([IO.Path]::GetTempPath()) ("desk-activity-" + [guid]::NewGuid())
+python -B -c "from scripts.activity import seed; from pathlib import Path; import os; seed(Path(os.environ['AGENTDESK_DATA_DIR']))"
+if ($LASTEXITCODE) { throw 'Fixture failed' }
+$app = Start-Process -FilePath .\target\release\agentdesk-desktop.exe -PassThru
+~~~
+
+Wait for Today. Check the broker before changing the fixture.
+
+~~~powershell
+$cli = '.\target\release\agentdesk.exe'
+$status = & $cli --workspace large --json worker status | ConvertFrom-Json
+if ($LASTEXITCODE -or $status.broker_pid -ne $app.Id) { throw 'Wrong broker' }
+& $cli --workspace large --json action state view=run record=R-00003
+~~~
+
+Check Activity pages 1 and 200. The newest run is R-10000 and the oldest is R-00001. The pending R-00003 detail includes two attempts, a reviewed skill and a synthetic transmission. Searching for `archiveprobe` should return R-06789 in Activity and also M-06789 in global search. All evidence is synthetic. Use Quit and close the temporary shell after testing.
+
+To test a live transition on this same temporary fixture, quit the test desktop first. Resume the synthetic workspace using the CLI, create a task, claim it for CTO, start one Demo run and immediately use `pause-all` before relaunching the desktop. Open the queued run from Activity. Resume from the CLI through the same broker. The open panel should move from queued to a single successful attempt with a pending decision. Leave the panel open and edit the result from a second client using its original fingerprint. The open panel should keep the original evidence. A decision using the old fingerprint must fail. Close and reopen the review to see the new text and fingerprint. Pause the workspace again and use Quit.
