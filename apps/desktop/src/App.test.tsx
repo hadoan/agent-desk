@@ -380,9 +380,12 @@ describe("desktop actions", () => {
   it("localizes setup without creating a workspace", async () => {
     const { user, requests } = fixture();
     await user.selectOptions(await screen.findByLabelText("Language"), "de");
+    expect(await screen.findByText("by Corely")).toBeTruthy();
     expect(screen.getByText("Vorlage wählen")).toBeTruthy();
+    expect(screen.getByText(/Eine Open-Source-Plattform/)).toBeTruthy();
     await user.selectOptions(screen.getByLabelText("Sprache"), "vi");
     expect(screen.getByText("Chọn mẫu bắt đầu")).toBeTruthy();
+    expect(screen.getByText(/Nền tảng mã nguồn mở/)).toBeTruthy();
     expect(requests.some((r) => r.action === "init")).toBe(false);
   });
   it("scales text, remembers appearance and moves keyboard focus to the selected page", async () => {

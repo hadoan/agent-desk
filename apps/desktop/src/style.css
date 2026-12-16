@@ -199,6 +199,28 @@ aside {
   height: 30px;
   width: 30px;
 }
+.brand > span {
+  line-height: 1.1;
+}
+.brand small {
+  display: block;
+  margin-top: 3px;
+  font-size: 0.8rem;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  color: #a4e8d4;
+}
+.project-info {
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.project-info dd {
+  margin: 0 0 10px;
+}
+.project-info dt {
+  color: var(--muted);
+  font-size: 0.93rem;
+}
 aside .brand {
   padding-left: 9px;
   color: white;

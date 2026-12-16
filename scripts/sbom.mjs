@@ -5,7 +5,8 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const root = "target/release";
-const { version, productName } = JSON.parse(
+const { repository } = JSON.parse(readFileSync("package.json", "utf8"));
+const { version, productName, bundle } = JSON.parse(
   readFileSync("apps/desktop/src-tauri/tauri.conf.json", "utf8"),
 );
 if (productName !== "Agent Desk" || !/^\d+\.\d+\.\d+$/.test(version))
@@ -86,6 +87,11 @@ function emit(name, components, description) {
       component: {
         type: "application",
         name: productName,
+        publisher: bundle.publisher,
+        externalReferences: [
+          { type: "website", url: bundle.homepage },
+          { type: "vcs", url: repository.url },
+        ],
         version,
         description,
       },

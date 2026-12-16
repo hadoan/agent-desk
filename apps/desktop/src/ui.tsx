@@ -19,7 +19,9 @@ export function Brand() {
           d="M5 23 14 7h5l-9 16zm8 0 3-5h7l3 5zm5-8 3-5 3 5z"
         />
       </svg>
-      Agent Desk
+      <span>
+        Agent Desk <small>by Corely</small>
+      </span>
     </div>
   );
 }

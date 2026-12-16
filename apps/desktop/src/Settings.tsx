@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { description, homepage, repository } from "../package.json";
 import { useRead, values, type Save, type Snapshot } from "./api";
 import { Alert, Badge, Card, Field } from "./ui";
 import { useText } from "./i18n";
@@ -55,6 +56,7 @@ export default function Settings({
     ["git", "Git"],
     ["data", "Data and recovery"],
     ["runtimes", "Runtime"],
+    ["about", "About Agent Desk"],
   ];
   return (
     <>
@@ -220,6 +222,28 @@ export default function Settings({
                   <p>{t(item.detail)}</p>
                 </div>
               ))}
+            </Card>
+          </div>
+          <div
+            className="settings-section"
+            tabIndex={-1}
+            id="settings-about"
+            role="group"
+            aria-label={t("About Agent Desk")}
+          >
+            <Card title="About Agent Desk">
+              <p>{t(description)}</p>
+              <dl className="project-info">
+                <dt>{t("Website")}</dt>
+                <dd>{homepage}</dd>
+                <dt>GitHub</dt>
+                <dd>{repository.url}</dd>
+                <dt>CLI</dt>
+                <dd><code>agentdesk</code></dd>
+                <dt>{t("License")}</dt>
+                <dd>{t("Apache-2.0 (proposed)")}</dd>
+              </dl>
+              <p>{t("Agent Desk runs independently of Corely.")}</p>
             </Card>
           </div>
         </div>

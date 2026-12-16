@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { description } from "../package.json";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   ArrowRight,
@@ -79,7 +80,10 @@ function Setup({
       </header>
       <main>
         <h1>{t("Choose a starting point")}</h1>
-        <p>{t("Everything stays on this device. Schedules start disabled.")}</p>
+        <p>
+          <span>{t(description)}</span>{" "}
+          <span>{t("Everything stays on this device. Schedules start disabled.")}</span>
+        </p>
         <div className="templates">
           {templates.map(([id, title, body, Icon]) => (
             <button

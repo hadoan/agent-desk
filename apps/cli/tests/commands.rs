@@ -3,6 +3,28 @@ use std::io::Write;
 use std::process::{Command, Stdio};
 
 #[test]
+fn help_identifies_the_project_without_creating_a_workspace() {
+    let root = std::env::temp_dir().join(format!("desk-help-{}", engine::correlation()));
+    let output = Command::new(env!("CARGO_BIN_EXE_agentdesk"))
+        .env("AGENTDESK_DATA_DIR", &root)
+        .arg("--help")
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let help = String::from_utf8(output.stdout).unwrap();
+    for label in [
+        "Agent Desk by Corely",
+        "An open-source platform for managing humans and AI agents.",
+        "https://agentdesk.corely.one",
+        "https://github.com/hadoan/agent-desk",
+        "Apache-2.0 (proposed)",
+    ] {
+        assert!(help.contains(label), "{label}");
+    }
+    assert!(!root.exists());
+}
+
+#[test]
 fn command_shapes_are_enforced_before_mutation() {
     let root = std::env::temp_dir().join(format!("desk-fields-{}", engine::correlation()));
     let run = |args: &[&str], input: &str, success: bool| {

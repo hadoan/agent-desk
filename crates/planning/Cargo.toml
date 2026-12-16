@@ -1,9 +1,11 @@
 [package]
 name = "planning"
-version = "0.1.5"
+version = "0.1.6"
 edition = "2024"
 publish = false
 
+homepage.workspace = true
+repository.workspace = true
 [dependencies]
 chrono = { version = "0.4", default-features = false, features = ["std","serde"] }
 chrono-tz = "0.10"

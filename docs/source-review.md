@@ -12,7 +12,7 @@ Run only the synthetic checks with `pwsh -NoProfile -File scripts/source-review.
 
 ## Private identifiers
 
-The default check includes the checkout and home paths, common machine paths, local database and credential filenames, recognizable token shapes and selected analytics or test switches. For an owner-specific review supply additional literal names, project paths, customer identifiers or domains via `AGENTDESK_REVIEW_TERMS`. Each nonblank line is one case-insensitive literal. Do this locally in a separate PowerShell session with an existing private UTF-8 file outside the repository. Keep credentials out of the list and private values out of commands, CI and source control.
+The default check includes the checkout and home paths, common machine paths, local database and credential filenames, recognizable token shapes and selected analytics or test switches. The project credit, product name and project addresses in the [README](../README.md) are intentional public metadata. Continue to exclude private paths, credentials and customer records. For an owner-specific review supply additional literal names, project paths, customer identifiers or domains via `AGENTDESK_REVIEW_TERMS`. Each nonblank line is one case-insensitive literal. Do this locally in a separate PowerShell session with an existing private UTF-8 file outside the repository. Keep credentials out of the list and private values out of commands, CI and source control.
 
 ```powershell
 $localFile = Read-Host 'Private review list path'

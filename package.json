@@ -1,6 +1,12 @@
 {
   "name": "agent-desk",
   "private": true,
+  "description": "An open-source platform for managing humans and AI agents.",
+  "homepage": "https://agentdesk.corely.one",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/hadoan/agent-desk"
+  },
   "packageManager": "pnpm@10.26.0",
   "scripts": {
     "dev": "pnpm --dir apps/desktop dev",

@@ -1,8 +1,16 @@
-# Agent Desk
+# Agent Desk by Corely
 
-Agent Desk is a local Windows workspace for people and AI assistants. Use the Demo runtime to try a deterministic workflow or Manual to prepare input and bring back a human-reviewed draft. All schedules start disabled. No login, telemetry, hosted database or model key is required. This is a local pilot. Apache-2.0 is a **candidate** pending owner approval. Do not redistribute yet.
+An open-source platform for managing humans and AI agents.
 
-Upgrading an existing workspace? Follow the [schema 5 upgrade steps](docs/guide.md#upgrade-an-existing-desk-to-014) before opening it with 0.1.4.
+[agentdesk.corely.one](https://agentdesk.corely.one) · [github.com/hadoan/agent-desk](https://github.com/hadoan/agent-desk)
+
+Agent Desk brings people and AI agents into one local Windows workspace. Assign tasks, schedule work and review drafts before delivery. The `agentdesk` CLI and desktop use the same local data and permission checks.
+
+**Independent architecture.** Agent Desk builds and runs without Corely code, accounts, services or infrastructure. It works offline without a model key. Demo provides a deterministic workflow. Manual lets you prepare input and bring back a draft for review. Schedules start disabled.
+
+**Proposed license** · [Apache-2.0](LICENSE.candidate). This local candidate awaits owner approval and redistribution review.
+
+Upgrading from a version earlier than 0.1.4? Follow the [schema 5 upgrade steps](docs/guide.md#upgrade-an-existing-desk-to-014) before opening existing data.
 
 ## Start
 

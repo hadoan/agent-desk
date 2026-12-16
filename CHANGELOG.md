@@ -1,3 +1,9 @@
+# Local candidate 0.1.6
+
+- Introduce Agent Desk by Corely in setup, the sidebar, Settings, CLI help and Windows packaging.
+- Add the website and GitHub repository to project metadata and release inventories.
+- Keep the Agent Desk product name, application identifier, `agentdesk` executable and schema 5 unchanged. Apache-2.0 remains proposed.
+
 # Local candidate 0.1.5
 
 - Hydrate large workspaces in ordered batches and keep tasks typed until a window or search needs their values.

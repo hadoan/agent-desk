@@ -444,6 +444,12 @@ Automation|Automatisierung|Tự động hóa
 Workspace|Arbeitsbereich|Không gian
 New workspace|Neuer Arbeitsbereich|Không gian mới
 Create workspace|Arbeitsbereich erstellen|Tạo không gian
+About Agent Desk|Über Agent Desk|Giới thiệu về Agent Desk
+An open-source platform for managing humans and AI agents.|Eine Open-Source-Plattform zur Verwaltung von Menschen und KI-Agenten.|Nền tảng mã nguồn mở để quản lý con người và tác nhân AI.
+Website|Website|Trang web
+License|Lizenz|Giấy phép
+Apache-2.0 (proposed)|Apache-2.0 (vorgeschlagen)|Apache-2.0 (đề xuất)
+Agent Desk runs independently of Corely.|Agent Desk läuft unabhängig von Corely.|Agent Desk hoạt động độc lập với Corely.
 Choose a starting point|Vorlage wählen|Chọn mẫu bắt đầu
 Everything stays on this device. Schedules start disabled.|Alle Daten bleiben auf diesem Gerät. Zeitpläne sind zunächst deaktiviert.|Dữ liệu nằm trên thiết bị này. Lịch chạy ban đầu bị tắt.
 Blank|Leer|Trống

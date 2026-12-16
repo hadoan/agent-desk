@@ -166,6 +166,12 @@ it("loads only the Settings collection, retaining scope IDs, Git criteria, devic
     action: "state",
     args: { view: "settings", known: first },
   });
+  expect(screen.getByText("by Corely")).toBeTruthy();
+  expect(screen.getByText("An open-source platform for managing humans and AI agents.")).toBeTruthy();
+  expect(screen.getByText("https://agentdesk.corely.one")).toBeTruthy();
+  expect(screen.getByText("https://github.com/hadoan/agent-desk")).toBeTruthy();
+  expect(screen.getByText("Apache-2.0 (proposed)")).toBeTruthy();
+  expect(screen.getByText("Agent Desk runs independently of Corely.")).toBeTruthy();
   expect(screen.getByDisplayValue("107")).toBeTruthy();
   expect(screen.getByText("Preview next start")).toBeTruthy();
   expect(screen.getByText("Authorized once · other · editor")).toBeTruthy();

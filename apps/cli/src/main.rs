@@ -8,7 +8,14 @@ use serde_json::json;
 #[derive(Parser)]
 #[command(
     version,
-    about = "Agent Desk local workspace client. All successful responses are JSON."
+    name = "agentdesk",
+    about = concat!("Agent Desk by Corely\n", env!("CARGO_PKG_DESCRIPTION")),
+    after_help = concat!(
+        "All successful responses are JSON.\n\n",
+        "Website  ", env!("CARGO_PKG_HOMEPAGE"), "\n",
+        "GitHub   ", env!("CARGO_PKG_REPOSITORY"), "\n",
+        "License  Apache-2.0 (proposed)"
+    )
 )]
 struct Cli {
     #[arg(long, global = true)]

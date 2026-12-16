@@ -1,5 +1,7 @@
 # Desktop settings and Windows controls
 
+Open **Settings → About Agent Desk** to find the project website, source repository, CLI name and proposed license. The addresses are selectable text. The desktop does not contact the sites to display them.
+
 Open **Settings** and use the navigation buttons above the cards to move keyboard focus to a section. **Device** contains light, dark, system and high-contrast modes, plus text sizes from 100% to 200%. Choose English, German or Vietnamese in the top bar. The desktop retains these choices on this device. Workspace content, provider identifiers, filenames and technical evidence keep their original values.
 
 Press **Ctrl+K** to search the current workspace. **Alt+1**, **Alt+2** and **Alt+3** move to Today, Work and Inbox. Press **Esc** to close the menu or detail drawer. On narrow windows, open the navigation menu first. The first Tab stop offers **Skip to content**.
