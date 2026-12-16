@@ -18,3 +18,22 @@ if ($LASTEXITCODE) {throw 'inventory'}
 ```
 
 With a reviewed Syft installation use `syft dir:. -o cyclonedx-json=target/source.cdx.json` on a clean locked checkout for a source SBOM. Generate an additional SBOM of staged release files. Review generated identifiers and paths before sharing.
+
+## Verify the local Windows artifacts
+
+Use PowerShell 7 from the repository root. Packaging builds the desktop and unsigned installer. The following commands build the CLI and team server separately with the same compiler path remaps. The child process keeps those overrides out of the parent session.
+
+~~~powershell
+pwsh -NoProfile -File scripts/package.ps1
+if ($LASTEXITCODE) {throw 'packaging failed'}
+pwsh -NoProfile -Command {
+    $env:CARGO_ENCODED_RUSTFLAGS = @("--remap-path-prefix=$env:USERPROFILE=/user","--remap-path-prefix=$PWD=/source") -join [char]31
+    cargo build --locked --release -p agentdesk-cli -p agentdesk-team-server
+    exit $LASTEXITCODE
+}
+if ($LASTEXITCODE) {throw 'headless release failed'}
+pwsh -NoProfile -File scripts/artifacts.ps1
+if ($LASTEXITCODE) {throw 'artifact review failed'}
+~~~
+
+Use -DesktopOnly when only the installer and desktop have been built. The check looks for known machine paths and a limited set of secret patterns in direct binary bytes, including both UTF-16LE alignments. It prints each SHA-256. It cannot certify the absence of sensitive content or inspect compressed payloads. Complete installer and license review before redistribution.

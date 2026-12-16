@@ -2,7 +2,7 @@
 
 Local delivery · main · Windows x64 · 2026-12-16. The scope was ALL. This ledger distinguishes working subsets from incomplete acceptance criteria. No live integrations, company checkouts or external writes were used. All examples and tests use synthetic data.
 
-See [current build evidence and remaining work](#restricted-provider-release-and-resumption) at the end. Older builds are historical.
+See [current build evidence and remaining work](#native-approval-release) at the end. Older builds are historical.
 
 ## First verified slice
 
@@ -16,7 +16,7 @@ Commit e9121c5 integrated the shell, commands and independent modules. Git 2.38.
 | P1 request, dispatch, review | implemented and verified · restart, exclusive claim, manual import, duplicate key and stale fingerprint tests. Demo simulated | cargo test -p engine -p agentdesk-cli | migrate remaining string commands to typed action contracts, extend capability scopes to future live tools |
 | P2 desktop | implemented and verified · first run, Today, preview, approval and reopen. React interaction tests use simulated IPC | pnpm test and docs/screens | native high contrast and scaling matrix, full translation coverage and physical shortcut focus |
 | P3 knowledge | implemented and verified · folder hashing, same name across IDs, source drift, note isolation and review | cargo test -p engine | publisher authentication, semantic improvement tests, historical redaction and secure disposal |
-| P4 adapters | simulated · provider decoders and offline HTTP streams. Real import-free module execution, stdio echo and process cancellation verified. MCP authorization tested offline | cargo test -p adapters | live loopback generation unverified. No supervised CLI execution or authorized paid provider dispatch |
+| P4 adapters | simulated · provider decoders and offline HTTP streams. Real import-free module and Windows AppContainer fixture execution, stdio echo and process cancellation verified. MCP authorization tested offline | cargo test -p adapters | live loopback generation unverified. No verified vendor CLI or authorized paid provider dispatch |
 | P5 worker and calendar | implemented and verified · SQLite version fencing, DST, overnight, recovery and run-count ceiling | cargo test -p planning -p engine -p agentdesk-cli | actual sign-in test, automatic billing reconciliation and live tool runners |
 | P6 work and review | implemented and verified · branch and join validation, bounded retries, owner gates and restart | cargo test -p planning | native notification verification and automation beyond local evidence rules |
 | P7 engineering | implemented and verified · local metadata and temporary Git delivery test. PR registry simulated. GitHub library implemented but unverified | cargo test -p adapters --test tickets | local write workflow verified separately below. Projects, real PR reconciliation and remote push remain gated |
@@ -161,9 +161,9 @@ An optional private administrator profile selects one HTTPS domain per workspace
 
 Seventeen built-in text-only methods, including review checklists and examples, plus optional role definitions are available for new workspaces. Existing data and the deterministic demo remain unchanged. Two preset integration tests, 13 planning tests and a temporary CLI import and export passed. Templates can reference approved names only. Read docs/presets.md.
 
-## Restricted provider release and resumption
+## Earlier module release before native dispatch
 
-Windows x64, 2026-12-16. The following local unsigned artifacts supersede all earlier hashes. Application source through fdc14fa with Tauri manifest and JSX formatting normalized at handoff. No installation, signing, remote upload, provider inference or real account setup.
+Windows x64, 2026-12-16. Historical build before the native provider milestone. Application source through fdc14fa with Tauri manifest and JSX formatting normalized at handoff. No installation, signing, remote upload, provider inference or real account setup.
 
 | File under target/release | SHA-256 |
 | --- | --- |
@@ -179,7 +179,7 @@ Windows x64, 2026-12-16. The following local unsigned artifacts supersede all ea
 
 ### Open acceptance work
 
-ALL remains incomplete. The WebAssembly host has no imports and cannot run native vendor programs. The next implementation task is a separate Windows-native restricted runner with explicit read isolation, denied networking, environment and handle checks, bounded descendants and fail-closed synthetic conformance tests before exposing any native vendor execution. Keep vendor CLIs in Manual mode until installed versions, isolation and authorized credential paths are verified. No paid inference or external write is approved. Cloud sessions, live scheduling, GitHub Projects and remote push/PR reconciliation, full cross-user testing, live MCP, real team credentials, installer lifecycle and distribution review remain open alongside the phase table above. Resume by inspecting git status, then run pwsh -NoProfile -File scripts/verify.ps1. See docs/restricted.md, docs/mcp.md and docs/providers.md for the implemented boundaries.
+ALL remains incomplete. The WebAssembly host has no imports and cannot run native vendor programs. The Windows runner is covered below. Keep vendor CLIs in Manual mode until installed versions, isolation and authorized credential paths are verified. No paid inference or external write is approved. Cloud sessions, live scheduling, GitHub Projects and remote push/PR reconciliation, full cross-user testing, live MCP, real team credentials, installer lifecycle and distribution review remain open alongside the phase table above. Resume by inspecting git status, then run pwsh -NoProfile -File scripts/verify.ps1. See docs/restricted.md, docs/mcp.md and docs/providers.md for the implemented boundaries.
 
 ## Windows native isolation · P4 / AD-10
 
@@ -188,3 +188,21 @@ Implemented a Windows-only native stdio draft runner in adapters. The test binar
 ## Windows host integration · P4 / AD-02, AD-05, AD-10
 
 Settings and CLI accept a native-v1 digest for an operator-provisioned standalone provider at a fixed workspace path. Manual handoff and explicit per-run consent are required. No schedule route or executable selection from an IPC path. A configured hard spend ceiling blocks the unpriced mode. The local Rust fixture completed through headless broker PID 6920 and returned a pending human decision. Ten connection tests passed including exact desktop confirmation. The native smoke now runs alongside the module smoke in scripts/verify.ps1. See docs/native.md. This implements the Windows process host, leaving vendor-specific client compatibility and account checks gated.
+
+## Native approval release
+
+Current local Windows x64 build through d9a8c2d, 2026-12-16. These files supersede all earlier hashes. Unsigned and uninstalled.
+
+| File under target/release | SHA-256 |
+| --- | --- |
+| bundle/nsis/Agent Desk_0.1.0_x64-setup.exe | 58C68418930C340FC00A1498998DF563898A479F8C46D5BAE03DFFD61ACA1B79 |
+| agentdesk-desktop.exe | 2E217318C33A88F755EC8873062CA4B4F57EE27F627A36B6443057EB7052F9C3 |
+| agentdesk.exe | 48386029D9AE56C25B7980A61F9015F6C1FF91EC757004C40BB51D237FDAB98D |
+| agentdesk-team-server.exe | 37E067A7C937DF7CF4244F26985C0C7F42BA0FC82643A3CCE5352BAA21A7922B |
+
+- pwsh -NoProfile -File scripts/verify.ps1 exited 0. Formatting, strict Clippy, 83 Rust tests, CLI demo, both broker isolation smokes, contract drift, TypeScript, ESLint, 64 UI tests in ten files, frontend build and Tauri diagnostics passed. The optional transient shortcut test was excluded here and passed separately earlier.
+- pwsh -NoProfile -File scripts/package.ps1 and the separately remapped headless release builds passed. pwsh -NoProfile -File scripts/artifacts.ps1 checked direct bytes of all four final files for build paths and common credential patterns. This check does not unpack compressed contents. See THIRD_PARTY.md.
+- pwsh -NoProfile -File scripts/restricted.ps1 -Native -Cli .\target\release\agentdesk.exe passed with release headless worker 4124. Repeated with -Desktop and confirmed broker PID 19996 matched the native process. The Windows Activity panel displayed the pinned native-v1 LPAC destination, 43-byte fixture result and one pending decision. Quit exited. No remaining Agent Desk process, temporary LPAC stage or test package profile was found. The synthetic data directories are separate from personal data.
+- The two hosts have distinct boundaries. Native programs can access OS and private package resources. Only the import-free WebAssembly host has a one-slot unattended path. No vendor CLI, paid request, company checkout, live MCP connection, private credential or external publication was exercised.
+
+**Resume** with git status -sb and pwsh -NoProfile -File scripts/verify.ps1. Read docs/native.md, docs/restricted.md and the phase table above. ALL remains incomplete. The next local engineering step is crash cleanup for interrupted Windows staging and temporary profiles, with a durable identity record and forced-exit tests in a disposable Windows environment. Verify installation, upgrade and removal there too. No disposable VM was available in this session. Keep vendor CLI execution in Manual pending per-client isolation, supported authentication and separate owner-approved test scope. Live provider and team enrollment, GitHub Projects and remote PR reconciliation, full cross-user testing, production notices, signing and publication decisions remain open.
