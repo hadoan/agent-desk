@@ -1,7 +1,50 @@
 # Implementation ledger
 
-Local delivery. P0 in progress. P1 offline action → P2 desktop → P3 knowledge → P4 runtime → P5 recovery → P6 review → P7 engineering → P8 presets → P9 team → P10 distribution pending. Verify each layer against disposable data.
+Local delivery · main · Windows x64 · 2026-12-16. The scope was ALL. This ledger distinguishes working subsets from incomplete acceptance criteria. No live integrations, company checkouts or external writes were used. All examples and tests use synthetic data.
 
 ## First verified slice
 
-P0 implemented and verified on Windows with cargo build -p agentdesk-desktop, doctor --json and pnpm --dir apps/desktop exec tauri dev. WebView created demo and rendered Today. CLI read the same pending result. P1 local execution and recovery implemented and verified with cargo test -p engine (4 passed), synthetic runtime simulated. Packaging and combined checks pending.
+Commit e9121c5 integrated the shell, commands and independent modules. Git 2.38.1.windows.1, Rust and Cargo 1.94.1 stable MSVC, VS 2022 C++ tools, Windows SDK 10.0.26100.0, WebView2 159.0.4402.55, Node 22.21.1 and pnpm 10.26.0. Tauri 2.13.1, React 19, Vite 8, SQLx 0.8.6. Use the lockfiles.
+
+## Phase results
+
+| Area | Evidence state and result | Reproduction | Remaining acceptance work |
+|---|---|---|---|
+| P0 Windows host, contracts, migrations, CLI | implemented and verified · native debug and release launch, health ok, generated bindings | pnpm --dir apps/desktop exec tauri dev and scripts/smoke.ps1 | clean machine installation |
+| P1 request, dispatch, review | implemented and verified · restart, exclusive claim, manual import, duplicate key and stale fingerprint tests. Demo simulated | cargo test -p engine -p agentdesk-cli | migrate remaining string commands to typed action contracts, granular grants |
+| P2 desktop | implemented and verified · first run, Today, preview, approval and reopen. React interaction tests use simulated IPC | pnpm test and docs/screens | full localization, high contrast and scaling matrix, shortcuts, themes |
+| P3 knowledge | implemented and verified · folder hashing, same name across IDs, source drift, note isolation and review | cargo test -p engine | archive and Git imports, binary asset snapshots, registry, tested improvement proposals and retention |
+| P4 adapters | simulated · provider decoders and offline HTTP streams. Real harmless stdio echo, manual and process cancellation implemented and verified | cargo test -p adapters | live clients blocked by isolation, destination and account gates. No supervised CLI host, connection registration or OS credential store |
+| P5 worker and calendar | implemented and verified · SQLite version fencing, DST, overnight, recovery and run-count ceiling | cargo test -p planning -p engine -p agentdesk-cli | authenticated IPC broker, monetary reservations, richer retries, startup opt-in and log retention |
+| P6 work and review | implemented and verified · branch and join validation, bounded retries, owner gates and restart | cargo test -p planning | step automation, notifications, richer brief and evidence comparison |
+| P7 engineering | implemented and verified · local metadata and temporary Git delivery test. PR registry simulated. GitHub library implemented but unverified | cargo test -p adapters --test tickets | authorized UI and CLI write flow, Projects, real PR reconciliation and remote push remain gated |
+| P8 templates | implemented and verified · preset roundtrip, disabled starts, release confirmation, edits, synthetic receipt | cargo test -p planning and docs/planning.md | owner attests facts locally. Distinct signed CTO and CMO decisions, detailed skill packs and automated pilot measurement pending |
+| P9 shared authority | implemented and verified · two authenticated loopback clients, revocation and expiry | cargo test -p agentdesk-team-server | remote access blocked. Desktop enrollment, secure remote transport and separate device runners pending |
+| P10 release | implemented and verified · local unsigned x64 NSIS produced, native close and single-instance restore. Install lifecycle pending | pwsh -File scripts/verify.ps1 -Package | disposable install, relaunch, upgrade and removal, full package review and performance matrix |
+
+## Regression evidence
+
+| ID | Evidence and limits |
+|---|---|
+| AD-01 | implemented and verified · created workspace and draft with native Tauri. No provider configured. No packet capture |
+| AD-02 | implemented and verified · CLI read desktop-created pending draft and shared worker rules. Same SQLite store, separate engine instances |
+| AD-03 | implemented and verified · role-only principal denied and authenticated reviewer checked |
+| AD-04 | implemented and verified · two slugs, private notes and mocked workspace switch. Full device and credential isolation pending |
+| AD-05 | simulated · demo-cli and demo-local fixtures, no real model |
+| AD-06 | implemented and verified · package collision, changed auxiliary file, script execution disabled, edited review rejected |
+| AD-07 | implemented and verified · normal and Berlin DST dates each give 22 starts and one brief. Competing ticks, backlog skip and restart exercised with injected clock. Physical power loss pending |
+| AD-08 | simulated · two roles, real local Git bare remote, dirty checkout preserved, failed check refused and ambiguous draft reconciled once per branch |
+| AD-09 | simulated · release gate, copy changes and manual publication receipt tested. No external send |
+| AD-10 | implemented and verified · concurrent monthly run count, cancelled command tree, late answer fencing. Monetary caps pending |
+| AD-11 | implemented and verified · isolated restore, migration v1 and activity redelivery. Restore clears membership grants for reauthorization. Full multi-version workflow replay pending |
+| AD-12 | implemented and verified · server integration uses actual loopback HTTP, two claimants and authenticated reviewer. Expiry unit test and offline refusal |
+| AD-13 | implemented and verified · native startup and close, second launch restored original process, NSIS built. Tray menu Quit and installer lifecycle pending |
+| AD-14 | implemented and verified · tracked path review and synthetic screenshots. Initial release path scan found compiler home path. Rebuild and scan with scripts/package.ps1 before distribution. Full notices pending |
+
+## Native observations
+
+Intel Core i7-12700K, Windows build 26300, release profile opt-level 1, one offline workspace and one draft. One launch took 553 ms to a nonzero main window handle. This does not measure a usable Today screen. Over four seconds hidden, the main executable used 7,421,952 private bytes and the sampled CPU delta rounded to zero. WebView subprocesses excluded. One observed SQLite snapshot comprised 8,192 database bytes and 201,912 WAL bytes, plus 32,768 shared memory bytes. Screens at 1182×812 and 1440×852 showed scrollable content. Found retained scroll after navigation and added a page-change reset. Representative streaming load, repeat cold measurements and real sleep tests pending.
+
+## Resume
+
+Inspect git status and latest commits. Run `pwsh -NoProfile -File scripts/verify.ps1`. Reproduce the native flow in docs/guide.md on a disposable root. Continue with the typed engine boundary, worker broker and per-capability approval enforcement before exposing any live adapter. Keep license decision, public ownership, contact route and signing pending.

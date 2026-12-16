@@ -104,6 +104,7 @@ async fn loopback_authority_claim_revoke_review_and_replay() {
     let reviewer = &clients[2];
     let review = reviewer.post("reviews", json!({})).await.1["result"][0].clone();
     assert!(review["id"].is_string());
+    assert!(review.get("input").is_none());
     let mut decision = json!({"id":review["id"],"decision":"approved","fingerprint":"stale"});
     assert_eq!(reviewer.post("decide", decision.clone()).await.0, 409);
     decision["fingerprint"] = review["fingerprint"].clone();

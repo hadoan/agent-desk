@@ -193,7 +193,29 @@ async fn dispatch(
     }
     let d = service.authenticate(&headers).await?;
     let result = match action.as_str() {
-        "tasks" | "reviews" => service.query(&d, &action, &[]).await?,
+        "tasks" => service.query(&d, &action, &[]).await?,
+        "reviews" => {
+            let mut rows = service.query(&d, &action, &[]).await?;
+            if let Some(reviews) = rows.as_array_mut() {
+                for review in reviews {
+                    if let Some(fields) = review.as_object_mut() {
+                        fields.retain(|k, _| {
+                            matches!(
+                                k.as_str(),
+                                "id" | "agent"
+                                    | "task"
+                                    | "text"
+                                    | "destination"
+                                    | "fingerprint"
+                                    | "expires"
+                                    | "runtime"
+                            )
+                        });
+                    }
+                }
+            }
+            rows
+        }
         "claim" => {
             service
                 .query(&d, "claim", &[("agent", &d.actor), ("task", &input.task)])
