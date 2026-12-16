@@ -23,6 +23,8 @@ fn selection(args: &Args) -> Option<Selection> {
         "run" => Some(Selection::Run(args.get("record")?.clone())),
         "work" if get(args, "query").is_empty() => Some(Selection::Work(offset()?)),
         "activity" if get(args, "query").is_empty() => Some(Selection::Activity(offset()?)),
+        "activity" => Some(Selection::RunSearch),
+        "search" => Some(Selection::Search),
         _ => None,
     }
 }
@@ -30,7 +32,7 @@ fn selection(args: &Args) -> Option<Selection> {
 pub(super) type Cache = Arc<Mutex<Option<Arc<Projection>>>>;
 pub(super) struct Projection {
     generation: String,
-    // Partial projections can only serve their original logical window.
+    // Selective windows stay scoped to the requested page, detail or index.
     selection: Option<Selection>,
     windows: std::sync::OnceLock<windows::Windows>,
     header: Value,
@@ -130,7 +132,9 @@ const COLLECTIONS: &[&str] = &[
 
 impl Projection {
     fn delta_base(&self, workspace: &str, month: &str, size: usize, version: i64) -> Option<i64> {
-        if self.selection.is_some() {
+        // The global search projection has the complete task list. Only
+        // that index and full projections can safely apply a task delta.
+        if !matches!(self.selection, None | Some(Selection::Search)) {
             return None;
         }
         let prior = self.generation.split('.').nth(1)?.parse::<i64>().ok()?;
@@ -300,6 +304,43 @@ impl Projection {
 }
 
 impl Desk {
+    async fn search_window(
+        &self,
+        w: &str,
+        version: i64,
+        snapshot: Arc<Projection>,
+        args: &Args,
+    ) -> Answer {
+        let input = args.clone();
+        let (snapshot, input, plan, keys) = tokio::task::spawn_blocking(move || {
+            let plan = snapshot.plan(&input, false)?;
+            let keys = snapshot.run_keys(&plan)?;
+            Ok::<_, String>((snapshot, input, plan, keys))
+        })
+        .await
+        .map_err(err)??;
+        let links = if keys.is_empty() {
+            None
+        } else {
+            Some(self.search_links(w, version, &keys).await?)
+        };
+        // Byte accounting and copying large drafts stay off the async worker.
+        tokio::task::spawn_blocking(move || {
+            let mut evidence = Vec::new();
+            if let Some(links) = links {
+                for attempt in links.attempts {
+                    evidence.push(Row::new("/attempts", None, json!(attempt))?);
+                }
+                for (key, transmission) in links.transmissions {
+                    evidence.push(Row::new("/transmissions", Some(key), transmission)?);
+                }
+            }
+            snapshot.render(&input, plan, &evidence)
+        })
+        .await
+        .map_err(err)?
+    }
+
     pub(super) async fn snapshot_page(&self, w: &str, args: &Args) -> Answer {
         let window = args.contains_key("view");
         if window && (args.contains_key("cursor") || args.contains_key("page_size"))
@@ -372,9 +413,22 @@ impl Desk {
             .await
             .map_err(err)??;
         }
-        if cache.as_ref().is_none_or(|p| {
-            p.generation != generation || p.selection.is_some() && p.selection != requested
+        let snapshot = if let Some(p) = cache.as_ref().filter(|p| {
+            p.generation == generation
+                && (p.selection.is_none()
+                    || p.selection == requested
+                    || p.selection == Some(Selection::Search)
+                        && requested == Some(Selection::RunSearch))
         }) {
+            Arc::clone(p)
+        } else {
+            // Polling Today and opening individual reviews should not evict
+            // the index under an active search. Keep only one cached projection.
+            let keep_index = cache.as_ref().is_some_and(|p| {
+                p.generation == generation
+                    && p.selection.as_ref().is_some_and(Selection::is_index)
+                    && requested.as_ref().is_some_and(|s| !s.is_index())
+            });
             let limited = match requested.as_ref() {
                 Some(view) => self.load_window(w, version, &month, view).await?,
                 None => None,
@@ -393,7 +447,7 @@ impl Desk {
                     }
                     (state, tasks, None)
                 };
-            *cache = Some(Arc::new(
+            let projection = Arc::new(
                 tokio::task::spawn_blocking(move || {
                     state.history.clear();
                     state.context_notes.clear();
@@ -410,11 +464,16 @@ impl Desk {
                 })
                 .await
                 .map_err(err)??,
-            ));
-        }
-        let snapshot = cache.clone().ok_or("invalid snapshot")?;
+            );
+            if !keep_index {
+                *cache = Some(Arc::clone(&projection));
+            }
+            projection
+        };
         drop(cache);
-        let mut page = if window {
+        let mut page = if snapshot.selection.as_ref().is_some_and(Selection::is_index) {
+            self.search_window(w, version, snapshot, args).await?
+        } else if window {
             let input = args.clone();
             tokio::task::spawn_blocking(move || snapshot.window(&input, unchanged))
                 .await

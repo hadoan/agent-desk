@@ -25,10 +25,23 @@ pub(super) async fn page(
         return Ok(());
     }
 
+    let keys: Vec<_> = runs.iter().map(|r| (r.id.clone(), r.attempt)).collect();
+    let evidence = links(db, w, &keys).await?;
+    state.data.runs = runs;
+    state.attempts = evidence.attempts;
+    state.transmissions = evidence.transmissions;
+    Ok(())
+}
+
+pub(crate) struct RunLinks {
+    pub attempts: Vec<Attempt>,
+    pub transmissions: BTreeMap<String, Value>,
+}
+
+async fn links(db: &mut SqliteConnection, w: &str, keys: &[(String, u32)]) -> Answer<RunLinks> {
     // Probe the index from the short page, never from the entire history.
     // Ordering and deduplication follow the complete projection's link set.
-    let keys: Vec<_> = runs.iter().map(|r| (&r.id, r.attempt)).collect();
-    let requested = serde_json::to_string(&keys).map_err(err)?;
+    let requested = serde_json::to_string(keys).map_err(err)?;
     let positions: Vec<i64> = sqlx::query_scalar(
         "SELECT DISTINCT a.position
          FROM json_each(?) AS wanted
@@ -43,7 +56,7 @@ pub(super) async fn page(
     .fetch_all(&mut *db)
     .await
     .map_err(err)?;
-    state.attempts = attempts(db, w, &positions).await?;
+    let attempts = attempts(db, w, &positions).await?;
     let entries: Vec<(String, String)> = sqlx::query_as(
         "SELECT field,payload FROM workspace_fields
          WHERE slug=? AND kind='transmissions'
@@ -54,13 +67,38 @@ pub(super) async fn page(
     .fetch_all(&mut *db)
     .await
     .map_err(err)?;
+    let mut transmissions = BTreeMap::new();
     for (id, raw) in entries {
-        state
-            .transmissions
-            .insert(id, serde_json::from_str(&raw).map_err(err)?);
+        transmissions.insert(id, serde_json::from_str(&raw).map_err(err)?);
     }
-    state.data.runs = runs;
-    Ok(())
+    Ok(RunLinks {
+        attempts,
+        transmissions,
+    })
+}
+
+impl Desk {
+    // Search runs outside the read transaction. Bind the small evidence
+    // lookup to the same committed generation, even for cached search hits.
+    pub(crate) async fn search_links(
+        &self,
+        w: &str,
+        version: i64,
+        keys: &[(String, u32)],
+    ) -> Answer<RunLinks> {
+        let mut tx = self.pool.begin().await.map_err(err)?;
+        let current: Option<i64> = sqlx::query_scalar("SELECT version FROM spaces WHERE slug=?")
+            .bind(w)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(err)?;
+        if current != Some(version) {
+            return Err("stale version".into());
+        }
+        let evidence = links(&mut tx, w, keys).await?;
+        tx.commit().await.map_err(err)?;
+        Ok(evidence)
+    }
 }
 
 async fn field<T: serde::de::DeserializeOwned>(

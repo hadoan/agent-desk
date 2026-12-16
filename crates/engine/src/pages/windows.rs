@@ -227,6 +227,17 @@ impl Windows {
     }
 }
 
+// Primary and linked rows have separate sort orders. On a cold search the
+// requested run links are resolved between selection and transport slicing.
+pub(super) struct WindowPlan {
+    ids: Vec<usize>,
+    primary: usize,
+    start: usize,
+    total: usize,
+    offset: usize,
+    unchanged: bool,
+}
+
 impl Projection {
     pub(super) fn initialize_window(&self, summary: &crate::store::WindowSummary) {
         self.windows.get_or_init(|| {
@@ -238,6 +249,11 @@ impl Projection {
     }
 
     pub(super) fn window(&self, args: &Args, known: bool) -> Answer {
+        let plan = self.plan(args, known)?;
+        self.render(args, plan, &[])
+    }
+
+    pub(super) fn plan(&self, args: &Args, known: bool) -> Answer<WindowPlan> {
         let scope = required(args, "view")?;
         let overview = scope == "overview";
         let settings = scope == "settings";
@@ -259,7 +275,6 @@ impl Projection {
             .map_err(|_| "invalid offset")?
             .unwrap_or(0) as usize;
         let windows = self.windows.get_or_init(|| Windows::build(&self.rows));
-        let mut data = self.header.clone();
         let (mut ids, start, total) = if overview {
             (
                 if unchanged {
@@ -369,6 +384,7 @@ impl Projection {
         } else {
             windows.select(&self.rows, scope, query, offset)?
         };
+        let primary = ids.len();
         if !overview && !detail && !settings {
             let mut links = std::collections::BTreeSet::new();
             for &i in &ids {
@@ -388,6 +404,60 @@ impl Projection {
             }
             ids.extend(links);
         }
+        Ok(WindowPlan {
+            ids,
+            primary,
+            start,
+            total,
+            offset,
+            unchanged,
+        })
+    }
+
+    pub(super) fn run_keys(&self, plan: &WindowPlan) -> Answer<Vec<(String, u32)>> {
+        plan.ids[..plan.primary]
+            .iter()
+            .map(|&i| &self.rows[i])
+            .filter(|r| r.path == "/runs")
+            .map(|r| {
+                let attempt = r.json()["attempt"]
+                    .as_u64()
+                    .and_then(|n| u32::try_from(n).ok())
+                    .ok_or("invalid attempt")?;
+                Ok((r.id().to_owned(), attempt))
+            })
+            .collect()
+    }
+
+    pub(super) fn render(&self, args: &Args, plan: WindowPlan, evidence: &[Row]) -> Answer {
+        let WindowPlan {
+            mut ids,
+            primary,
+            start,
+            total,
+            offset,
+            unchanged,
+        } = plan;
+        let scope = required(args, "view")?;
+        let overview = scope == "overview";
+        let query = get(args, "query");
+        let windows = self.windows.get().ok_or("missing window plan")?;
+        let mut data = self.header.clone();
+        // Full projections order linked attempts and transmissions before
+        // linked skill metadata. Use the same order for multipart boundaries.
+        if !evidence.is_empty() {
+            ids.splice(
+                primary..primary,
+                self.rows.len()..self.rows.len() + evidence.len(),
+            );
+        }
+        let row_at = |i: usize| {
+            if i < self.rows.len() {
+                &self.rows[i]
+            } else {
+                &evidence[i - self.rows.len()]
+            }
+        };
         // A visible row can contain a large draft or history. Keep one
         // logical window atomic while bounding each transport response.
         let key = || {
@@ -410,7 +480,7 @@ impl Projection {
         let mut blocked = Vec::new();
         let mut failures = Vec::new();
         for &id in &ids[first..] {
-            let row = &self.rows[id];
+            let row = row_at(id);
             let flag = if overview && windows.blocked.contains(&id) {
                 Some(&mut blocked)
             } else if overview && windows.failures.contains(&id) {
@@ -433,8 +503,8 @@ impl Projection {
             }
             end += 1;
         }
-        Self::append(&mut data, ids[first..end].iter().map(|&i| &self.rows[i]))?;
-        if settings {
+        Self::append(&mut data, ids[first..end].iter().map(|&i| row_at(i)))?;
+        if scope == "settings" {
             super::settings::trim(&mut data, &self.rows);
         }
         data["window"] = json!({"scope":scope,"token":self.generation,"total":total,"offset":start,
@@ -603,7 +673,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn activity_cache_keeps_only_the_requested_evidence_until_search() -> Answer<()> {
+    async fn activity_search_caches_primary_rows_and_fetches_only_page_evidence() -> Answer<()> {
         use crate::execution::Attempt;
         let root = tempfile::tempdir().unwrap();
         let desk = Desk::at(root.path().to_owned(), || 100).await?;
@@ -634,13 +704,13 @@ mod tests {
                 json!({"view":"activity","query":"archived draft 64"}),
                 "r-64",
                 103,
-                206,
+                0,
             ),
             (
                 json!({"view":"search","query":"archived draft 65"}),
                 "r-65",
                 103,
-                206,
+                0,
             ),
         ] {
             let reply = desk
@@ -652,9 +722,49 @@ mod tests {
             let count = |path| p.rows.iter().filter(|row| row.path == path).count();
             assert_eq!(count("/runs"), runs);
             assert_eq!(count("/attempts"), attempts);
-            assert_eq!(count("/transmissions"), runs);
-            assert_eq!(p.selection.is_some(), runs < 103);
+            assert!(p.selection.is_some());
+            if runs == 103 {
+                assert_eq!(count("/transmissions"), 0);
+                assert_eq!(reply["attempts"].as_array().unwrap().len(), 1);
+                assert_eq!(reply["attempts"][0]["run"], first);
+                assert_eq!(reply["attempts"][0]["number"], 2);
+                assert_eq!(reply["transmissions"].as_object().unwrap().len(), 1);
+                assert!(reply["transmissions"][first].is_object());
+            } else {
+                assert_eq!(count("/transmissions"), runs);
+            }
         }
+        let cached = desk.pages.lock().await.clone().unwrap();
+        for args in [
+            json!({"view":"overview"}),
+            json!({"view":"run","record":"r-91"}),
+            json!({"view":"activity","query":"archived draft 21"}),
+        ] {
+            desk.snapshot_page("lab", &serde_json::from_value(args).unwrap())
+                .await?;
+            assert!(Arc::ptr_eq(
+                &cached,
+                desk.pages.lock().await.as_ref().unwrap()
+            ));
+        }
+        let complete = desk
+            .snapshot_page("lab", &Args::from([("page_size".into(), "100".into())]))
+            .await?;
+        assert_eq!(complete["runs"].as_array().unwrap().len(), 100);
+        let guard = desk.pages.lock().await;
+        let full = guard.as_ref().unwrap();
+        assert!(full.selection.is_none());
+        assert_eq!(
+            full.rows.iter().filter(|r| r.path == "/attempts").count(),
+            206
+        );
+        assert_eq!(
+            full.rows
+                .iter()
+                .filter(|r| r.path == "/transmissions")
+                .count(),
+            103
+        );
         Ok(())
     }
 

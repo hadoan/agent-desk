@@ -1,6 +1,7 @@
 //! Cold owner windows. A partial Company is only used to construct a read
 //! projection. It must never enter a command handler or the write basis.
 mod activity;
+mod search;
 use super::*;
 use crate::selection::{self, Selection};
 use std::collections::{BTreeSet, HashSet};
@@ -319,7 +320,7 @@ impl Desk {
                 selected_page = Some((selection::page_start(*offset, runs), runs));
                 vec![]
             }
-            Selection::Run(_) => vec![],
+            Selection::Run(_) | Selection::RunSearch | Selection::Search => vec![],
         };
         let tasks = selected_rows(&mut tx, w, "tasks", &positions, |t: &Task| &t.id).await?;
 
@@ -331,7 +332,11 @@ impl Desk {
                 "/board/posts",
             ],
             Selection::Task(_) => &["/data/agents"],
-            Selection::Work(_) | Selection::Activity(_) | Selection::Run(_) => &[],
+            Selection::Work(_)
+            | Selection::Activity(_)
+            | Selection::Run(_)
+            | Selection::RunSearch
+            | Selection::Search => &[],
         };
         for &path in paths {
             let values = root
@@ -351,6 +356,7 @@ impl Desk {
             }
         }
         let mut state: Company = serde_json::from_value(root).map_err(err)?;
+        state.data.tasks = tasks;
         let mut summary = WindowSummary {
             done,
             open: open as usize,
@@ -358,6 +364,9 @@ impl Desk {
             ..Default::default()
         };
         match selection {
+            Selection::RunSearch | Selection::Search => {
+                search::read(&mut tx, w, &mut state, *selection == Selection::RunSearch).await?;
+            }
             Selection::Overview => history(&mut tx, w, &mut state, &mut summary).await?,
             Selection::Activity(_) => {
                 let (start, total) = summary.selected_page.ok_or(INVALID)?;
@@ -390,7 +399,6 @@ impl Desk {
         };
         spending(&mut tx, w, month, agent, &mut state.ledger).await?;
         tx.commit().await.map_err(err)?;
-        state.data.tasks = tasks;
         state.bind_workspace(w)?;
         Ok(Some(WindowData { state, summary }))
     }

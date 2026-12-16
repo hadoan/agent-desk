@@ -576,10 +576,11 @@ async fn owner_windows_reject_foreign_tokens_and_refresh_after_another_writer_co
     Ok(())
 }
 
-// A search forces the full owner projection. Compare every field (including
+// Prime a complete owner page explicitly. Compare every field (including
 // totals, event ordering and the generation) against a newly opened reader.
 async fn cold_window(root: &tempfile::TempDir, warm: &Desk, fields: Value) -> Answer {
     let cold = Desk::at(root.path().to_owned(), || 1770000000).await?;
+    state(warm, json!({"page_size":"100"})).await?;
     let actual = state(&cold, fields.clone()).await?;
     assert_eq!(actual, state(warm, fields.clone()).await?, "{fields}");
     assert!(rows(&actual, "notes").is_empty());

@@ -82,7 +82,8 @@ async fn history_fixture() -> Answer<(tempfile::TempDir, Desk)> {
         .await?;
     seed(&root, populate).await;
     warm.call(request("lab", "pause-all", json!({}))).await?;
-    // A nonempty search forces the full projection for the reference reader.
+    // A complete owner page is the reference even when search is selective.
+    state(&warm, json!({"page_size":"100"})).await?;
     let full = state(&warm, json!({"view":"search","query":"BÜRO"})).await?;
     assert_eq!(full["window"]["total"], 2);
     Ok((root, warm))
@@ -198,6 +199,76 @@ async fn switching_between_partial_views_keeps_the_entire_archive_searchable() -
                 assert_eq!(rows(&actual, "attempts").len(), 2);
             }
         }
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn search_links_preserve_multipart_order_and_do_not_leak_into_the_index() -> Answer<()> {
+    let root = tempfile::tempdir().unwrap();
+    let open = || Desk::at(root.path().to_owned(), || 1770000000);
+    let full = open().await?;
+    full.call(request("lab", "init", json!({"template":"demo"})))
+        .await?;
+    seed(&root, |snapshot| {
+        populate(snapshot);
+        for i in [7, 510] {
+            snapshot["data"]["runs"][i]["text"] =
+                json!(format!("Straße {}", "x".repeat(4_200_000)));
+        }
+        snapshot["transmissions"]["r-7"]["destination"] = json!("receipt-only-marker");
+        snapshot["data"]["skills"][2]["description"] = json!("Straße");
+        snapshot["snapshot_pins"]["guide"] = json!("stored-pin");
+        snapshot["data"]["notes"] = json!([
+            Note {
+                id: "removed".into(),
+                status: "deleted".into(),
+                text: "Straße".into(),
+                ..Default::default()
+            },
+            Note {
+                id: "private".into(),
+                status: "active".into(),
+                text: "Authorization: Bearer synthetic marker".into(),
+                ..Default::default()
+            }
+        ]);
+    })
+    .await;
+    full.call(request("lab", "pause-all", json!({}))).await?;
+    state(&full, json!({"page_size":"100"})).await?;
+    for view in ["activity", "search"] {
+        let reader = open().await?;
+        for needle in ["receipt-only-marker", "synthetic marker"] {
+            let args = json!({"view":view,"query":needle});
+            let page = state(&reader, args.clone()).await?;
+            assert_eq!(page, state(&full, args).await?);
+            assert_eq!(page["window"]["total"], 0);
+        }
+        let args = json!({"view":view,"query":"STRASSE"});
+        let first = state(&reader, args.clone()).await?;
+        assert_eq!(first, state(&full, args).await?);
+        assert_eq!(
+            first["window"]["total"],
+            if view == "activity" { 2 } else { 3 }
+        );
+        assert!(first["window"]["more"].is_string());
+        assert_eq!(first["runs"][0]["id"], "r-510");
+        let next = json!({"view":view, "query":"STRASSE", "known":first["window"]["token"],
+                          "part":first["window"]["more"]});
+        let second = state(&reader, next.clone()).await?;
+        assert_eq!(second, state(&full, next.clone()).await?);
+        assert_eq!(second["runs"][0]["id"], "r-7");
+        assert_eq!(second["attempts"][0]["run"], "r-7");
+        assert_eq!(second["attempts"][1]["run"], "r-510");
+        assert_eq!(second["transmissions"].as_object().unwrap().len(), 2);
+        if view == "search" {
+            assert_eq!(second["snapshotPins"]["guide"], "stored-pin");
+            assert!(second["reviewedSkills"]["guide"].is_array());
+        }
+        let mut wrong = next;
+        wrong["query"] = json!("Straße");
+        assert_eq!(state(&reader, wrong).await.unwrap_err(), "invalid part");
     }
     Ok(())
 }
