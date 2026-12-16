@@ -1,5 +1,6 @@
-"""Compare process-cold Windows CLI reads using two copies of a schema 5 desk."""
+"""Compare process-cold Windows CLI reads before and after the schema 6 upgrade."""
 
+import argparse
 import json
 import os
 import shutil
@@ -11,7 +12,7 @@ import time
 from contextlib import closing
 from pathlib import Path
 
-BASELINE = Path("target/baseline-0.1.4/agentdesk.exe").resolve()
+BASELINE = Path("target/baseline-0.1.6/agentdesk.exe").resolve()
 CANDIDATE = Path("target/release/agentdesk.exe").resolve()
 
 
@@ -31,7 +32,8 @@ def call(cli, root, *args):
 
 
 def seed(root):
-    assert call(BASELINE, root, "doctor")[0]["version"] == "0.1.4"
+    info, _ = call(BASELINE, root, "doctor")
+    assert (info["version"], info["schema"]) == ("0.1.6", 5)
     call(BASELINE, root, "demo", "init", "--template", "demo")
     uri = (root / "desk.sqlite").as_uri() + "?mode=rw"
     with closing(sqlite3.connect(uri, uri=True)) as db:
@@ -63,6 +65,15 @@ def seed(root):
     print("10,003 normalized tasks from", len(raw.encode()), "bytes of source JSON")
 
 
+def versions(root):
+    uri = (root / "desk.sqlite").as_uri() + "?mode=ro"
+    with closing(sqlite3.connect(uri, uri=True)) as db:
+        return db.execute(
+            "SELECT (SELECT max(version) FROM _sqlx_migrations WHERE success=1), "
+            "version FROM spaces WHERE slug='large'"
+        ).fetchone()
+
+
 def compare(pair, view, *fields):
     args = ("action", "state", f"view={view}", *fields)
     # Discard one read per executable to warm the OS cache. Each CLI exits
@@ -71,6 +82,10 @@ def compare(pair, view, *fields):
     if view == "overview":
         assert expected["window"]["open_tasks"] == 10003
         assert len(expected["tasks"]) == 6
+    elif view == "work":
+        assert expected["window"]["total"] == 10003
+        assert expected["window"]["offset"] == 10000
+        assert [t["id"] for t in expected["tasks"]] == ["L-10001", "L-10002", "L-10003"]
     else:
         assert [t["id"] for t in expected["tasks"]] == ["L-10003"]
         assert expected["tasks"][0]["criteria"] == "x" * 1750
@@ -84,6 +99,7 @@ def compare(pair, view, *fields):
     for label, times in zip(("baseline", "candidate"), samples):
         print(
             view,
+            *fields,
             label,
             "median ms",
             round(statistics.median(times), 1),
@@ -94,13 +110,41 @@ def compare(pair, view, *fields):
 if __name__ == "__main__":
     if not __debug__:
         raise RuntimeError("Run with Python assertions enabled")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--control", action="store_true", help="Run both copies with 0.1.6."
+    )
+    control = parser.parse_args().control
+    cli = BASELINE if control else CANDIDATE
     with tempfile.TemporaryDirectory(prefix="desk-cold-") as directory:
         baseline = Path(directory).resolve() / "baseline"
         candidate = baseline.with_name("candidate")
         seed(baseline)
         shutil.copytree(baseline, candidate)
-        print("candidate", call(CANDIDATE, candidate, "doctor")[0]["version"])
-        pair = [(BASELINE, baseline), (CANDIDATE, candidate)]
+        schema, revision = versions(baseline)
+        assert schema == 5 and versions(candidate) == (schema, revision)
+        info, first_ms = call(cli, candidate, "doctor")
+        target = 5 if control else 6
+        assert info["schema"] == target and info["health"] == "ok"
+        assert versions(candidate) == (target, revision)
+        _, repeat_ms = call(cli, candidate, "doctor")
+        print(
+            "candidate",
+            info["version"],
+            "schema",
+            schema,
+            "->",
+            target,
+            "first doctor ms",
+            round(first_ms, 1),
+            "repeat ms",
+            round(repeat_ms, 1),
+        )
+        pair = [(BASELINE, baseline), (cli, candidate)]
         compare(pair, "overview")
         compare(pair, "task", "record=L-10003")
+        compare(pair, "work", "offset=10000")
+        compare(pair, "work", "offset=99999")
+        assert versions(baseline) == (schema, revision)
+        assert versions(candidate) == (target, revision)
         print("PASS identical process-cold replies")
