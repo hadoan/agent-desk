@@ -278,7 +278,9 @@ impl Local {
             {
                 if !self.persistent {
                     if matches!(&op,Operation::Call(q) if q.action=="supervise") {
-                        return Err("open desktop or start worker before supervised dispatch".into());
+                        return Err(
+                            "open desktop or start worker before supervised dispatch".into()
+                        );
                     }
                     let service = Desk::at(self.root.clone(), now).await?;
                     return dispatch(&service, op).await;

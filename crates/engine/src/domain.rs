@@ -21,6 +21,9 @@ fn check(ok: bool, msg: &str) -> Answer<()> {
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Company {
+    pub review_dates: Args,
+    pub note_versions: BTreeMap<String, u32>,
+    pub context_notes: BTreeMap<String, BTreeMap<String, u32>>,
     pub engineering: crate::engineering::Projects,
     pub ledger: crate::spend::Ledger,
     pub connections: BTreeMap<String, crate::connections::Connection>,
@@ -60,6 +63,13 @@ impl Company {
         };
         c.board.workspace = w.into();
         c.data.agents = t.agents;
+        check(
+            !c.data
+                .agents
+                .iter()
+                .any(|a| matches!(a.id.as_str(), "private" | "shared")),
+            "reserved member identity",
+        )?;
         c.data.schedules = t.schedules;
         if let Some(raw) = a.get("seats") {
             let seats: Args = serde_json::from_str(raw).map_err(|_| "invalid seat choices")?;
@@ -127,6 +137,8 @@ impl Company {
     pub fn view(&self) -> Answer {
         let mut v = json!(self.data);
         v["grants"] = json!(self.grants);
+        v["review_dates"] = json!(self.review_dates);
+        v["note_versions"] = json!(self.note_versions);
         v["engineering"] = json!(self.engineering);
         v["connections"] = json!(self.connections);
         v["transmissions"] = json!(self.transmissions);
@@ -261,7 +273,12 @@ impl Company {
             .notes
             .iter()
             .rev()
-            .filter(|n| n.status == "active" && (n.scope == "shared" || n.scope == agent.id))
+            .filter(|n| {
+                n.status == "active"
+                    && n.scope != "private"
+                    && !self.note_due(&n.id, time)
+                    && (n.scope == "shared" || n.scope == agent.id)
+            })
             .filter(|n| {
                 self.policy.allows(
                     &agent.id,
@@ -276,6 +293,16 @@ impl Company {
             })
             .collect::<Vec<_>>();
         selected.sort_by_key(|n| !n.pinned);
+        let context = selected
+            .iter()
+            .take(8)
+            .map(|n| {
+                (
+                    n.id.clone(),
+                    self.note_versions.get(&n.id).copied().unwrap_or_default(),
+                )
+            })
+            .collect();
         let notes = selected
             .into_iter()
             .take(8)
@@ -334,7 +361,9 @@ impl Company {
             ..Default::default()
         };
         let pin = skill.digest.clone();
-        self.bindings.insert(id.clone(), agent.skill.clone());
+        let binding = agent.skill.clone();
+        self.context_notes.insert(id.clone(), context);
+        self.bindings.insert(id.clone(), binding);
         if scheduled {
             self.scheduled.insert(id.clone());
         }
@@ -409,7 +438,7 @@ impl Company {
             "agent" => {
                 check(
                     !id.is_empty()
-                        && id != "owner"
+                        && !matches!(id, "owner" | "shared" | "private")
                         && id.len() <= 64
                         && matches!(get(a, "kind"), "agent" | "human")
                         && matches!(get(a, "status"), "active" | "paused" | "archived"),
@@ -418,6 +447,12 @@ impl Company {
                 if get(a, "status") != "active" {
                     self.board.revoke(id);
                     self.invalidate_reviewer(id);
+                    self.connections.remove(id);
+                    for run in &mut self.data.runs {
+                        if run.agent == id && live(run) {
+                            run.status = "cancelled".into()
+                        }
+                    }
                 }
                 let mut m = get(a, "manager");
                 let mut visited = std::collections::BTreeSet::new();
@@ -574,6 +609,30 @@ impl Company {
                 )?;
                 required(a, "id")?;
                 let scope = f("scope");
+                let revision = self.note_versions.entry(id.to_owned()).or_default();
+                if let Some(expected) = a.get("version") {
+                    check(
+                        expected == &revision.to_string(),
+                        "note changed, refresh before editing",
+                    )?;
+                }
+                *revision = revision.checked_add(1).ok_or("note revision exhausted")?;
+                self.review_dates.remove(id);
+                if !get(a, "review_date").is_empty() && get(a, "status") != "deleted" {
+                    let date = chrono::NaiveDate::parse_from_str(get(a, "review_date"), "%Y-%m-%d")
+                        .map_err(|_| "invalid review date")?;
+                    self.review_dates.insert(id.to_owned(), date.to_string());
+                }
+                for run in &mut self.data.runs {
+                    if live(run)
+                        && self
+                            .context_notes
+                            .get(&run.id)
+                            .is_some_and(|notes| notes.contains_key(id))
+                    {
+                        run.status = "cancelled".into()
+                    }
+                }
                 if scope != "private" && scope != "shared" {
                     self.agent(&scope)?;
                 }
@@ -735,11 +794,25 @@ impl Company {
             }
         }
     }
+    pub fn note_due(&self, id: &str, time: i64) -> bool {
+        self.review_dates.get(id).is_some_and(|date| {
+            chrono::DateTime::from_timestamp(time, 0)
+                .is_none_or(|now| date <= &now.date_naive().to_string())
+        })
+    }
+    pub fn context_valid(&self, id: &str, time: i64) -> bool {
+        self.context_notes.get(id).is_some_and(|notes| {
+            notes.iter().all(|(key, revision)| {
+                self.note_versions.get(key).copied().unwrap_or_default() == *revision
+                    && !self.note_due(key, time)
+            })
+        })
+    }
 }
 pub fn live(r: &Run) -> bool {
     matches!(
         r.status.as_str(),
-        "queued" | "manual" | "running" | "supervising"
+        "queued" | "manual" | "running" | "supervising" | "retry_wait"
     )
 }
 pub fn draft(w: &str, r: &mut Run, text: String, time: i64) {

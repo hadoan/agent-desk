@@ -136,6 +136,9 @@ impl Company {
         )
     }
     pub fn preview_supervised(&self, id: &str, time: i64) -> Answer {
+        if !self.context_valid(id, time) {
+            return Err("context expired, request a new run".into());
+        }
         if self.ledger.view(time)["configured"] != false {
             return Err("unknown provider cost cannot satisfy a hard budget".into());
         }

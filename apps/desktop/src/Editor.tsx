@@ -446,7 +446,7 @@ function Result({ record: r, save }: { record: Run; save: Save }) {
         <summary>{t("Preview")}</summary>
         <Json value={r.input} />
       </details>
-      {["queued", "running", "manual", "supervising"].includes(r.status) && (
+      {["queued", "running", "manual", "supervising","retry_wait"].includes(r.status) && (
         <button className="danger" onClick={() => save("cancel", { id })}>
           {t("Cancel")}
         </button>
@@ -804,7 +804,7 @@ export function Editor({ panel: p, s, workspace, open, save }: Props) {
           <Result
             record={
               current &&
-              ["queued", "running", "supervising"].includes(p.record.status)
+              ["queued", "running", "supervising","retry_wait"].includes(p.record.status)
                 ? current
                 : p.record
             }
@@ -887,7 +887,7 @@ export function Editor({ panel: p, s, workspace, open, save }: Props) {
               ))}
             </div>
           )}
-          <Submit action="note" save={save}>
+          <Submit action="note" save={save} extra={a?{version:String(s.note_versions?.[a.id]??0)}:{}}>
             <Id record={a} />
             <Field
               name="scope"
@@ -901,6 +901,7 @@ export function Editor({ panel: p, s, workspace, open, save }: Props) {
               required
             />
             <Field name="source" label="Source" value={a?.source} required />
+            <Field name="review_date" label="Archive for review (UTC)" kind="date" value={a?s.review_dates?.[a.id]:""} />
             <Field
               name="confidence"
               label="Confidence"

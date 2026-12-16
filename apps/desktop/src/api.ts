@@ -57,6 +57,8 @@ export interface Post {
   qualified: number | null;
 }
 export type Snapshot = State & {
+  review_dates?:Record<string,string>
+  note_versions?:Record<string,number>
   connections?: Record<string, { provider: string; model: string }>;
   transmissions?: Record<string, unknown>;
   spend?: { configured: boolean };

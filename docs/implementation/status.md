@@ -86,3 +86,7 @@ P3/AD-06/11 implemented and verified for selected folder discovery, pinned local
 ## Continuation · connections, budgets and local Git
 
 P4/P5/P7 AD-05/08/10. Implemented and verified loopback connection registration, fingerprint rejection on model changes, refusal under a hard budget, atomic monetary holds and unknown-cost reconciliation. Real HTTP generation remains implemented but unverified. Only explicit supervised one-shot loopback requests are connected, with no scheduled sends. No live model or paid request. The monetary ledger accepts operator-entered liabilities separately from the monthly start count. Local Git plan, branch, stage, diff, commit and interrupted receipt reconciliation passed an isolated real worktree test. Network writes remain gated. See docs/providers.md, docs/spend.md and docs/git.md. cargo test --locked -p engine passed and pnpm test passed 14 tests including six mocked Git UI checks.
+
+## Continuation · note lifecycle and retries
+
+AD-04/07 implemented and verified with cargo test --locked -p engine --test office (13 passed). Reserved private/shared scope names, note version checks, UTC review dates and automatic archival now fence stale drafts. Existing runs without note binding metadata require a fresh request before supervised sending. Simulated transient timeouts wait ten and twenty seconds before stopping after three attempts. A single receipt and budget count survive both retries. Uncertain external effects never retry automatically.

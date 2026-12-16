@@ -45,6 +45,32 @@ impl Desk {
         if c.data.paused {
             return Ok(json!("paused"));
         }
+        let due_notes = c
+            .data
+            .notes
+            .iter()
+            .filter(|n| n.status == "active" && c.note_due(&n.id, time))
+            .map(|n| n.id.clone())
+            .collect::<std::collections::BTreeSet<_>>();
+        if !due_notes.is_empty() {
+            for n in &mut c.data.notes {
+                if due_notes.contains(&n.id) {
+                    n.status = "archived".into()
+                }
+            }
+            for r in &mut c.data.runs {
+                if live(r)
+                    && c.context_notes
+                        .get(&r.id)
+                        .is_some_and(|map| map.keys().any(|id| due_notes.contains(id)))
+                {
+                    r.status = "cancelled".into()
+                }
+            }
+            self.save(w, v, &mut c, "memory-review-due", "worker", time)
+                .await?;
+            return Ok(json!("archived"));
+        }
         if let Some((id, due)) = c.due.clone().into_iter().find(|(_, d)| *d <= time) {
             let s = c.schedule(&id)?.clone();
             c.due.remove(&id);
@@ -89,13 +115,15 @@ impl Desk {
         }
         let Some(i) = c.data.runs.iter().position(|r| {
             r.status == "queued"
-                || r.status == "running" && c.leases.get(&r.id).is_none_or(|t| *t <= time)
+                || matches!(r.status.as_str(), "running" | "retry_wait")
+                    && c.leases.get(&r.id).is_none_or(|t| *t <= time)
         }) else {
             return Ok(json!("idle"));
         };
         let r = &c.data.runs[i];
         let args = Args::from([("agent".into(), r.agent.clone())]);
-        let valid = c.verify_source(&args).is_ok()
+        let valid = c.context_valid(&r.id, time)
+            && c.verify_source(&args).is_ok()
             && c.agent(&r.agent).is_ok_and(|a| {
                 a.runtime == r.runtime
                     && c.bindings.get(&r.id).is_none_or(|id| *id == a.skill)
@@ -159,6 +187,11 @@ impl Desk {
                 r.text = text
             }
             Ok(text) => draft(w, r, text, time),
+            Err(e) if e == "timeout" && runtime == "demo-timeout" && attempt < 3 => {
+                r.status = "retry_wait".into();
+                r.text = e;
+                c.leases.insert(id.clone(), time + 5 * (1 << attempt));
+            }
             Err(e) => {
                 r.status = "failed".into();
                 r.text = e

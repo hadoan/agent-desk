@@ -25,6 +25,62 @@ fn plan() -> Value {
     json!({"task":"DEMO-1","agent":"cpo","runtime":"demo","key":"first"})
 }
 #[tokio::test]
+async fn note_privacy_and_stale_edits() -> Answer<()> {
+    let (_tmp, d) = office().await;
+    assert!(call(&d,"agent",json!({"id":"private","name":"Unsafe","role":"Test","status":"active","kind":"agent","runtime":"demo"})).await.is_err());
+    let mut note = json!({"id":"n","scope":"shared","status":"active","text":"old context","review_date":"2025-01-01","version":"0"});
+    call(&d, "note", note.clone()).await?;
+    assert!(
+        !call(&d, "preview", plan())
+            .await?
+            .to_string()
+            .contains("old context")
+    );
+    assert_eq!(d.tick("one").await?, "archived");
+    note["review_date"] = json!("");
+    assert!(call(&d, "note", note.clone()).await.is_err());
+    note["version"] = json!("1");
+    call(&d, "note", note.clone()).await?;
+    call(&d, "start", plan()).await?;
+    note["version"] = json!("2");
+    note["scope"] = json!("private");
+    call(&d, "note", note).await?;
+    assert_eq!(
+        call(&d, "state", json!({})).await?["runs"][0]["status"],
+        "cancelled"
+    );
+    Ok(())
+}
+#[tokio::test]
+async fn bounded_backoff_reuses_receipt() -> Answer<()> {
+    static AT: AtomicI64 = AtomicI64::new(1770000000);
+    let (tmp, _d) = office().await;
+    let d = Desk::at(tmp.path().into(), || AT.load(Ordering::SeqCst)).await?;
+    let mut role = call(&d, "state", json!({})).await?["agents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["id"] == "cpo")
+        .unwrap()
+        .clone();
+    role["runtime"] = json!("demo-timeout");
+    call(&d, "agent", role).await?;
+    let mut cmd = plan();
+    cmd["runtime"] = json!("demo-timeout");
+    let start = call(&d, "start", cmd.clone()).await?;
+    for delay in [10, 20] {
+        assert_eq!(d.tick("one").await?["status"], "retry_wait");
+        assert_eq!(d.tick("one").await?, "idle");
+        AT.fetch_add(delay, Ordering::SeqCst);
+    }
+    assert_eq!(d.tick("one").await?["status"], "failed");
+    assert_eq!(call(&d, "start", cmd).await?, start);
+    let v = call(&d, "state", json!({})).await?;
+    assert_eq!(v["used"], 1);
+    assert_eq!(v["attempts"].as_array().unwrap().len(), 3);
+    Ok(())
+}
+#[tokio::test]
 async fn no_supervised_send_without_exact_context() -> Answer<()> {
     let (_tmp, d) = office().await;
     let v = call(&d, "state", json!({})).await?;

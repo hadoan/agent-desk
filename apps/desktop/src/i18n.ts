@@ -12,6 +12,8 @@ export function useText() {
 const dictionary: Record<string, string[]> = Object.fromEntries(
   `
 Today|Heute|Hôm nay
+Archive for review (UTC)|Zur Prüfung archivieren (UTC)|Lưu trữ để xem xét (UTC)
+Local Git|Lokales Git|Git cục bộ
 Connections|Verbindungen|Kết nối
 Only Manual agents can use supervised drafting. No automatic sends.|Nur manuelle Agenten können beaufsichtigte Entwürfe nutzen. Kein automatischer Versand.|Chỉ tác nhân thủ công có thể soạn thảo có giám sát. Không tự động gửi.
 A local service may relay requests remotely. Processing location and billing are unknown.|Ein lokaler Dienst kann Anfragen weiterleiten. Verarbeitungsort und Kosten sind unbekannt.|Dịch vụ cục bộ có thể chuyển yêu cầu ra ngoài. Chưa rõ nơi xử lý và chi phí.
