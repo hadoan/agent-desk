@@ -57,4 +57,13 @@ $state=Invoke-ReplyCheck state
 if($state.skills.Count -ne 2 -or $state.skills[1].reviewed -or $state.skills[1].digest -cne $proof.digest -or $state.runs.Count){
     throw 'Verification must not grant approval or start work'
 }
+$first=Invoke-ReplyCheck state @{page_size='1'}
+if($first.page.index -ne 0 -or !$first.page.next -or $first.page.unchanged -or $first.page.workspace -cne 'replies'){throw 'Invalid first page'}
+$second=Invoke-ReplyCheck state @{page_size='1';cursor=$first.page.next}
+if($second.page.index -ne 1 -or $second.page.token -cne $first.page.token){throw 'Invalid continuation'}
+$poll=Invoke-ReplyCheck state @{page_size='1';known=$first.page.token}
+if(!$poll.page.unchanged -or $poll.skills.Count -or $poll.agents.Count){throw 'Unchanged projection resent'}
+Invoke-ReplyCheck state @{page_size='0'} invalid_fields
+$null=Invoke-ReplyCheck note @{id='source';text='hello';status='active';source='fixture';scope='private'}
+Invoke-ReplyCheck state @{page_size='1';cursor=$first.page.next} refresh_required
 "PASS $($refs.Count) versioned CLI replies / typed failures / publisher proof / separate unapproved import"

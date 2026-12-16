@@ -73,7 +73,22 @@ fn live_broker_exclusive_and_restart() {
     let inbox = call(&["--envelope", "inbox", "list"]);
     assert_eq!(inbox["action"], "inbox-list");
     assert!(inbox["result"]["messages"].is_array());
+    let first = call(&["action", "state", "page_size=1"]);
+    assert_eq!(first["page"]["workspace"], "one");
+    let cursor = format!("cursor={}", first["page"]["next"].as_str().unwrap());
+    let next = call(&["action", "state", "page_size=1", &cursor]);
+    assert_eq!(next["page"]["index"], 1);
+    let known = format!("known={}", first["page"]["token"].as_str().unwrap());
+    let poll = call(&["action", "state", "page_size=1", &known]);
+    assert_eq!(poll["page"]["unchanged"], true);
     call(&["pause-all"]);
+    let stale = cmd()
+        .args(["action", "state", "page_size=1", &cursor])
+        .output()
+        .unwrap();
+    assert!(!stale.status.success());
+    let fault: contracts::Fault = serde_json::from_slice(&stale.stderr).unwrap();
+    assert_eq!(fault.code, contracts::FaultCode::RefreshRequired);
     assert_eq!(call(&["action", "state"])["paused"], true);
     call(&["worker", "stop"]);
     let deadline = Instant::now() + Duration::from_secs(10);
