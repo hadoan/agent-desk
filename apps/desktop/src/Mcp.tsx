@@ -1,34 +1,14 @@
 import { useContext, useEffect, useRef, useState } from "react";
 import { ShieldAlert } from "lucide-react";
-import { call, type Snapshot } from "./api";
+import type { Responses } from "./generated";
+import { call, entries, faultInfo, type Snapshot } from "./api";
 import { Locale, useText } from "./i18n";
-import { Json } from "./ui";
+import { Json, useWarning } from "./ui";
 
 type Props = { s: Snapshot; workspace: string };
-type Profile = {
-  name: string;
-  endpoint: string;
-  credential_target: string;
-  tool: "echo";
-};
-type Preview = Pick<Profile, "name" | "endpoint" | "tool"> & {
-  task: string;
-  agent: string;
-  text: string;
-  fingerprint: string;
-  expires: string;
-  cost: "unknown";
-};
-type Receipt = { outcome: "verified" | "uncertain"; id: string };
-type StoredReceipt = {
-  tool: string;
-  name: string;
-  task: string;
-  agent: string;
-  at: number;
-  outcome: string;
-};
-
+type Profile = Responses["mcp-profile"];
+type Preview = Responses["mcp-preview"];
+type Receipt = Responses["mcp-echo"];
 const labels: Record<string, [string, string]> = {
   "MCP echo test": ["MCP-Echotest", "Kiểm tra phản hồi MCP"],
   "Sending discloses your test text to an external server. Remote charges may apply. Never enter secrets or customer data.":
@@ -156,7 +136,7 @@ function Echo({ workspace, s, profile }: { profile: Profile } & Props) {
   const [text, edit] = useState("");
   const [review, setReview] = useState<{ plan: Preview; binding: string }>();
   const [consent, allow] = useState(false);
-  const [error, fail] = useState("");
+  const [error, fail, reference] = useWarning();
   const [pending, wait] = useState<"preview" | "send">();
   const [receipt, finish] = useState<Receipt>();
   const sending = useRef(false);
@@ -169,7 +149,7 @@ function Echo({ workspace, s, profile }: { profile: Profile } & Props) {
     (a) => a.status === "claimed" && active.has(a.owner),
   );
   const task = tasks.find((a) => a.id === id);
-  const policy = (s as Snapshot & { policy?: { version: number } }).policy;
+  const { policy } = s;
   const binding = JSON.stringify([
     workspace,
     profile,
@@ -207,7 +187,7 @@ function Echo({ workspace, s, profile }: { profile: Profile } & Props) {
     reset();
     wait("preview");
     try {
-      const preview = await call<Preview>(workspace, "mcp-preview", {
+      const preview = await call(workspace, "mcp-preview", {
         task: id,
         text,
       });
@@ -216,9 +196,10 @@ function Echo({ workspace, s, profile }: { profile: Profile } & Props) {
         return;
       }
       setReview({ plan: preview, binding });
-    } catch {
+    } catch (error) {
       fail(
         "Preview unavailable. Check the profile, claim, permissions and budget.",
+        error,
       );
     } finally {
       wait(undefined);
@@ -238,7 +219,7 @@ function Echo({ workspace, s, profile }: { profile: Profile } & Props) {
     edit("");
     let result: Receipt | undefined = { outcome: "uncertain", id: "" };
     try {
-      const response = await call<Receipt>(workspace, "mcp-echo", {
+      const response = await call(workspace, "mcp-echo", {
         task: plan.task,
         text: plan.text,
         fingerprint: plan.fingerprint,
@@ -252,22 +233,18 @@ function Echo({ workspace, s, profile }: { profile: Profile } & Props) {
       )
         result = response;
     } catch (error) {
+      const code = faultInfo(error)?.code;
       // A lost response does not prove that the external server saw no request.
-      if (
-        error === "device credential unavailable" ||
-        error === "invalid bearer credential"
-      ) {
+      if (code === "invalid_credential") {
         result = undefined;
         fail(
           "No send. Verify the configured Windows credential with your administrator.",
+          error,
         );
-      } else if (
-        error === "stale or unconfirmed MCP invocation" ||
-        error === "MCP echo denied"
-      ) {
+      } else if (code === "denied" || code === "approval_required") {
         result = undefined;
-        fail(expired);
-      }
+        fail(expired, error);
+      } else fail(uncertain, error);
     } finally {
       finish(result);
       wait(undefined);
@@ -280,7 +257,10 @@ function Echo({ workspace, s, profile }: { profile: Profile } & Props) {
         {receipt.outcome === "verified" ? (
           <p role="status">{t("Echo verified")}</p>
         ) : (
-          <p role="alert">{t(uncertain)}</p>
+          <p role="alert">
+            {t(uncertain)}
+            {reference}
+          </p>
         )}
         {receipt.id && (
           <small>
@@ -350,7 +330,12 @@ function Echo({ workspace, s, profile }: { profile: Profile } & Props) {
           </div>
         </>
       )}
-      {error && <p role="alert">{t(error)}</p>}
+      {error && (
+        <p role="alert">
+          {t(error)}
+          {reference}
+        </p>
+      )}
       {plan && (
         <>
           <strong>
@@ -393,20 +378,17 @@ function Echo({ workspace, s, profile }: { profile: Profile } & Props) {
 function ProfileLoader({ workspace, s }: Props) {
   const t = useMcpText();
   const locale = useContext(Locale);
-  const receipts = Object.entries(
-    (s as Snapshot & { toolReceipts?: Record<string, StoredReceipt> })
-      .toolReceipts ?? {},
-  )
+  const receipts = entries(s.toolReceipts)
     .filter(([, record]) => record.tool === "echo")
     .sort((a, b) => b[1].at - a[1].at);
   const [profile, set] = useState<Profile>();
   const [busy, wait] = useState(false);
-  const [error, fail] = useState("");
+  const [error, fail, reference] = useWarning();
   async function load() {
     wait(true);
     fail("");
     try {
-      const local = await call<Profile>(workspace, "mcp-profile", {});
+      const local = await call(workspace, "mcp-profile", {});
       if (!validProfile(local)) throw Error();
       set({
         name: local.name,
@@ -416,9 +398,10 @@ function ProfileLoader({ workspace, s }: Props) {
       });
     } catch (error) {
       fail(
-        typeof error === "string" && error.startsWith("No local MCP profile")
+        faultInfo(error)?.code === "missing_profile"
           ? "No local profile. See docs/mcp.md and ask your administrator to configure this workspace."
           : "MCP profile unavailable. Ask your administrator to check the local profile.",
+        error,
       );
     } finally {
       wait(false);
@@ -445,7 +428,12 @@ function ProfileLoader({ workspace, s }: Props) {
               {t(busy ? "Loading…" : "Load local MCP profile")}
             </button>
           </div>
-          {error && <p role="alert">{t(error)}</p>}
+          {error && (
+            <p role="alert">
+              {t(error)}
+              {reference}
+            </p>
+          )}
         </>
       ) : (
         <>

@@ -13,7 +13,6 @@ import {
   UsersRound,
 } from "lucide-react";
 import { call, useRead, type CommandArgs } from "./api";
-import type { Agent } from "./generated";
 import { languages, Locale, useText, type Language } from "./i18n";
 import { Alert, Brand } from "./ui";
 import { Desk } from "./Desk";
@@ -167,10 +166,7 @@ function Seats({
   assign: (next: Seats) => void;
 }) {
   const t = useText();
-  const roles = useRead<{ agents: Agent[] }>("", [
-    "template-preview",
-    { template },
-  ]);
+  const roles = useRead("", ["template-preview", { template }]);
   return (
     <section className="card seats">
       <h2>{t("Who holds each role?")}</h2>
@@ -205,7 +201,7 @@ function Session({
   language: Language;
   setLanguage: (l: Language) => void;
 }) {
-  const spaces = useRead<string[]>("", ["workspaces", {}]);
+  const spaces = useRead("", ["workspaces", {}]);
   const [current, select] = useState<string>();
   const t = useText();
   const workspace = current ?? spaces.data?.[0];

@@ -58,6 +58,21 @@ fn live_broker_exclusive_and_restart() {
             .status
             .success()
     );
+    let missing = cmd()
+        .args(["action", "next", "id=unknown"])
+        .output()
+        .unwrap();
+    assert!(!missing.status.success() && missing.stdout.is_empty());
+    let problem: contracts::Fault = serde_json::from_slice(&missing.stderr).unwrap();
+    assert_eq!(problem.code, contracts::FaultCode::NotFound);
+    let reply = call(&["--envelope", "action", "tasks"]);
+    assert_eq!(reply["version"], 1);
+    assert_eq!(reply["action"], "tasks");
+    assert_eq!(reply["result"], call(&["action", "tasks"]));
+    assert_ne!(reply["correlation"], problem.correlation);
+    let inbox = call(&["--envelope", "inbox", "list"]);
+    assert_eq!(inbox["action"], "inbox-list");
+    assert!(inbox["result"]["messages"].is_array());
     call(&["pause-all"]);
     assert_eq!(call(&["action", "state"])["paused"], true);
     call(&["worker", "stop"]);

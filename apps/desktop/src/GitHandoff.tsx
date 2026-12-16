@@ -3,31 +3,8 @@ import { Field, Json } from "./ui";
 import { type CommandArgs, values, type Save } from "./api";
 import { Locale, useText } from "./i18n";
 
-interface Target {
-  account: string;
-  repository: string;
-  repository_id: string;
-  issue: string;
-  branch: string;
-  head: string;
-  base: string;
-  base_branch: string;
-  project: null | { number: string; node: string };
-}
-type Action = "draft" | "link_project" | "add_issue";
-export type Handoff = {
-  target: Target;
-  version: number;
-  status: "check" | "preview" | "pending" | "recorded" | "escalate";
-  next: Action | null;
-  pending: Action | null;
-  reason: string;
-  pull: string;
-  linked: boolean;
-  item: string;
-  expires: number;
-  fingerprint: string;
-};
+import type { Responses } from "./generated";
+export type Handoff = NonNullable<Responses["git-handoff"]>;
 const labels: Record<string, [string, string]> = {
   "Manual GitHub follow-up": [
     "Manuelle GitHub-Nachverfolgung",

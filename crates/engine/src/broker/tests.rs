@@ -41,3 +41,34 @@ async fn verify_both_peer_identities_and_first_instance() {
     assert!(identity::verify(&pipe, true, "S-1-0-0").is_err());
     assert!(identity::verify(&client, false, "S-1-0-0").is_err());
 }
+
+#[test]
+fn validate_correlated_results_before_delivery() {
+    let id = uid();
+    let pending = Pending::Command(Expected::for_command(&DeskCommand::PauseAll {}));
+    let frame = |body| Frame {
+        version: 1,
+        id: id.clone(),
+        body,
+    };
+    let ok = frame(Ok(json!({"ok":true})));
+    assert!(pending.receive(&id, ok).is_ok());
+    for bad in [
+        json!({"ok":false}),
+        json!([true]),
+        json!({"ok":true,"actor":"owner"}),
+        json!({"id":"other"}),
+    ] {
+        assert!(pending.receive(&id, frame(Ok(bad))).is_err());
+    }
+    assert!(
+        pending
+            .receive(&uid(), frame(Ok(json!({"ok":true}))))
+            .is_err()
+    );
+    let fault = Fault::new(FaultCode::Conflict);
+    let response = pending.receive(&id, frame(Err(fault.clone())));
+    assert!(matches!(response, Err(e) if e==fault));
+    assert!(Pending::Tick.decode(json!("unknown")).is_err());
+    assert!(Pending::Drained.decode(json!({})).is_err());
+}

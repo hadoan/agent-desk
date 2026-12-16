@@ -45,6 +45,8 @@ faults! {
     Reconcile => "The outcome is uncertain. Check existing evidence before retrying.",
     ShortcutConflict => "Shortcut already in use",
     InvalidBackup => "The backup does not match this workspace or its reviewed data.",
+    MissingProfile => "No local MCP profile. See docs/mcp.md",
+    InvalidCertificate => "Check the pinned team certificate and device enrollment.",
     ActionFailed => "The action failed. Check its prerequisites and current state.",
 }
 
@@ -67,9 +69,25 @@ impl Fault {
         }
     }
     pub fn bindings() -> String {
+        let messages = serde_json::to_string(
+            &FaultCode::ALL
+                .iter()
+                .map(|code| {
+                    (
+                        serde_json::to_value(code)
+                            .unwrap()
+                            .as_str()
+                            .unwrap()
+                            .to_owned(),
+                        code.message(),
+                    )
+                })
+                .collect::<std::collections::BTreeMap<_, _>>(),
+        )
+        .unwrap();
         let codes = serde_json::to_string(FaultCode::ALL).expect("unit variants");
         format!(
-            "export const faultCodes = {codes} as const;\nexport type FaultCode = typeof faultCodes[number];\nexport {}\n",
+            "export const faultCodes = {codes} as const;\nexport const faultMessages = {messages} as const;\nexport type FaultCode = typeof faultCodes[number];\nexport {}\n",
             Self::decl()
         )
     }
@@ -87,8 +105,11 @@ impl<'de> Deserialize<'de> for Fault {
         let w = Wire::deserialize(d)?;
         if w.version != 1
             || w.message != w.code.message()
-            || !Uuid::parse_str(&w.correlation)
-                .is_ok_and(|id| id.get_version_num() == 4 && id.to_string() == w.correlation)
+            || !Uuid::parse_str(&w.correlation).is_ok_and(|id| {
+                id.get_version_num() == 4
+                    && id.get_variant() == uuid::Variant::RFC4122
+                    && id.to_string() == w.correlation
+            })
         {
             return Err(serde::de::Error::custom("invalid fault"));
         }
@@ -134,7 +155,8 @@ impl From<&str> for Fault {
             | "unknown message"
             | "unknown reservation" => NotFound,
             "expected distinct JSON string fields" | "stdin unavailable" => InvalidBody,
-            "permission denied"
+            "workspace paused or approval restricted"
+            | "permission denied"
             | "Team permission denied"
             | "unauthorized"
             | "owner required"
@@ -154,7 +176,8 @@ impl From<&str> for Fault {
             "claim task first" | "not claimant" => ClaimRequired,
             "expired lease" | "stale attempt" => StaleLease,
             "Team busy. Try again later." | "worker already running" => Busy,
-            "stale version"
+            "stale or invalid review"
+            | "stale version"
             | "stale draft"
             | "stale workflow"
             | "refresh access policy"
@@ -210,6 +233,10 @@ impl From<&str> for Fault {
             | "expected FIELD=VALUE"
             | "unsupported command fields"
             | "Invalid team fields" => InvalidFields,
+            "No local MCP profile. See docs/mcp.md" => MissingProfile,
+            "invalid team certificate"
+            | "Invalid pinned team certificate"
+            | "missing team certificate" => InvalidCertificate,
             s if s.starts_with("missing ")
                 || s.starts_with("Missing team field ")
                 || s.starts_with("invalid ") =>

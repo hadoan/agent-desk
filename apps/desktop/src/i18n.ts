@@ -12,6 +12,36 @@ export function useText() {
 const dictionary: Record<string, string[]> = Object.fromEntries(
   `
 Today|Heute|Hôm nay
+Error reference|Fehlerreferenz|Mã tham chiếu lỗi
+The desktop request failed.|Die Desktop-Anfrage ist fehlgeschlagen.|Yêu cầu đến ứng dụng máy tính đã thất bại.
+Check the required fields and remove unexpected or duplicate fields.|Prüfen Sie die Pflichtfelder und entfernen Sie unerwartete oder doppelte Felder.|Kiểm tra các trường bắt buộc và xóa trường thừa hoặc trùng.
+Expected a bounded JSON object with distinct string fields.|Ein größenbegrenztes JSON-Objekt mit eindeutigen Textfeldern wird erwartet.|Cần đối tượng JSON đúng giới hạn kích thước với các trường văn bản riêng biệt.
+Select a valid workspace.|Wählen Sie einen gültigen Arbeitsbereich.|Chọn không gian làm việc hợp lệ.
+This action is not supported on this connection.|Diese Verbindung unterstützt die Aktion nicht.|Kết nối này không hỗ trợ thao tác đó.
+The requested record was not found. Refresh the workspace.|Eintrag nicht gefunden. Aktualisieren Sie den Arbeitsbereich.|Không tìm thấy bản ghi. Hãy tải lại không gian làm việc.
+Access denied. Check the current permissions and membership.|Zugriff verweigert. Prüfen Sie die aktuellen Berechtigungen und die Mitgliedschaft.|Truy cập bị từ chối. Kiểm tra quyền hiện tại và tư cách thành viên.
+The credential was rejected or is unavailable.|Anmeldedaten abgelehnt oder nicht verfügbar.|Thông tin xác thực bị từ chối hoặc không có sẵn.
+Browser access is disabled.|Browserzugriff ist deaktiviert.|Đã tắt truy cập qua trình duyệt.
+Use GET for the health check.|Verwenden Sie GET für die Statusprüfung.|Dùng GET để kiểm tra trạng thái.
+The service is busy. Try again later.|Der Dienst ist ausgelastet. Versuchen Sie es später erneut.|Dịch vụ đang bận. Hãy thử lại sau.
+Claim the task before continuing.|Übernehmen Sie zuerst die Aufgabe.|Nhận nhiệm vụ trước khi tiếp tục.
+An active lease already exists.|Es gibt bereits eine aktive Reservierung.|Đã có quyền tạm giữ đang hiệu lực.
+This lease has expired or been revoked.|Diese Reservierung ist abgelaufen oder wurde widerrufen.|Quyền tạm giữ đã hết hạn hoặc bị thu hồi.
+The record changed. Refresh and review it again.|Der Eintrag hat sich geändert. Aktualisieren und prüfen Sie ihn erneut.|Bản ghi đã thay đổi. Hãy tải lại và kiểm tra.
+This request conflicts with an existing record or reservation.|Diese Anfrage steht im Konflikt mit einem Eintrag oder einer Reservierung.|Yêu cầu xung đột với một bản ghi hoặc quyền tạm giữ hiện có.
+Review the current content and confirm the exact action.|Prüfen Sie den aktuellen Inhalt und bestätigen Sie die genaue Aktion.|Kiểm tra nội dung hiện tại và xác nhận đúng thao tác.
+The request exceeds a configured size or capacity limit.|Die Anfrage überschreitet eine Größen- oder Kapazitätsgrenze.|Yêu cầu vượt giới hạn kích thước hoặc dung lượng đã đặt.
+The budget cannot accommodate this run. Check limits and reservations.|Das Budget reicht für diesen Lauf nicht aus. Prüfen Sie Grenzen und Reservierungen.|Ngân sách không đủ cho lượt chạy này. Kiểm tra hạn mức và khoản đã giữ.
+The workspace is paused.|Der Arbeitsbereich ist pausiert.|Không gian làm việc đang tạm dừng.
+Service offline or unreachable. Check state before retrying.|Dienst offline oder nicht erreichbar. Prüfen Sie vor einem erneuten Versuch den Status.|Dịch vụ ngoại tuyến hoặc không thể kết nối. Kiểm tra trạng thái trước khi thử lại.
+Cannot read or save local data. Check the data directory.|Lokale Daten können nicht gelesen oder gespeichert werden. Prüfen Sie den Datenordner.|Không thể đọc hoặc lưu dữ liệu cục bộ. Kiểm tra thư mục dữ liệu.
+Unexpected response. Inspect the current state before retrying.|Unerwartete Antwort. Prüfen Sie vor einem erneuten Versuch den aktuellen Status.|Phản hồi không như dự kiến. Kiểm tra trạng thái hiện tại trước khi thử lại.
+The outcome is uncertain. Check existing evidence before retrying.|Das Ergebnis ist unklar. Prüfen Sie vor einem erneuten Versuch die vorhandenen Nachweise.|Chưa rõ kết quả. Kiểm tra bằng chứng hiện có trước khi thử lại.
+Shortcut already in use|Tastenkürzel bereits vergeben|Phím tắt đã được sử dụng
+The backup does not match this workspace or its reviewed data.|Die Sicherung passt nicht zum Arbeitsbereich oder zu den geprüften Daten.|Bản sao lưu không khớp với không gian này hoặc dữ liệu đã duyệt.
+No local MCP profile. See docs/mcp.md|Kein lokales MCP-Profil. Siehe docs/mcp.md|Chưa có cấu hình MCP cục bộ. Xem docs/mcp.md
+Check the pinned team certificate and device enrollment.|Prüfen Sie das hinterlegte Teamzertifikat und die Geräteregistrierung.|Kiểm tra chứng chỉ nhóm đã ghim và đăng ký thiết bị.
+The action failed. Check its prerequisites and current state.|Aktion fehlgeschlagen. Prüfen Sie die Voraussetzungen und den aktuellen Status.|Thao tác thất bại. Kiểm tra điều kiện cần và trạng thái hiện tại.
 History settings|Verlaufseinstellungen|Cài đặt lịch sử
 These limits apply to visible history. The audit trail, runs, decisions and receipts remain.|Diese Grenzen gelten für den sichtbaren Verlauf. Prüfprotokoll, Läufe, Entscheidungen und Belege bleiben erhalten.|Giới hạn áp dụng cho lịch sử hiển thị. Nhật ký kiểm tra, lượt chạy, quyết định và biên nhận vẫn còn.
 Days to show|Anzahl Tage|Số ngày hiển thị

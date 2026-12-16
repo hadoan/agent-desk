@@ -6,6 +6,15 @@ import type { Post } from "./api";
 
 afterEach(cleanup);
 const record: Post = {
+  team: null,
+  revisions: [],
+  measurements: [],
+  prepared_minutes: null,
+  review_minutes: null,
+  corrections: null,
+  submitted: null,
+  decided: null,
+  delivered: null,
   id: "post-1",
   title: "Example",
   copy: "Reviewed text",

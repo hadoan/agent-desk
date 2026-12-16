@@ -1,3 +1,4 @@
+import { emptySnapshot } from "./fixtures";
 import { afterEach, expect, it, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -21,10 +22,7 @@ function open() {
     status: "active",
     pinned: false,
   };
-  const s = {
-    agents: [],
-    note_versions: { planning: 3 },
-  } as unknown as Snapshot;
+  const s: Snapshot = { ...emptySnapshot(), note_versions: { planning: 3 } };
   const save = vi.fn().mockResolvedValue(undefined);
   render(<MemoryEditor record={record} workspace="sample" s={s} save={save} />);
   return { save, user: userEvent.setup() };

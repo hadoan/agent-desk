@@ -1,15 +1,11 @@
 import { useContext, useState } from "react";
 import { Keyboard, Power } from "lucide-react";
 import { Locale, useText } from "./i18n";
-import { call, type Command } from "./api";
+import { call, problem, type Command } from "./api";
 
-type Settings = {
-  shortcut: string;
-  active: boolean;
-  shortcutAvailable: boolean;
-  startup: "registered" | "off" | "conflict" | "unavailable";
-  cancelled: boolean;
-};
+import type { Responses } from "./generated";
+import { useWarning } from "./ui";
+type Settings = Responses["desktop-settings"];
 const shortcuts = ["off", "Ctrl+Shift+F9", "Ctrl+Shift+F10", "Ctrl+Shift+F11"];
 const strings: Record<string, [string, string]> = {
   "Windows controls": ["Windows-Einstellungen", "Điều khiển Windows"],
@@ -75,7 +71,7 @@ export function WindowsControls() {
   const [settings, set] = useState<Settings>();
   const [key, select] = useState("off");
   const [message, notify] = useState("");
-  const [error, fail] = useState("");
+  const [error, fail, reference] = useWarning();
   const [busy, wait] = useState(false);
   async function request(
     ...command: Extract<
@@ -88,17 +84,17 @@ export function WindowsControls() {
     fail("");
     notify("");
     try {
-      const updated = await call<Settings>("", ...command);
+      const updated = await call("", ...command);
       if (!updated || !shortcuts.includes(updated.shortcut)) throw new Error();
       set(updated);
       select(updated.shortcut);
       if (command[0] !== "desktop-settings")
         notify(updated.cancelled ? "Nothing changed" : "Saved");
     } catch (e) {
+      const text = problem(e);
       fail(
-        typeof e === "string" && Object.hasOwn(strings, e)
-          ? e
-          : "Windows settings unavailable",
+        Object.hasOwn(strings, text) ? text : "Windows settings unavailable",
+        e,
       );
     } finally {
       wait(false);
@@ -213,7 +209,12 @@ export function WindowsControls() {
         )}
         {busy && <p role="status">{t("Loading…")}</p>}
         {message && <p role="status">{t(message)}</p>}
-        {error && <p role="alert">{t(error)}</p>}
+        {error && (
+          <p role="alert">
+            {t(error)}
+            {reference}
+          </p>
+        )}
         {error && !settings && (
           <button onClick={() => request("desktop-settings", {})}>
             {t("Retry")}

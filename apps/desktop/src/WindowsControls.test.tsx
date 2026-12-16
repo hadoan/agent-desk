@@ -3,6 +3,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { invoke } from "@tauri-apps/api/core";
 import { WindowsControls } from "./WindowsControls";
+import { faultFixture } from "./fixtures";
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 vi.setConfig({ testTimeout: 30000 });
 const ipc = vi.mocked(invoke);
@@ -42,11 +43,13 @@ describe("Windows device controls", () => {
       args: {},
     });
     await user.selectOptions(list, "Ctrl+Shift+F10");
-    ipc.mockRejectedValueOnce("Shortcut already in use");
+    const fault = faultFixture("shortcut_conflict");
+    ipc.mockRejectedValueOnce(fault);
     await click("Save");
     expect(screen.getByRole("alert").textContent).toContain(
       "Shortcut already in use",
     );
+    expect(screen.getByText(fault.correlation)).toBeTruthy();
     expect(screen.getByText("Global shortcut · Ctrl+Shift+F9")).toBeTruthy();
     expect(ipc).toHaveBeenLastCalledWith("desk", {
       workspace: "",

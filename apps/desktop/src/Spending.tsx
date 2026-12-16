@@ -1,4 +1,5 @@
 import { useContext, useState } from "react";
+import type { SpendRole } from "./generated";
 import type { Save, Snapshot, SpendTotals } from "./api";
 import { Locale, useText } from "./i18n";
 import { Badge, Card, Field } from "./ui";
@@ -10,7 +11,7 @@ function Totals({
   totals,
   currency,
 }: {
-  totals: SpendTotals;
+  totals: SpendTotals | SpendRole;
   currency: string;
 }) {
   const t = useText();
@@ -51,7 +52,13 @@ function Totals({
         <dt>{t("Monthly")}</dt>
         <dd>{amount(totals.monthly)}</dd>
         <dt>{t("Per run")}</dt>
-        <dd>{amount(totals.effective_per_run ?? totals.per_run)}</dd>
+        <dd>
+          {amount(
+            "effective_per_run" in totals
+              ? totals.effective_per_run
+              : totals.per_run,
+          )}
+        </dd>
         <dt>{t("Confirmed charges")}</dt>
         <dd>{amount(totals.known)}</dd>
         <dt>{t("Reserved")}</dt>
@@ -61,7 +68,13 @@ function Totals({
         <dt>{t("Total spent")}</dt>
         <dd>{amount(totals.spent)}</dd>
         <dt>{t("Available")}</dt>
-        <dd>{amount(totals.effective_remaining ?? totals.remaining)}</dd>
+        <dd>
+          {amount(
+            "effective_remaining" in totals
+              ? totals.effective_remaining
+              : totals.remaining,
+          )}
+        </dd>
       </dl>
     </>
   );
@@ -70,7 +83,13 @@ function Totals({
 export function Spending({ s, save }: { s: Snapshot; save: Save }) {
   const t = useText();
   const [agent, select] = useState("");
-  const ledger = s.spend;
+  if ("error" in s.spend)
+    return (
+      <Card title="Spending limits">
+        <p role="alert">{t(s.spend.error)}</p>
+      </Card>
+    );
+  const ledger = "workspace" in s.spend ? s.spend : undefined;
   const currency = ledger?.currency;
   const configured = !!(
     ledger?.configured &&

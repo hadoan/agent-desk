@@ -1,5 +1,6 @@
 import { useContext, useEffect, useRef, useState } from "react";
-import { call, type Save, type Snapshot } from "./api";
+import type { Responses } from "./generated";
+import { call, entries, type Save, type Snapshot } from "./api";
 import { Card, Field, Json, Alert } from "./ui";
 import { Submit } from "./Editor";
 import { Mcp } from "./Mcp";
@@ -79,11 +80,10 @@ function Configure({
     fail(undefined);
     set(undefined);
     try {
-      const result = await call<{ models: string[] }>(
-        workspace,
-        "provider-models",
-        { provider, confirm: provider },
-      );
+      const result = await call(workspace, "provider-models", {
+        provider,
+        confirm: provider,
+      });
       set([...new Set(result.models)]);
     } catch (e) {
       fail(e);
@@ -244,7 +244,7 @@ export function Connections({ s, workspace, save }: Props) {
           {...{ s, workspace, save, provider }}
         />
       )}
-      {Object.entries(s.connections ?? {}).map(([agent, c]) => (
+      {entries(s.connections).map(([agent, c]) => (
         <div key={agent} className="block">
           <strong>
             {agent} · {t(labels[c.provider] ?? c.provider)}
@@ -342,18 +342,7 @@ function ModulePicker({
     </>
   );
 }
-type SlotPreview = {
-  input: string;
-  provider?: string;
-  tools?: string[];
-  runs?: number;
-  model: string;
-  agent: string;
-  task: string;
-  due: number;
-  fingerprint: string;
-  expires: string;
-};
+type SlotPreview = Responses["local-slot-preview"];
 
 function SlotTime({ seconds }: { seconds: number }) {
   const locale = useContext(Locale);
@@ -417,7 +406,7 @@ function SlotAuthorization({
     fail(undefined);
     set(undefined);
     try {
-      const plan = await call<SlotPreview>(workspace, "local-slot-preview", {
+      const plan = await call(workspace, "local-slot-preview", {
         id,
       });
       if (
@@ -514,7 +503,7 @@ function SlotAuthorization({
 
 function LocalSlots({ s, workspace, save }: Props) {
   const t = useText();
-  const grants = Object.entries(s.localGrants ?? {});
+  const grants = entries(s.localGrants);
   const agents = new Set(
     s.agents
       .filter(
@@ -575,18 +564,7 @@ function LocalSlots({ s, workspace, save }: Props) {
     </section>
   );
 }
-type DraftPreview = {
-  fingerprint: string;
-  expires: string;
-  model: string;
-  provider: string;
-  input: string;
-  cost: string;
-  destination: string;
-  processing: string;
-  tools: string[];
-  isolation: string;
-};
+type DraftPreview = Responses["supervised-preview"];
 function Approval({
   workspace,
   save,
@@ -625,7 +603,7 @@ function Approval({
     fail(undefined);
     set(undefined);
     try {
-      const plan = await call<DraftPreview>(workspace, "supervised-preview", {
+      const plan = await call(workspace, "supervised-preview", {
         id: r.id,
       });
       if (
@@ -786,7 +764,10 @@ export function Supervise({ s, workspace, save, r }: { r: Run } & Props) {
     );
   const connection = s.connections?.[r.agent];
   if (!connection || r.status !== "manual" || s.paused) return null;
-  if (s.spend?.configured && connection.provider !== "wasm-v1")
+  if (
+    !("configured" in s.spend) ||
+    (s.spend.configured && connection.provider !== "wasm-v1")
+  )
     return (
       <p className="warn">
         {t("A spending limit blocks this unpriced provider.")}

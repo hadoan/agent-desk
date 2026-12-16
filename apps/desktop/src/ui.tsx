@@ -1,4 +1,5 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { faultInfo, problem } from "./api";
 import { ArrowRight, Inbox, X } from "lucide-react";
 import { useText } from "./i18n";
 export function Brand() {
@@ -179,11 +180,30 @@ export function Alert({ error }: { error: unknown }) {
   const t = useText();
   return error ? (
     <p role="alert">
-      {typeof error === "string"
-        ? t(error)
-        : error instanceof Error
-          ? error.message
-          : JSON.stringify(error)}
+      {t(problem(error))}
+      <Reference id={faultInfo(error)?.correlation} />
     </p>
   ) : null;
+}
+function Reference({ id }: { id?: string }) {
+  const t = useText();
+  return id ? (
+    <small>
+      {t("Error reference")} · <bdi>{id}</bdi>
+    </small>
+  ) : null;
+}
+// Sensitive screens supply a local explanation instead of the transport
+// message. Keep only the explanation and a validated reference in React state.
+export function useWarning() {
+  const [warning, set] = useState<{ label: string; reference?: string }>({
+    label: "",
+  });
+  const fail = (label: string, error?: unknown) =>
+    set({ label, reference: faultInfo(error)?.correlation });
+  return [
+    warning.label,
+    fail,
+    <Reference key="reference" id={warning.reference} />,
+  ] as const;
 }

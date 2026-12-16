@@ -77,12 +77,13 @@ fn current(command: &str) -> Result<Entry> {
         Err(_) => Err(UNAVAILABLE),
     }
 }
-pub(super) fn status() -> &'static str {
+pub(super) fn status() -> contracts::responses::Startup {
+    use contracts::responses::Startup;
     match command().and_then(|cmd| current(&cmd)) {
-        Ok(Entry::Own) => "registered",
-        Ok(Entry::Missing) => "off",
-        Ok(Entry::Conflict) => "conflict",
-        Err(_) => "unavailable",
+        Ok(Entry::Own) => Startup::Registered,
+        Ok(Entry::Missing) => Startup::Off,
+        Ok(Entry::Conflict) => Startup::Conflict,
+        Err(_) => Startup::Unavailable,
     }
 }
 

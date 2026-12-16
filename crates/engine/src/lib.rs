@@ -19,6 +19,7 @@ mod worker;
 pub use broker::Local;
 #[cfg(not(windows))]
 pub type Local = Desk;
+use contracts::responses::{Expected, Reply};
 use contracts::*;
 use domain::*;
 use serde_json::{Value, json};
@@ -71,12 +72,52 @@ impl Desk {
         self.as_member(q, "owner").await
     }
     pub async fn as_member(&self, q: Request, actor: &str) -> Answer {
-        self.submit_member(q.try_into()?, actor).await
+        let request: CommandRequest = q.try_into()?;
+        if request.command.action() == Action::TeamCall {
+            let reply = self
+                .submit_member(request, actor)
+                .await
+                .map_err(|e| e.message)?;
+            return serde_json::to_value(reply).map_err(err);
+        }
+        let expected = Self::expected(&request, actor);
+        let raw = self.execute(request, actor).await?;
+        let result = expected
+            .decode(raw)
+            .map_err(|_| format!("invalid {:?} response", expected.action))?;
+        serde_json::to_value(result).map_err(err)
     }
-    pub async fn submit(&self, q: CommandRequest) -> Answer {
+    fn expected(q: &CommandRequest, actor: &str) -> Expected {
+        if actor == "owner" {
+            Expected::for_command(&q.command)
+        } else {
+            Expected::for_member(&q.command)
+        }
+    }
+    pub async fn submit(&self, q: CommandRequest) -> Result<Reply, Fault> {
         self.submit_member(q, "owner").await
     }
-    pub async fn submit_member(&self, q: CommandRequest, actor: &str) -> Answer {
+    pub async fn submit_member(&self, q: CommandRequest, actor: &str) -> Result<Reply, Fault> {
+        let expected = Self::expected(&q, actor);
+        let result = if q.command.action() == Action::TeamCall {
+            if actor != "owner" {
+                return Err(Fault::new(FaultCode::Denied));
+            }
+            let args = q.command.into_fields();
+            CommandRequest::check_size(&args)?;
+            if !slug(&q.workspace) {
+                return Err(Fault::new(FaultCode::InvalidWorkspace));
+            }
+            if self.load(&q.workspace).await?.is_none() {
+                return Err(Fault::new(FaultCode::NotFound));
+            }
+            self.team_call(args).await?
+        } else {
+            self.execute(q, actor).await?
+        };
+        expected.decode(result)
+    }
+    async fn execute(&self, q: CommandRequest, actor: &str) -> Answer {
         let w = q.workspace;
         let a = q.command.action();
         let mut args = q.command.into_fields();
@@ -288,7 +329,6 @@ impl Desk {
                 data["spend"] = state.ledger.view(time);
                 return Ok(data);
             }
-            Action::TeamCall if actor == "owner" => return self.team_call(args).await,
             Action::PostList => return Ok(state.board.post_list()),
             Action::PostReport if actor == "owner" => return Ok(state.board.pilot(time)),
             Action::WorkerStatus => return Ok(json!({"worker":state.worker})),

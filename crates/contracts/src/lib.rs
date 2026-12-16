@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use ts_rs::TS;
 #[derive(Clone, Debug, Default, Deserialize, Serialize, TS)]
+#[serde(deny_unknown_fields)]
 pub struct Agent {
     pub id: String,
     pub name: String,
@@ -15,6 +16,7 @@ pub struct Agent {
     pub department: String,
 }
 #[derive(Clone, Debug, Default, Deserialize, Serialize, TS)]
+#[serde(deny_unknown_fields)]
 pub struct Task {
     pub id: String,
     pub title: String,
@@ -29,6 +31,7 @@ pub struct Task {
     pub status: String,
 }
 #[derive(Clone, Debug, Default, Deserialize, Serialize, TS)]
+#[serde(deny_unknown_fields)]
 pub struct Skill {
     pub id: String,
     pub text: String,
@@ -39,6 +42,7 @@ pub struct Skill {
     pub reviewed: bool,
 }
 #[derive(Clone, Debug, Default, Deserialize, Serialize, TS)]
+#[serde(deny_unknown_fields)]
 pub struct Note {
     pub id: String,
     pub text: String,
@@ -49,6 +53,7 @@ pub struct Note {
     pub pinned: bool,
 }
 #[derive(Clone, Debug, Default, Deserialize, Serialize, TS)]
+#[serde(deny_unknown_fields)]
 pub struct Schedule {
     pub id: String,
     pub agent: String,
@@ -60,6 +65,7 @@ pub struct Schedule {
     pub revision: u32,
 }
 #[derive(Clone, Debug, Default, Deserialize, Serialize, TS)]
+#[serde(deny_unknown_fields)]
 pub struct Run {
     pub id: String,
     pub agent: String,
@@ -79,6 +85,7 @@ pub struct Run {
     pub attempt: u32,
 }
 #[derive(Clone, Debug, Default, Deserialize, Serialize, TS)]
+#[serde(deny_unknown_fields)]
 pub struct Message {
     pub id: String,
     pub task: String,
@@ -119,6 +126,7 @@ pub struct Request {
     pub args: BTreeMap<String, String>,
 }
 mod fault;
+pub mod responses;
 pub use fault::{Fault, FaultCode};
 mod commands;
 mod fields;
@@ -140,6 +148,7 @@ pub fn bindings() -> String {
         format!("export {}\n", DeskCommand::decl()),
         "export type Request = { workspace: string } & DeskCommand;\n".into(),
         Fault::bindings(),
+        responses::declarations(),
     ]
     .concat()
 }

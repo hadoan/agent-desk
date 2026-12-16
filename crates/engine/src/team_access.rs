@@ -34,7 +34,7 @@ pub(crate) fn credential(_: &str, _: bool) -> Answer<zeroize::Zeroizing<String>>
     Err("Windows Credential Manager required".into())
 }
 impl Desk {
-    pub(crate) async fn team_call(&self, mut args: Args) -> Answer {
+    pub(crate) async fn team_call(&self, mut args: Args) -> Result<Value, contracts::Fault> {
         let device = args.remove("device").ok_or("device required")?;
         let id = uuid::Uuid::parse_str(&device).map_err(|_| "invalid device ID")?;
         if id.get_version_num() != 4 || id.to_string() != device {
@@ -49,8 +49,8 @@ impl Desk {
         }
         let cert = tokio::fs::read(path)
             .await
-            .map_err(|_| "cannot read team certificate")?;
+            .map_err(|_| "missing team certificate")?;
         let secret = credential(&format!("AgentDesk/team/{device}"), true)?;
-        team_client::call(&device, &secret, &args, &cert).await
+        team_client::call_checked(&device, &secret, &args, &cert).await
     }
 }

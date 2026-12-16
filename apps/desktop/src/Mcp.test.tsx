@@ -1,3 +1,4 @@
+import { emptySnapshot, faultFixture } from "./fixtures";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -51,6 +52,7 @@ const member = {
   department: "",
 };
 const snapshot: Snapshot = {
+  ...emptySnapshot(),
   agents: [
     member,
     { ...member, id: "human", kind: "human" },
@@ -68,7 +70,6 @@ const snapshot: Snapshot = {
   messages: [],
   events: [],
   schedules: [],
-  board: { flows: [], posts: [] },
   used: 0,
   limit: 10,
   paused: false,
@@ -228,7 +229,7 @@ describe("MCP echo", () => {
   );
   it("keeps local configuration errors actionable and rejects embedded credentials", async () => {
     const { click } = fixture();
-    ipc.mockRejectedValueOnce("No local MCP profile. See docs/mcp.md");
+    ipc.mockRejectedValueOnce(faultFixture("missing_profile"));
     await click("Load local MCP profile");
     expect(screen.getByRole("alert").textContent).toContain("docs/mcp.md");
     ipc.mockResolvedValueOnce({

@@ -4,7 +4,7 @@ mod shortcut;
 mod startup;
 
 use contracts::DeskCommand;
-use serde_json::{Value, json};
+use contracts::responses::{DesktopSettings, Reply};
 use std::{path::PathBuf, sync::Mutex};
 use tauri::{AppHandle, Manager, WebviewWindow};
 
@@ -65,7 +65,7 @@ fn parse(command: &DeskCommand) -> Result<Request<'_>> {
     }
 }
 
-fn execute(window: &WebviewWindow, command: &DeskCommand) -> Result<Value> {
+fn execute(window: &WebviewWindow, command: &DeskCommand) -> Result<DesktopSettings> {
     let state = window.state::<Preferences>();
     let mut cancelled = false;
     match parse(command)? {
@@ -81,16 +81,26 @@ fn execute(window: &WebviewWindow, command: &DeskCommand) -> Result<Value> {
         }
     }
     let settings = state.shortcut.lock().map_err(|_| UNAVAILABLE)?;
-    Ok(
-        json!({"shortcut":settings.requested(),"active":settings.active(),"shortcutAvailable":settings.available(),"startup":startup::status(),"cancelled":cancelled}),
-    )
+    Ok(DesktopSettings {
+        shortcut: settings.requested().to_owned(),
+        active: settings.active(),
+        shortcut_available: settings.available(),
+        startup: startup::status(),
+        cancelled,
+    })
 }
 
 pub(super) fn handle(
     window: &WebviewWindow,
     command: &DeskCommand,
-) -> std::result::Result<Value, String> {
-    execute(window, command).map_err(String::from)
+) -> std::result::Result<Reply, contracts::Fault> {
+    let settings = Box::new(execute(window, command)?);
+    Ok(match command {
+        DeskCommand::DesktopSettings {} => Reply::DesktopSettings(settings),
+        DeskCommand::DesktopStartup { .. } => Reply::DesktopStartup(settings),
+        DeskCommand::DesktopShortcut { .. } => Reply::DesktopShortcut(settings),
+        _ => return Err(contracts::Fault::new(contracts::FaultCode::UnknownAction)),
+    })
 }
 
 #[cfg(test)]

@@ -1,6 +1,6 @@
 //! Opt-in Windows test only. The target and secret are generated in this
 //! process. Never accept a credential target from the environment or CLI.
-use super::{Listener, TcpListener, init};
+use super::{Listener, bind_test_port, init};
 use crate::auth::{Enrollment, enroll};
 use contracts::Request;
 use engine::{Answer, Desk};
@@ -143,7 +143,7 @@ fn request(workspace: &str, action: &str, fields: Value) -> Request {
 async fn credential_manager_device() -> Answer<()> {
     // Reserve the fixed port before any OS credential operation. An existing
     // service must never receive test requests or be stopped by this test.
-    let tcp = TcpListener::bind("127.0.0.1:39147")
+    let tcp = bind_test_port()
         .await
         .map_err(|_| "test port unavailable")?;
     let server = tempfile::tempdir().map_err(|_| "temporary server root unavailable")?;
@@ -192,7 +192,8 @@ async fn credential_manager_device() -> Answer<()> {
         if tasks.as_array().map(Vec::len) != Some(1) || tasks[0]["id"] != "fixture" {
             return Err("unexpected team response".into());
         }
-        if local.call(call("reviews")).await.err().as_deref() != Some("Team permission denied") {
+        let denied = local.submit(call("reviews").try_into()?).await.unwrap_err();
+        if denied.code != contracts::FaultCode::Denied {
             return Err("worker grant boundary failed".into());
         }
         Ok(())
@@ -208,7 +209,8 @@ async fn credential_manager_device() -> Answer<()> {
         return Err("expected generated target to be absent".into());
     }
     result?;
-    if local.call(call("tasks")).await.err().as_deref() != Some("device credential unavailable") {
+    let missing = local.submit(call("tasks").try_into()?).await.unwrap_err();
+    if missing.code != contracts::FaultCode::InvalidCredential {
         return Err("credential removal not observed by client".into());
     }
     Ok(())

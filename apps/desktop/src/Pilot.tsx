@@ -1,6 +1,7 @@
 import { useState, useContext } from "react";
 import { ArrowUpRight, RefreshCw } from "lucide-react";
 import { Locale, useText } from "./i18n";
+import type { Responses, PostMeasurements } from "./generated";
 import { useRead, values, type Post, type Save } from "./api";
 import { Alert, Card, Field } from "./ui";
 import type { Open } from "./navigation";
@@ -14,32 +15,11 @@ const labels = {
   approval_seconds: "Approval delay (sec)",
 };
 type Metric = keyof typeof labels;
-type Observations = Record<Metric, number | null>;
-type Measurement = Omit<Observations, "approval_seconds">;
-type Delivery = Post &
-  Partial<Measurement> & {
-    measurements?: { actor: string; at: number; previous: Measurement }[];
-    delivered?: number | null;
-    decided?: number | null;
-    submitted?: number | null;
-  };
-type Period = Observations & {
-  deliveries: number;
-  ids: string[];
-  coverage: Record<Metric, number>;
-  mean: Observations;
-  from_exclusive: number;
-  through: number;
-};
-export type Comparison = {
-  current: Period;
-  previous: Period;
-  delta: Observations;
-  mean_delta: Observations;
-};
+type Delivery = Post;
+export type Comparison = Responses["post_report"];
 const keys = Object.keys(labels) as Metric[];
 const manual = keys.filter(
-  (k): k is keyof Measurement => k !== "approval_seconds",
+  (k): k is keyof PostMeasurements => k !== "approval_seconds",
 );
 const words: Record<string, [string, string]> = {
   "Approval delay (sec)": [
@@ -338,7 +318,7 @@ export function Pilot({
   open: Open;
 }) {
   const { t } = usePilot();
-  const q = useRead<Comparison>(workspace, ["post_report", {}], 60000);
+  const q = useRead(workspace, ["post_report", {}], 60000);
   return (
     <Card title="14-day report">
       <Alert error={q.error} />

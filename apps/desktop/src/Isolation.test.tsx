@@ -1,3 +1,4 @@
+import { emptySnapshot } from "./fixtures";
 import { afterEach, beforeAll, expect, it, vi } from "vitest";
 import {
   act,
@@ -42,6 +43,7 @@ afterEach(() => {
 // switcher, so the content markers are distinct from the workspace slugs.
 function snapshot(marker: string): Snapshot {
   return {
+    ...emptySnapshot(),
     agents: [
       {
         id: "editor",
@@ -105,10 +107,17 @@ function snapshot(marker: string): Snapshot {
         revision: 1,
       },
     ],
-    events: [{ id: "e1", action: marker + " event", actor: "owner", at: 1 }],
+    events: [
+      {
+        id: "e1",
+        action: marker + " event",
+        version: "1",
+        actor: "owner",
+        at: 1,
+      },
+    ],
     messages: [],
     runs: [],
-    board: { flows: [], posts: [] },
     paused: false,
     used: 1,
     limit: marker === "iris" ? 31 : 72,

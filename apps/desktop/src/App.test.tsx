@@ -1,3 +1,4 @@
+import { emptySnapshot, faultFixture } from "./fixtures";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   cleanup,
@@ -34,6 +35,7 @@ afterEach(() => {
 function fixture(spaces: string[] = []) {
   const requests: { workspace: string; action: string; args: object }[] = [];
   const s: Snapshot = {
+    ...emptySnapshot(),
     agents: [
       {
         id: "cpo",
@@ -72,7 +74,6 @@ function fixture(spaces: string[] = []) {
     paused: false,
     limit: 10,
     used: 0,
-    board: { flows: [], posts: [] },
   };
   const run: Run = {
     id: "draft-1",
@@ -183,13 +184,16 @@ describe("desktop actions", () => {
     });
     await user.click(preview);
     expect(await screen.findByText("Demo input")).toBeTruthy();
-    vi.mocked(invoke).mockRejectedValueOnce("run permission denied");
+    const fault = faultFixture("denied");
+    vi.mocked(invoke).mockRejectedValueOnce(fault);
     await user.click(preview);
-    expect(await screen.findByText("run permission denied")).toBeTruthy();
+    expect(await screen.findByText(fault.message)).toBeTruthy();
+    expect(screen.getByText(fault.correlation)).toBeTruthy();
     expect(screen.queryByText("Run now")).toBeNull();
     await user.click(preview);
     expect(await screen.findByText("Demo input")).toBeTruthy();
-    expect(screen.queryByText("run permission denied")).toBeNull();
+    expect(screen.queryByText(fault.message)).toBeNull();
+    expect(screen.queryByText(fault.correlation)).toBeNull();
   });
   it("builds a parallel workflow and focuses the selected graph card", async () => {
     const { user, requests } = fixture(["demo"]);
@@ -363,8 +367,17 @@ describe("desktop actions", () => {
         revision: 2,
         expires: 9999999999,
         qualified: null,
+        prepared_minutes: null,
+        review_minutes: null,
+        corrections: null,
+        measurements: [],
+        decided: null,
+        delivered: null,
+        submitted: 1,
         history: [],
         team: {
+          submitted_at: 1,
+          confirmed_at: 2,
           confirmed_by: "h1",
           submitted_by: "h2",
           edited_by: "h3",
@@ -375,6 +388,7 @@ describe("desktop actions", () => {
           {
             revision: 1,
             copy: "Initial draft",
+            team: null,
             destination: "manual",
             live: "",
             expires: 0,
@@ -387,12 +401,20 @@ describe("desktop actions", () => {
       {
         id: "flow",
         name: "QA",
+        blocked: "",
         status: "active",
         revision: 1,
         steps: [
           {
             id: "s1",
             title: "Acceptance gate",
+            failures: [],
+            automation: "manual",
+            task: "",
+            run: "",
+            updated: 0,
+            source_digest: "",
+            recorded_by: "",
             actor: "owner",
             gate: true,
             when: "success",

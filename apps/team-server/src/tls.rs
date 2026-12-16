@@ -84,6 +84,25 @@ impl axum::serve::Listener for Listener {
     }
 }
 
+// The two enrolled-client tests exercise the production loopback address.
+// Parallel test processes can briefly own that port. Wait for a successful
+// bind, never probe an existing listener or change where the client connects.
+#[cfg(test)]
+async fn bind_test_port() -> io::Result<TcpListener> {
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            match TcpListener::bind("127.0.0.1:39147").await {
+                Err(e) if e.kind() == io::ErrorKind::AddrInUse => {
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                }
+                result => return result,
+            }
+        }
+    })
+    .await
+    .map_err(|_| io::Error::from(io::ErrorKind::AddrInUse))?
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -108,7 +127,7 @@ mod tests {
             .await
             .unwrap();
         }
-        let tcp = TcpListener::bind("127.0.0.1:39147")
+        let tcp = bind_test_port()
             .await
             .expect("test requires free team port");
         let server = Listener::new(tcp, &root).unwrap();

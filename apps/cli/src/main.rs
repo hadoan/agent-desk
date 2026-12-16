@@ -1,7 +1,9 @@
 use clap::{Parser, Subcommand};
+use contracts::responses::{Reply, Tick};
 use contracts::{Action as Key, CommandRequest, Fault};
 use engine::{Args, Local};
-use serde_json::{Value, json};
+use serde::Serialize;
+use serde_json::json;
 
 #[derive(Parser)]
 #[command(
@@ -13,6 +15,12 @@ struct Cli {
     workspace: Option<String>,
     #[arg(long, global = true, help = "Compact JSON (default is pretty JSON)")]
     json: bool,
+    #[arg(
+        long,
+        global = true,
+        help = "Include version, output name and correlation ID on success"
+    )]
+    envelope: bool,
     #[command(subcommand)]
     command: Command,
 }
@@ -97,7 +105,27 @@ enum Run {
         id: String,
     },
 }
-async fn execute(c: Cli) -> Result<Value, Fault> {
+#[derive(Serialize)]
+#[serde(untagged)]
+enum Output {
+    Command(Reply),
+    Agents(Vec<contracts::Agent>),
+    Skills(Vec<contracts::Skill>),
+    Logs(Vec<contracts::responses::ActivityRow>),
+    Inbox {
+        messages: Vec<contracts::Message>,
+        reviews: Vec<contracts::Run>,
+    },
+    Tick(Tick),
+    Worker(WorkerExit),
+}
+#[derive(Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum WorkerExit {
+    Stopped,
+}
+
+async fn execute(c: Cli) -> Result<Output, Fault> {
     use Command::*;
     let d = if matches!(c.command, Worker(self::Worker::Start)) {
         Local::open().await?
@@ -161,8 +189,16 @@ async fn execute(c: Cli) -> Result<Value, Fault> {
             fields.insert("id".into(), id);
             Key::Cancel
         }
-        Worker(self::Worker::Once) => return Ok(d.tick(&w).await?),
-        Worker(self::Worker::Start) => return Ok(d.worker(&w).await?),
+        Worker(self::Worker::Once) => {
+            return serde_json::from_value(d.tick(&w).await?)
+                .map(Output::Tick)
+                .map_err(|_| Fault::new(contracts::FaultCode::InvalidResponse));
+        }
+        Worker(self::Worker::Start) => {
+            return serde_json::from_value(d.worker(&w).await?)
+                .map(Output::Worker)
+                .map_err(|_| Fault::new(contracts::FaultCode::InvalidResponse));
+        }
         Worker(self::Worker::Stop) => Key::WorkerStop,
         Worker(self::Worker::Status) => Key::WorkerStatus,
         Action {
@@ -205,12 +241,20 @@ async fn execute(c: Cli) -> Result<Value, Fault> {
         }
     };
     let v = d.submit(CommandRequest::parse(w, a, fields)?).await?;
-    Ok(match projection {
-        "" => v,
-        "inbox" => {
-            json!({"messages":v["messages"],"reviews":v["runs"].as_array().unwrap().iter().filter(|x|x["decision"]=="pending").collect::<Vec<&Value>>()})
-        }
-        key => v[key].clone(),
+    Ok(match (projection, v) {
+        ("", reply) => Output::Command(reply),
+        ("agents", Reply::State(s)) => Output::Agents(s.agents),
+        ("skills", Reply::State(s)) => Output::Skills(s.skills),
+        ("events", Reply::State(s)) => Output::Logs(s.events),
+        ("inbox", Reply::State(s)) => Output::Inbox {
+            messages: s.messages,
+            reviews: s
+                .runs
+                .into_iter()
+                .filter(|x| x.decision == "pending")
+                .collect(),
+        },
+        _ => return Err(Fault::new(contracts::FaultCode::InvalidResponse)),
     })
 }
 #[tokio::main]
@@ -224,8 +268,23 @@ async fn main() {
         }
     };
     let compact = cli.json;
+    let envelope = cli.envelope;
     match execute(cli).await {
         Ok(v) => {
+            let v = if envelope {
+                let name = match &v {
+                    Output::Command(reply) => reply.action().name(),
+                    Output::Agents(_) => "agent-list",
+                    Output::Skills(_) => "skill-list",
+                    Output::Logs(_) => "logs",
+                    Output::Inbox { .. } => "inbox-list",
+                    Output::Tick(_) => "worker-once",
+                    Output::Worker(_) => "worker-start",
+                };
+                json!(contracts::responses::Success::new(name, v))
+            } else {
+                json!(v)
+            };
             if compact {
                 println!("{v}")
             } else {

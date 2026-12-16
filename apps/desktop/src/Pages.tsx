@@ -21,10 +21,8 @@ import {
   useRead,
   stamp,
   values,
-  type Adapter,
   type Save,
   type Snapshot,
-  type Start,
 } from "./api";
 import { Alert, Avatar, Badge, Card, Empty, Field } from "./ui";
 import { useText } from "./i18n";
@@ -56,7 +54,7 @@ function Next({
   const times = useQueries({
     queries: enabled.map(({ id }) => ({
       queryKey: [workspace, "next", { id }],
-      queryFn: () => call<Start[]>(workspace, "next", { id }),
+      queryFn: () => call(workspace, "next", { id }),
       refetchInterval: 60000,
     })),
   });
@@ -109,11 +107,8 @@ function Settings({
   save: Save;
 }) {
   const t = useText();
-  const health = useRead<{ version: string; root: string }>(workspace, [
-    "doctor",
-    {},
-  ]);
-  const catalog = useRead<Adapter[]>(workspace, ["catalog", {}]);
+  const health = useRead(workspace, ["doctor", {}]);
+  const catalog = useRead(workspace, ["catalog", {}]);
   const sections = [
     ["device", "Device"],
     ["team", "Team"],

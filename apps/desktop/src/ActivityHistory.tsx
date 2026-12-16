@@ -1,18 +1,12 @@
 import { useState } from "react";
 import { useRead, type Save } from "./api";
-import type { EventRow } from "./generated";
+import type { Responses } from "./generated";
 import { Submit } from "./Editor";
 import { useText } from "./i18n";
 import { Alert, Empty, Field } from "./ui";
 import type { ReactNode } from "react";
 
-type Settings = {
-  days: number;
-  entries: number;
-  cleared_through: string;
-  version: string;
-};
-type Row = EventRow & { version: string };
+type Row = Responses["history"][number];
 type Props = {
   workspace: string;
   save: Save;
@@ -24,16 +18,12 @@ export function ActivityHistory({ workspace, save, matches, event }: Props) {
   const t = useText();
   const [stack, setStack] = useState<string[]>([]);
   const before = stack.at(-1);
-  const history = useRead<Row[]>(
+  const history = useRead(
     workspace,
     ["history", before ? { before } : {}],
     20000,
   );
-  const settings = useRead<Settings>(
-    workspace,
-    ["activity-settings", {}],
-    20000,
-  );
+  const settings = useRead(workspace, ["activity-settings", {}], 20000);
   const rows = history.data ?? [];
   const visible = rows.filter(matches);
   const policy = settings.data;

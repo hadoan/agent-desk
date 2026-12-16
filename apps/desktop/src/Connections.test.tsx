@@ -1,10 +1,11 @@
+import { emptySnapshot, agentFixture, manualRun } from "./fixtures";
 import { afterEach, expect, it, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { invoke } from "@tauri-apps/api/core";
 import { Connections, Supervise } from "./Connections";
 import type { Snapshot } from "./api";
-import type { Run } from "./generated";
+
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 vi.setConfig({ testTimeout: 30000 });
 afterEach(() => {
@@ -13,12 +14,11 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
-const s = {
-  agents: [
-    { id: "editor", kind: "agent", runtime: "manual", status: "active" },
-  ],
-  connections: { editor: { provider: "wasm-v1", model: "ab" } },
-} as unknown as Snapshot;
+const s: Snapshot = {
+  ...emptySnapshot(),
+  agents: [agentFixture("editor")],
+  connections: { editor: { provider: "wasm-v1", model: "ab", revision: "1" } },
+};
 const schedule = {
   id: "morning",
   agent: "editor",
@@ -74,7 +74,11 @@ it("offers only enabled explicit-task schedules bound to a Manual agent and rest
   expect(screen.queryByText("Preview next start")).toBeNull();
   update({ paused: true });
   expect(screen.queryByText("Preview next start")).toBeNull();
-  update({ connections: { editor: { provider: "ollama", model: "local" } } });
+  update({
+    connections: {
+      editor: { revision: "1", provider: "ollama", model: "local" },
+    },
+  });
   expect(screen.queryByText("Preview next start")).toBeNull();
   expect(invoke).not.toHaveBeenCalled();
 });
@@ -188,19 +192,7 @@ it("requires a matching module and separate confirmation after preview", async (
     },
   });
   render(
-    <Supervise
-      save={save}
-      workspace="one"
-      s={s}
-      r={
-        {
-          agent: "editor",
-          status: "manual",
-          id: "r",
-          input: "Approved input",
-        } as Run
-      }
-    />,
+    <Supervise save={save} workspace="one" s={s} r={manualRun("editor")} />,
   );
   await user.click(screen.getByText("Supervised drafting"));
   await user.click(screen.getByText("Preview"));
@@ -226,7 +218,9 @@ it("requires a separate decision for an administrator-provisioned native draft",
     save = vi.fn();
   const state = {
     ...s,
-    connections: { editor: { provider: "native-v1", model: "ab" } },
+    connections: {
+      editor: { revision: "1", provider: "native-v1", model: "ab" },
+    },
   };
   vi.mocked(invoke).mockResolvedValue({
     provider: "native-v1",
@@ -239,19 +233,7 @@ it("requires a separate decision for an administrator-provisioned native draft",
     cost: "unknown",
   });
   render(
-    <Supervise
-      save={save}
-      workspace="one"
-      s={state}
-      r={
-        {
-          agent: "editor",
-          status: "manual",
-          id: "r",
-          input: "Approved input",
-        } as Run
-      }
-    />,
+    <Supervise save={save} workspace="one" s={state} r={manualRun("editor")} />,
   );
   await user.click(screen.getByText("Supervised drafting"));
   await user.click(screen.getByText("Preview"));

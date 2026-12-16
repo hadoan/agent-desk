@@ -1,0 +1,452 @@
+//! Success contracts. The original command determines the decoder, even
+//! for structurally identical replies and empty lists. Keep v1 payloads bare.
+use super::*;
+use serde_json::Value;
+
+mod snapshot;
+mod tools;
+pub use snapshot::*;
+pub use tools::*;
+
+#[derive(Debug, Deserialize, Serialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct Ack {
+    #[serde(deserialize_with = "affirmative")]
+    #[ts(type = "true")]
+    pub ok: bool,
+}
+fn affirmative<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
+    if bool::deserialize(d)? {
+        Ok(true)
+    } else {
+        Err(serde::de::Error::custom("expected acknowledgement"))
+    }
+}
+#[derive(Debug, Deserialize, Serialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct Receipt {
+    pub id: String,
+}
+#[derive(Debug, Deserialize, Serialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct Backup {
+    pub id: String,
+    pub path: String,
+    pub privacy: String,
+}
+#[derive(Debug, Deserialize, Serialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct Brief {
+    pub summary: String,
+    pub decision: String,
+    pub risks: Vec<String>,
+}
+#[derive(Debug, Deserialize, Serialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct Preview {
+    pub input: String,
+    pub runtime: String,
+    pub plan: String,
+}
+#[derive(Debug, Deserialize, Serialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct WorkerStatus {
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub worker: Option<String>,
+    #[ts(optional)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub broker_pid: Option<u32>,
+    #[ts(optional)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub protocol: Option<u8>,
+}
+#[derive(Debug, Deserialize, Serialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct CleanupReport {
+    pub pending: u32,
+    #[ts(optional)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub recovered: Option<u32>,
+    #[ts(optional)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub busy: Option<u32>,
+}
+#[derive(Debug, Deserialize, Serialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct NativeCleanup {
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub startup: Option<CleanupReport>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub current: Option<CleanupReport>,
+}
+#[derive(Debug, Deserialize, Serialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct Doctor {
+    pub version: String,
+    pub root: String,
+    pub schema: u32,
+    pub native_cleanup: NativeCleanup,
+    pub health: String,
+    pub warning: String,
+}
+#[derive(Debug, Deserialize, Serialize, TS)]
+#[serde(rename_all = "lowercase")]
+#[ts(rename_all = "lowercase")]
+pub enum Startup {
+    Registered,
+    Off,
+    Conflict,
+    Unavailable,
+}
+#[derive(Debug, Deserialize, Serialize, TS)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct DesktopSettings {
+    pub shortcut: String,
+    pub active: bool,
+    pub shortcut_available: bool,
+    pub startup: Startup,
+    pub cancelled: bool,
+}
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct VersionedTasks {
+    pub tasks: Vec<Task>,
+    pub version: String,
+}
+
+/// Keep the original operation and any arguments that select a wire shape.
+/// Identical-looking results (notably empty lists) are never guessed.
+#[derive(Clone, Copy, Debug)]
+pub struct Expected {
+    pub action: Action,
+    shape: Shape,
+}
+#[derive(Clone, Copy, Debug)]
+enum Shape {
+    Default,
+    Team(&'static str),
+    VersionedTasks,
+    FileList(bool),
+    Markdown(bool),
+    Removal(bool),
+}
+impl Expected {
+    pub fn for_command(command: &DeskCommand) -> Self {
+        let shape = match command {
+            DeskCommand::TeamCall { operation, .. } => Shape::Team(operation.name()),
+            DeskCommand::GitDiff { list, .. } => Shape::FileList(list.as_deref() == Some("true")),
+            DeskCommand::ExportMemory { format, .. } => {
+                Shape::Markdown(format.as_deref() == Some("markdown"))
+            }
+            DeskCommand::Note { status, .. } => Shape::Removal(status == "deleted"),
+            _ => Shape::Default,
+        };
+        Self {
+            action: command.action(),
+            shape,
+        }
+    }
+    pub fn for_member(command: &DeskCommand) -> Self {
+        if matches!(command, DeskCommand::Tasks{version:Some(v)} if v=="true") {
+            Self {
+                action: Action::Tasks,
+                shape: Shape::VersionedTasks,
+            }
+        } else {
+            Self::for_command(command)
+        }
+    }
+    fn matches(self, reply: &Reply) -> bool {
+        match (self.shape, reply) {
+            (Shape::FileList(list), Reply::GitDiff(v)) => {
+                list == matches!(**v, GitDiffResult::Changes(_))
+            }
+            (Shape::Markdown(md), Reply::ExportMemory(v)) => {
+                md == matches!(**v, MemoryExport::Markdown(_))
+            }
+            (Shape::Removal(deleted), Reply::Note(v)) => {
+                deleted == matches!(**v, NoteResult::Removed(_))
+            }
+            _ => true,
+        }
+    }
+}
+
+macro_rules! replies {
+    ($($tag:ident => $payload:ty,)*) => {
+        #[derive(Debug,Serialize)]
+        #[serde(untagged)]
+        pub enum Reply {
+            VersionedTasks(Box<VersionedTasks>),
+            TeamCall(Box<TeamResult>),
+            $($tag(Box<$payload>),)*
+        }
+        impl Reply {
+            pub fn action(&self) -> Action {
+                match self {
+                    Self::VersionedTasks(_) => Action::Tasks,
+                    Self::TeamCall(_) => Action::TeamCall,
+                    $(Self::$tag(_) => Action::$tag,)*
+                }
+            }
+        }
+        impl Expected {
+            pub fn decode(self, value:Value)->Result<Reply,Fault>{
+                let result = match self.action {
+                    Action::Tasks if matches!(self.shape,Shape::VersionedTasks) => serde_json::from_value(value).map(Reply::VersionedTasks),
+                    Action::TeamCall => TeamResult::decode(match self.shape {Shape::Team(op)=>op,_=>return Err(Fault::new(FaultCode::InvalidResponse))},value).map(Box::new).map(Reply::TeamCall),
+                    $(Action::$tag=>serde_json::from_value(value).map(Reply::$tag),)*
+                };
+                let reply=result.map_err(|_| Fault::new(FaultCode::InvalidResponse))?;
+                if !self.matches(&reply) {return Err(Fault::new(FaultCode::InvalidResponse));}
+                Ok(reply)
+            }
+        }
+        fn response_map()->String {
+            let mut s=String::from("export type Responses = {\n  \"team-call\": TeamResult;\n");
+            $(s.push_str(&format!("  \"{}\": {};\n",Action::$tag.name(),<$payload as TS>::name()));)*
+            s.push_str("};\nexport type Success = { [A in keyof Responses]: { version: 1; correlation: string; action: A; result: Responses[A] } }[keyof Responses];\n");
+            s
+        }
+    };
+}
+
+replies! {
+    Doctor => Doctor,
+    Workspaces => Vec<String>,
+    Catalog => Vec<RuntimeEntry>,
+    State => Snapshot,
+    Brief => Brief,
+    Backup => Backup,
+    Restore => Ack,
+    WorkerStart => Ack,
+    WorkerStatus => WorkerStatus,
+    WorkerStop => Ack,
+    Next => Vec<Start>,
+    SchedulePreview => Vec<ScheduleSlot>,
+    Agent => Ack,
+    Task => Ack,
+    Release => Ack,
+    Handoff => Ack,
+    Ack => Ack,
+    PauseAll => Ack,
+    Resume => Ack,
+    Emergency => Ack,
+    Budget => Ack,
+    Preview => Preview,
+    Start => Receipt,
+    Schedule => Ack,
+    Unschedule => Ack,
+    Cancel => Ack,
+    Edit => Ack,
+    Result => Ack,
+    Receipt => Ack,
+    Quit => (),
+    DesktopSettings => DesktopSettings,
+    DesktopShortcut => DesktopSettings,
+    DesktopStartup => DesktopSettings,
+    Init => Ack,
+    ExportTemplate => String,
+    TemplatePreview => Template,
+    FlowCreate => FlowCreated,
+    FlowAdvance => FlowChanged,
+    FlowCancel => FlowChanged,
+    PostList => Vec<TeamPost>,
+    PostCreate => Receipt,
+    PostConfirm => PostChanged,
+    PostEdit => PostChanged,
+    PostDecide => PostChanged,
+    PostReceipt => PostChanged,
+    PostMetrics => PostChanged,
+    PostReport => PilotReport,
+    Grant => Ack,
+    Revoke => Ack,
+    Tasks => Vec<Task>,
+    Reviews => Vec<Run>,
+    Claim => Ack,
+    Complete => Ack,
+    Decide => Ack,
+    Skill => Ack,
+    Discover => Vec<SkillDiscovery>,
+    ArchiveSkill => FileExport,
+    ExportSkill => SkillExport,
+    SkillTest => SkillTestReport,
+    ReviewSkill => Ack,
+    RestoreSkill => Ack,
+    Note => NoteResult,
+    NoteHistory => Vec<Note>,
+    NoteSummary => NoteSummary,
+    NotePropose => NoteUpdated,
+    NotePin => NotePinned,
+    NoteRemove => NoteRemoved,
+    ExportMemory => MemoryExport,
+    MemoryFile => FileExport,
+    Inspect => GitInspection,
+    GitPlan => GitTicket,
+    GitCheckout => GitTicket,
+    GitStage => GitPatch,
+    GitDiff => GitDiffResult,
+    GitCommit => GitTicket,
+    GitReconcile => GitTicket,
+    GitHandoff => Option<GitHandoff>,
+    SpendEntry => SpendEntry,
+    SpendView => SpendView,
+    SpendConfig => SpendView,
+    SpendReserve => SpendEntry,
+    SpendSettle => SpendEntry,
+    SpendRelease => SpendEntry,
+    History => Vec<ActivityRow>,
+    ActivitySettings => ActivitySettings,
+    ActivityConfig => ActivitySettings,
+    ActivityClear => ActivitySettings,
+    ActivityExport => Backup,
+    ActivityRecover => ActivitySettings,
+    Connect => Ack,
+    Disconnect => Ack,
+    ProviderModels => ProviderModels,
+    IdentifyCli => CliIdentity,
+    SupervisedPreview => SupervisedPreview,
+    Supervise => SupervisedRun,
+    LocalSlotPreview => LocalSlotPreview,
+    LocalSlotGrant => SlotUpdated,
+    LocalSlotRevoke => SlotUpdated,
+    McpProfile => McpProfile,
+    McpPreview => McpPreview,
+    McpEcho => McpOutcome,
+    Permission => Ack,
+}
+
+pub(super) fn declarations() -> String {
+    [
+        Ack::decl(),
+        Receipt::decl(),
+        Backup::decl(),
+        Brief::decl(),
+        Preview::decl(),
+        WorkerStatus::decl(),
+        CleanupReport::decl(),
+        NativeCleanup::decl(),
+        Doctor::decl(),
+        Startup::decl(),
+        DesktopSettings::decl(),
+    ]
+    .into_iter()
+    .map(|s| format!("export {s}\n"))
+    .collect::<String>()
+        + &tools::declarations()
+        + &snapshot::declarations()
+        + &response_map()
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+pub enum Tick {
+    Idle(TickOutcome),
+    Attempt { id: String, status: TickStatus },
+}
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TickStatus {
+    Manual,
+    Succeeded,
+    Failed,
+    RetryWait,
+}
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TickOutcome {
+    Busy,
+    Idle,
+    Paused,
+    Archived,
+    Missed,
+    Scheduled,
+    Blocked,
+    Failed,
+    NeedsReconciliation,
+    #[serde(rename = "local-slot-blocked")]
+    LocalSlotBlocked,
+}
+
+/// Optional envelope for clients that need metadata in addition to the v1
+/// payload. The CLI also uses it for local list and worker projections.
+#[derive(Serialize)]
+pub struct Success<T> {
+    version: u8,
+    action: &'static str,
+    correlation: String,
+    result: T,
+}
+impl<T> Success<T> {
+    pub fn new(action: &'static str, result: T) -> Self {
+        Self {
+            version: 1,
+            action,
+            correlation: uuid::Uuid::new_v4().to_string(),
+            result,
+        }
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    #[test]
+    fn disambiguate_replies_using_the_request() {
+        let tasks = DeskCommand::Tasks {
+            version: Some("true".into()),
+        };
+        let versioned = json!({"tasks":[],"version":"42"});
+        let owner = Expected::for_command(&tasks);
+        let member = Expected::for_member(&tasks);
+        assert!(owner.decode(versioned.clone()).is_err());
+        assert!(member.decode(json!([])).is_err());
+        assert!(matches!(
+            member.decode(versioned),
+            Ok(Reply::VersionedTasks(_))
+        ));
+        assert!(matches!(owner.decode(json!([])), Ok(Reply::Tasks(_))));
+        let health = Expected::for_command(&DeskCommand::TeamCall {
+            device: "sample".into(),
+            operation: team::TeamOperation::Health {},
+        });
+        assert!(health.decode(json!([])).is_err());
+        let list = json!({"files":[],"unsupported":0});
+        for enabled in [true, false] {
+            let diff = Expected::for_command(&DeskCommand::GitDiff {
+                task: "x".into(),
+                list: Some(enabled.to_string()),
+            });
+            assert_eq!(diff.decode(list.clone()).is_ok(), enabled);
+            let export = Expected::for_command(&DeskCommand::ExportMemory {
+                scope: "shared".into(),
+                format: enabled.then(|| "markdown".into()),
+            });
+            assert_eq!(export.decode(json!("text")).is_ok(), enabled);
+            assert_eq!(export.decode(json!([])).is_ok(), !enabled);
+        }
+    }
+    #[test]
+    fn acknowledgements_and_optional_fields_fail_closed() {
+        let action = Expected::for_command(&DeskCommand::Resume {});
+        for invalid in [
+            json!({"ok":false}),
+            json!({"ok":true,"secret":"x"}),
+            json!(null),
+            json!({"id":"receipt"}),
+        ] {
+            assert_eq!(
+                action.decode(invalid).unwrap_err().code,
+                FaultCode::InvalidResponse
+            );
+        }
+        let status = Expected::for_command(&DeskCommand::WorkerStatus {});
+        assert!(status.decode(json!({})).is_err());
+        let reply = status.decode(json!({"worker":null})).unwrap();
+        let body = serde_json::to_value(Success::new(reply.action().name(), reply)).unwrap();
+        assert_eq!(body["version"], 1);
+        assert_eq!(body["action"], "worker-status");
+        assert_eq!(body["result"], json!({"worker":null}));
+    }
+}

@@ -58,15 +58,22 @@ const modes = {
   collect: "Collect evidence",
 };
 type Rule = keyof typeof modes;
-type SourceStep = Flow["steps"][number] & {
-  automation?: Rule;
-  task?: string;
-  run?: string;
-  source_digest?: string;
-  recorded_by?: string;
-  updated?: number;
-};
-const step = (id: string, after: string[]) => ({
+type SourceStep = Flow["steps"][number];
+const step = (
+  id: string,
+  after: string[],
+): Pick<
+  SourceStep,
+  | "id"
+  | "title"
+  | "actor"
+  | "after"
+  | "gate"
+  | "when"
+  | "automation"
+  | "task"
+  | "run"
+> => ({
   id,
   title: "",
   actor: "owner",
@@ -376,7 +383,15 @@ export function Workflow({
                   <select
                     aria-label={t("Condition")}
                     value={a.when}
-                    onChange={(e) => update(i, { when: e.target.value })}
+                    onChange={(e) => {
+                      const when = e.target.value;
+                      if (
+                        when === "success" ||
+                        when === "rejected" ||
+                        when === "always"
+                      )
+                        update(i, { when });
+                    }}
                   >
                     {["success", "rejected", "always"].map((w) => (
                       <option key={w} value={w}>
@@ -418,7 +433,7 @@ export function Workflow({
         </div>
       </form>
     );
-  const blocked = (f as Flow & { blocked?: string }).blocked;
+  const { blocked } = f;
   return (
     <>
       <h3>

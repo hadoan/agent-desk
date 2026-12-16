@@ -1,35 +1,15 @@
 import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { Clock3, Server } from "lucide-react";
-import { call, values, type Fields, type Post } from "./api";
+import { call, values, type Fields, faultInfo } from "./api";
 import { Locale, useText } from "./i18n";
-import type { Task, Run, TeamOperation } from "./generated";
-import { Badge, Card, Field, Json, Empty } from "./ui";
+import type {
+  Task,
+  TeamOperation,
+  TeamPost,
+  TeamReview as Review,
+} from "./generated";
+import { Badge, Card, Field, Json, Empty, useWarning } from "./ui";
 
-type Review = Pick<
-  Run,
-  | "id"
-  | "agent"
-  | "task"
-  | "text"
-  | "destination"
-  | "fingerprint"
-  | "expires"
-  | "runtime"
->;
-type TeamPost = Pick<
-  Post,
-  | "id"
-  | "title"
-  | "copy"
-  | "destination"
-  | "evidence"
-  | "live"
-  | "status"
-  | "fingerprint"
-  | "expires"
-  | "revision"
-  | "team"
->;
 type Lease = { task: string; token: string; end: number };
 type Send = (command: TeamOperation) => void;
 type View =
@@ -159,25 +139,23 @@ function useTeamText() {
 
 function failure(error: unknown, operation: TeamOperation["operation"]) {
   // Never put raw transport messages, credentials, or lease values into the DOM.
-  const text =
-    typeof error === "string"
-      ? error
-      : error instanceof Error
-        ? error.message
-        : "";
-  if (/certificate|TLS|pinned/i.test(text))
+  const code = faultInfo(error)?.code;
+  if (code === "lease_busy" || code === "stale_lease")
+    return "Lease unavailable, expired or stale. Reload tasks.";
+  if (code === "refresh_required")
+    return "Conflict. Reload before trying again.";
+  if (code === "invalid_certificate")
     return "Certificate missing or untrusted. Verify the pinned server certificate.";
-  if (/offline|unreachable|connection refused/i.test(text))
+  if (code === "offline")
     return "Offline. No changes were queued. Refresh before retrying.";
-  if (/credential|enrollment|unauthorized|401/i.test(text))
+  if (code === "invalid_credential")
     return "Credential missing or rejected. Check Windows Credential Manager.";
-  if (/busy/i.test(text)) return "Server busy. Try again later.";
-  if (/denied|revoked|forbidden|403/i.test(text))
+  if (code === "busy") return "Server busy. Try again later.";
+  if (code === "denied")
     return "Access denied. Check your grant or revoked membership.";
   if (["lease", "complete", "relinquish"].includes(operation))
     return "Lease unavailable, expired or stale. Reload tasks.";
-  if (/conflict|409|stale/i.test(text))
-    return "Conflict. Reload before trying again.";
+  if (code === "conflict") return "Conflict. Reload before trying again.";
   return "Unconfirmed response. Check server state before retrying.";
 }
 
@@ -428,7 +406,7 @@ function Session({ workspace }: { workspace: string }) {
   const t = useTeamText();
   const [device, setDevice] = useState("");
   const [view, setView] = useState<View>();
-  const [problem, fail] = useState("");
+  const [problem, fail, reference] = useWarning();
   const [status, notify] = useState("No connection requested");
   const [busy, wait] = useState(false);
   const lock = useRef(false);
@@ -467,12 +445,8 @@ function Session({ workspace }: { workspace: string }) {
     const start = Date.now();
     try {
       if (lease && start >= lease.end) throw Error("expired");
-      const result = await call<unknown>(workspace, "team-call", {
-        ...args,
-        device,
-      });
-      if (!result || typeof result !== "object") throw Error("invalid");
       if (operation === "health") {
+        const result = await call(workspace, "team-call", { ...args, device });
         if (!("capabilities" in result)) throw Error("invalid");
         const { capabilities } = result;
         if (
@@ -487,26 +461,42 @@ function Session({ workspace }: { workspace: string }) {
         operation === "reviews" ||
         operation === "post_list"
       ) {
+        const view =
+          operation === "tasks"
+            ? ({
+                kind: operation,
+                rows: await call(workspace, "team-call", { ...args, device }),
+              } as const)
+            : operation === "reviews"
+              ? ({
+                  kind: operation,
+                  rows: await call(workspace, "team-call", { ...args, device }),
+                } as const)
+              : ({
+                  kind: operation,
+                  rows: await call(workspace, "team-call", { ...args, device }),
+                } as const);
         if (
-          !Array.isArray(result) ||
-          result.some((item) => !item || typeof item.id !== "string")
+          !Array.isArray(view.rows) ||
+          view.rows.some((row) => !row || typeof row.id !== "string")
         )
           throw Error("invalid");
         if (
-          operation === "post_list" &&
-          result.some(
+          view.kind === "post_list" &&
+          view.rows.some(
             (p) =>
               !Number.isSafeInteger(p.revision) ||
               !p.team ||
-              ["submitted_by", "confirmed_by", "edited_by"].some(
-                (k) => typeof p.team[k] !== "string",
+              [p.team.submitted_by, p.team.confirmed_by, p.team.edited_by].some(
+                (value) => typeof value !== "string",
               ),
           )
         )
           throw Error("invalid");
-        setView({ kind: operation, rows: result });
+        setView(view);
         notify("This is a server snapshot. Reload to check for changes.");
       } else if (operation === "lease") {
+        const result = await call(workspace, "team-call", { ...args, device });
         if (!("lease" in result) || !("expires_in" in result))
           throw Error("invalid");
         const { lease: token, expires_in: ttl } = result;
@@ -526,6 +516,8 @@ function Session({ workspace }: { workspace: string }) {
         });
         notify("Server response received");
       } else {
+        const result = await call(workspace, "team-call", { ...args, device });
+        if (!result || typeof result !== "object") throw Error("invalid");
         setView(undefined);
         notify(
           "Server confirmed the change. Reload the list to see current data.",
@@ -533,7 +525,7 @@ function Session({ workspace }: { workspace: string }) {
       }
     } catch (error) {
       setView(undefined);
-      fail(failure(error, operation));
+      fail(failure(error, operation), error);
     } finally {
       lock.current = false;
       wait(false);
@@ -625,7 +617,12 @@ function Session({ workspace }: { workspace: string }) {
             )}
           </div>
         )}
-        {problem && <p role="alert">{t(problem)}</p>}
+        {problem && (
+          <p role="alert">
+            {t(problem)}
+            {reference}
+          </p>
+        )}
         {(status || busy) && (
           <small role="status">{t(busy ? "Loading…" : status)}</small>
         )}

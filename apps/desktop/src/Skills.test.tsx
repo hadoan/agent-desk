@@ -1,3 +1,4 @@
+import { emptySnapshot } from "./fixtures";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Snapshot } from "./api";
@@ -52,6 +53,7 @@ const check = {
   passed: true,
 };
 const state: Snapshot = {
+  ...emptySnapshot(),
   skills: [copy, original, candidate],
   attempts: [
     {
@@ -61,6 +63,9 @@ const state: Snapshot = {
       number: 1,
       outcome: "succeeded",
       skill_digest: "one",
+      runtime: "demo",
+      cost: null,
+      tokens: "18446744073709551615",
     },
   ],
   skillBindings: { r1: "draft" },
@@ -71,7 +76,6 @@ const state: Snapshot = {
   schedules: [],
   events: [],
   tasks: [],
-  board: { flows: [], posts: [] },
   paused: false,
   used: 1,
   limit: 10,
@@ -111,6 +115,7 @@ function enterExample() {
 }
 it("proposes only against the exact run binding, without copying private task metadata", () => {
   const save = show();
+  expect(screen.getByText(/Tokens · 18446744073709551615/)).toBeTruthy();
   fireEvent.click(screen.getByText("Propose skill revision · Draft"));
   const body = screen.getByLabelText(/SKILL.md/);
   expect((body as HTMLTextAreaElement).value).toBe(original.text);
@@ -130,7 +135,7 @@ it("proposes only against the exact run binding, without copying private task me
 });
 it("requires a binding and an active digest even for unique legacy attempts", () => {
   for (const override of [
-    { skills: [original], skillBindings: undefined },
+    { skills: [original], skillBindings: {} },
     { skills: [{ ...original, reviewed: false }] },
     { skillBindings: { r1: "missing" } },
   ]) {
@@ -144,8 +149,8 @@ it("attributes activity by binding and digest, with only unambiguous legacy fall
     [original, {}, true],
     [candidate, {}, false],
     [copy, {}, false],
-    [original, { skillBindings: undefined }, false],
-    [original, { skillBindings: undefined, skills: [original] }, true],
+    [original, { skillBindings: {} }, false],
+    [original, { skillBindings: {}, skills: [original] }, true],
   ];
   for (const [skill, override, matched] of cases) {
     show(skill, override);

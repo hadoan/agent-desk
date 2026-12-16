@@ -9,6 +9,7 @@ import {
 import userEvent from "@testing-library/user-event";
 import { invoke } from "@tauri-apps/api/core";
 import { Team } from "./Team";
+import { faultFixture } from "./fixtures";
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 vi.setConfig({ testTimeout: 30000 });
 const ipc = vi.mocked(invoke);
@@ -78,7 +79,7 @@ describe("team device", () => {
     enter(device);
     ipc
       .mockResolvedValueOnce([review])
-      .mockRejectedValueOnce("Team permission denied");
+      .mockRejectedValueOnce(faultFixture("denied"));
     await click("Load reviews");
     await user.click(screen.getByText(/T1 · review/));
     expect(screen.getByText(review.text)).toBeTruthy();
@@ -160,15 +161,18 @@ describe("team device", () => {
     });
   });
   it.each([
-    ["Team offline", "Offline"],
-    ["device credential unavailable", "Credential"],
-    ["Team certificate unavailable", "Certificate"],
-  ])("handles %s without retrying", async (message, label) => {
+    ["offline", "Offline"],
+    ["invalid_credential", "Credential"],
+    ["invalid_certificate", "Certificate"],
+    ["stale_lease", "Lease unavailable"],
+  ] as const)("handles %s without retrying", async (code, label) => {
     const { enter, click } = fixture();
     enter(device);
-    ipc.mockRejectedValueOnce(message);
+    const fault = faultFixture(code);
+    ipc.mockRejectedValueOnce(fault);
     await click("Load tasks");
     expect(screen.getByRole("alert").textContent).toContain(label);
+    expect(screen.getByText(fault.correlation)).toBeTruthy();
     expect(ipc).toHaveBeenCalledTimes(1);
   });
 });

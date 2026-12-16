@@ -7,39 +7,15 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import { call, values, type Save, type Snapshot } from "./api";
-import type { Task } from "./generated";
+import type { Task, Responses } from "./generated";
 import { Alert, Card, Field, Json } from "./ui";
 import { Locale, useText } from "./i18n";
-import { GitHandoff, type Handoff } from "./GitHandoff";
+import { GitHandoff } from "./GitHandoff";
 
-interface Ticket {
-  task: string;
-  agent: string;
-  path: string;
-  parent: string;
-  issue: string;
-  base: string;
-  branch: string;
-  worktree: string;
-  tests: string;
-  file: string;
-  evidence: string;
-  tree: string;
-  fingerprint: string;
-  expires: number;
-  status: string;
-  receipt: string;
-  started?: number;
-  reviewer?: string;
-  handoff?: Handoff;
-}
+type Ticket = Responses["git-plan"];
 type Props = { s: Snapshot; workspace: string; save: Save };
 type TicketProps = { ticket: Ticket; save: Save; workspace: string };
-type ReviewedChange = { ticket: Ticket; diff: string };
-type Changes = {
-  files: { path: string; kind: "added" | "modified"; staged: boolean }[];
-  unsupported: number;
-};
+type Changes = Extract<Responses["git-diff"], { files: unknown }>;
 
 const translations: Record<string, [string, string]> = {
   "Local Git tickets": ["Lokale Git-Tickets", "Phiếu Git cục bộ"],
@@ -348,12 +324,13 @@ function Stage({ ticket, save, workspace }: TicketProps) {
     attest(false);
     setChanges(undefined);
     try {
-      setChanges(
-        await call<Changes>(workspace, "git-diff", {
-          task: ticket.task,
-          list: "true",
-        }),
-      );
+      const changes = await call(workspace, "git-diff", {
+        task: ticket.task,
+        list: "true",
+      });
+      if (!("files" in changes))
+        throw Error(t("This review is stale. Refresh it before continuing."));
+      setChanges(changes);
     } catch (error) {
       fail(error);
     } finally {
@@ -476,11 +453,10 @@ function Review({ workspace, ticket, save }: TicketProps) {
     show("");
     fail(undefined);
     try {
-      const { ticket: current, diff } = await call<ReviewedChange>(
-        workspace,
-        "git-diff",
-        { task: ticket.task },
-      );
+      const result = await call(workspace, "git-diff", { task: ticket.task });
+      if (!("ticket" in result))
+        throw Error(t("This review is stale. Refresh it before continuing."));
+      const { ticket: current, diff } = result;
       if (
         !diff ||
         current.status !== "staged" ||
@@ -656,8 +632,7 @@ export function Engineering({ s, workspace, save }: Props) {
   const t = useGitText();
   const [id, select] = useState("");
   const [busy, wait] = useState(false);
-  const engineering = (s as Snapshot & { engineering?: { tickets: Ticket[] } })
-    .engineering;
+  const { engineering } = s;
   if (!engineering) return null;
   const { tickets } = engineering;
   const byTask = new Map(tickets.map((ticket) => [ticket.task, ticket]));

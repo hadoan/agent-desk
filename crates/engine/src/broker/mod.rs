@@ -168,20 +168,72 @@ fn lock(root: &std::path::Path, name: &str) -> Answer<Option<File>> {
         Err(e) => Err(err(e)),
     }
 }
-async fn dispatch(d: &Desk, op: Operation) -> Answer {
+// The v1 success body is untagged. Select the payload type from the
+// in-flight request after verifying the frame ID, never by shape guessing.
+#[derive(Serialize)]
+#[serde(untagged)]
+enum Completion {
+    Command(Reply),
+    Tick(responses::Tick),
+    Drained,
+}
+
+#[derive(Clone, Copy)]
+enum Pending {
+    Command(Expected),
+    Tick,
+    Drained,
+}
+impl Pending {
+    fn for_operation(op: &Operation) -> Self {
+        match op {
+            Operation::Call(q) => Self::Command(Expected::for_command(&q.command)),
+            Operation::Register(_, _) => {
+                Self::Command(Expected::for_command(&DeskCommand::WorkerStart {
+                    id: String::new(),
+                }))
+            }
+            Operation::Tick(_) => Self::Tick,
+            Operation::TickAll => Self::Drained,
+        }
+    }
+    fn receive(self, id: &str, frame: Frame<Result<Value, Fault>>) -> Result<Completion, Fault> {
+        if frame.version != 1 || frame.id != id {
+            return Err(Fault::new(FaultCode::InvalidResponse));
+        }
+        let value = frame.body?;
+        let typed = self.decode(value.clone())?;
+        // Serde supports positional struct arrays. The broker wire format
+        // requires named objects and preserves absence vs explicit null.
+        if serde_json::to_value(&typed).ok().as_ref() != Some(&value) {
+            return Err(Fault::new(FaultCode::InvalidResponse));
+        }
+        Ok(typed)
+    }
+    fn decode(self, value: Value) -> Result<Completion, Fault> {
+        match self {
+            Self::Command(expected) => expected.decode(value).map(Completion::Command),
+            Self::Tick => serde_json::from_value(value)
+                .map(Completion::Tick)
+                .map_err(|_| Fault::new(FaultCode::InvalidResponse)),
+            Self::Drained if value.is_null() => Ok(Completion::Drained),
+            _ => Err(Fault::new(FaultCode::InvalidResponse)),
+        }
+    }
+}
+async fn dispatch(d: &Desk, op: Operation) -> Result<Completion, Fault> {
     match op {
         Operation::Call(q) if allowed(q.command.action()) => {
-            let status = q.command.action() == Action::WorkerStatus;
             let w = q.workspace.clone();
             let mut result = d.submit(*q).await?;
-            if status {
+            if let Reply::WorkerStatus(status) = &mut result {
                 if lock(&d.root, &format!("headless-{w}.local"))?.is_some() {
-                    result["worker"] = Value::Null;
+                    status.worker = None;
                 }
-                result["broker_pid"] = json!(std::process::id());
-                result["protocol"] = json!(1);
+                status.broker_pid = Some(std::process::id());
+                status.protocol = Some(1);
             }
-            Ok(result)
+            Ok(Completion::Command(result))
         }
         Operation::Register(w, id)
             if uuid::Uuid::parse_str(&id).is_ok()
@@ -190,13 +242,14 @@ async fn dispatch(d: &Desk, op: Operation) -> Answer {
         {
             d.submit(CommandRequest::new(w, DeskCommand::WorkerStart { id }))
                 .await
+                .map(Completion::Command)
         }
-        Operation::Tick(w) => d.tick(&w).await,
+        Operation::Tick(w) => Pending::Tick.decode(d.tick(&w).await?),
         Operation::TickAll => {
             d.tick_all().await;
-            Ok(Value::Null)
+            Ok(Completion::Drained)
         }
-        _ => Err("unsupported broker operation".into()),
+        _ => Err(Fault::new(FaultCode::UnknownAction)),
     }
 }
 async fn serve(mut pipe: NamedPipeServer, d: Desk) -> Answer<()> {
@@ -283,7 +336,7 @@ impl Local {
         local.persistent = false;
         Ok(local)
     }
-    async fn route(&self, op: Operation) -> Answer {
+    async fn route(&self, op: Operation) -> Result<Completion, Fault> {
         for _ in 0..100 {
             let mut guard = self.leader.lock().await;
             if guard.as_ref().is_some_and(|(_, h)| h.is_finished()) {
@@ -328,6 +381,7 @@ impl Local {
                 Err(_) => return Err("broker connection refused".into()),
             };
             identity::verify(&pipe, false, &self.user).map_err(|_| "broker identity rejected")?;
+            let pending = Pending::for_operation(&op);
             let id = uid();
             return timeout(Duration::from_secs(30), async {
                 write(
@@ -340,11 +394,10 @@ impl Local {
                     REQUEST,
                 )
                 .await?;
-                let reply: Frame<Answer> = read(&mut pipe, REPLY).await?;
-                if reply.id != id {
-                    return Err("broker reply mismatch".into());
-                }
-                reply.body
+                let reply: Frame<Result<Value, Fault>> = read(&mut pipe, REPLY)
+                    .await
+                    .map_err(|_| Fault::new(FaultCode::InvalidResponse))?;
+                pending.receive(&id, reply)
             })
             .await
             .map_err(|_| "broker timeout, inspect state before retrying")?;
@@ -352,18 +405,25 @@ impl Local {
         Err("broker unavailable".into())
     }
     pub async fn call(&self, q: Request) -> Answer {
-        self.submit(q.try_into()?).await
+        let reply = self.submit(q.try_into()?).await.map_err(|e| e.message)?;
+        serde_json::to_value(reply).map_err(err)
     }
-    pub async fn submit(&self, q: CommandRequest) -> Answer {
-        self.route(Operation::Call(Box::new(q))).await
+    pub async fn submit(&self, q: CommandRequest) -> Result<Reply, Fault> {
+        match self.route(Operation::Call(Box::new(q))).await? {
+            Completion::Command(reply) => Ok(reply),
+            _ => Err(Fault::new(FaultCode::InvalidResponse)),
+        }
     }
-    pub async fn tick(&self, w: &str) -> Answer {
-        self.route(Operation::Tick(w.into())).await
+    pub async fn tick(&self, w: &str) -> Result<Value, Fault> {
+        match self.route(Operation::Tick(w.into())).await? {
+            Completion::Tick(tick) => Ok(json!(tick)),
+            _ => Err(Fault::new(FaultCode::InvalidResponse)),
+        }
     }
     pub async fn tick_all(&self) {
         let _ = self.route(Operation::TickAll).await;
     }
-    pub async fn worker(&self, w: &str) -> Answer {
+    pub async fn worker(&self, w: &str) -> Result<Value, Fault> {
         if !self.persistent {
             return Err("worker needs a persistent host".into());
         }
@@ -379,7 +439,7 @@ impl Local {
             let status = self
                 .submit(CommandRequest::new(w.into(), DeskCommand::WorkerStatus {}))
                 .await?;
-            if status["worker"] != id {
+            if !matches!(status,Reply::WorkerStatus(s) if s.worker.as_ref()==Some(&id)) {
                 return Ok(json!("stopped"));
             }
             let _ = self.tick(w).await;

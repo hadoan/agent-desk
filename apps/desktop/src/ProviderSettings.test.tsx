@@ -1,3 +1,4 @@
+import { emptySnapshot, manualRun } from "./fixtures";
 import { afterEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -27,6 +28,7 @@ const agent = {
   skill: "brief",
 };
 const state: Snapshot = {
+  ...emptySnapshot(),
   agents: [agent, { ...agent, id: "other", status: "paused" }],
   tasks: [],
   runs: [],
@@ -35,21 +37,16 @@ const state: Snapshot = {
   events: [],
   messages: [],
   schedules: [],
-  board: { flows: [], posts: [] },
   paused: false,
   used: 0,
   limit: 10,
 };
 const pin = "a".repeat(64);
-const run = {
-  id: "r",
-  runtime: "manual",
-  agent: agent.id,
-  task: "T",
+const run: Run = {
+  ...manualRun(agent.id),
   input: "Only this input",
-  status: "manual",
   attempt: 2,
-} as Run;
+};
 const preview = {
   provider: "native-v1",
   model: pin,
@@ -163,10 +160,12 @@ it("shows the recorded wasm fee after the agent switches to a native provider", 
   expect(costFor((x) => x, "manual")).toBe("Manual handoff");
 });
 it("keeps an unknown total distinct from zero and preserves large minor-unit balances", () => {
-  const s = {
+  const s: Snapshot = {
     ...state,
     spend: {
       configured: true,
+      paused: false,
+      roles: {},
       workspace: base,
       currency: "EUR",
       month: "2026-12",

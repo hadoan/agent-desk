@@ -1,130 +1,16 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useQuery } from "@tanstack/react-query";
-import type { DeskCommand, Skill, State } from "./generated";
-export interface Step {
-  failures?: string[];
-  when: string;
-  id: string;
-  title: string;
-  actor: string;
-  after: string[];
-  gate: boolean;
-  status: string;
-  evidence: string;
-}
-export interface Flow {
-  id: string;
-  name: string;
-  steps: Step[];
-  status: string;
-  revision: number;
-}
-export interface Post {
-  history: {
-    actor: string;
-    at: number;
-    revision: number;
-    fingerprint: string;
-    status: string;
-  }[];
-  revisions?: {
-    revision: number;
-    copy: string;
-    destination: string;
-    live: string;
-    expires: number;
-    fingerprint: string;
-  }[];
-  team?: {
-    submitted_by: string;
-    confirmed_by: string;
-    edited_by: string;
-    recorded_by: string;
-    withdrawn: boolean;
-  } | null;
-  id: string;
-  title: string;
-  copy: string;
-  destination: string;
-  evidence: string;
-  live: string;
-  receipt: string;
-  status: string;
-  fingerprint: string;
-  revision: number;
-  expires: number;
-  qualified: number | null;
-}
-export type SpendTotals = {
-  monthly: string;
-  per_run: string;
-  remaining: string;
-  held: string;
-  known: string;
-  spent: string | null;
-  unknown: string;
-  paused: boolean;
-  alert: boolean;
-  alert_percent: number;
-  effective_remaining?: string;
-  effective_per_run?: string;
-  exceeded_bound: boolean;
-};
-export type Transmission = {
-  provider: string;
-  model: string;
-  destination: string;
-  scheduled: boolean;
-  fingerprint: string;
-  at: number;
-  outcome: string;
-  received_bytes?: number;
-};
-export type Snapshot = State & {
-  localGrants?: Record<string, { due: number; model: string; agent: string }>;
-  retention?: Record<string, { days: number; until: number }>;
-  review_dates?: Record<string, string>;
-  note_versions?: Record<string, number>;
-  connections?: Record<
-    string,
-    { provider: string; model: string; revision?: string }
-  >;
-  transmissions?: Record<string, Transmission>;
-  spend?: {
-    configured: boolean;
-    month?: string;
-    currency?: string;
-    workspace?: SpendTotals;
-    roles?: Record<string, SpendTotals>;
-  };
-  manifests?: Record<string, { mode: string }>;
-  skillBindings?: Record<string, string>;
-  snapshotPins?: Record<string, string>;
-  reviewedSkills?: Record<string, string[]>;
-  skillChecks?: {
-    id: string;
-    digest: string;
-    run: string;
-    base: string;
-    input: string;
-    expected: string;
-    passed: boolean;
-  }[];
-  attempts?: {
-    run: string;
-    number: number;
-    started: number;
-    ended: number | null;
-    outcome: string;
-    runtime?: string;
-    cost?: string | null;
-    tokens?: number | null;
-    skill_digest: string;
-  }[];
-  grants?: Record<string, string>;
-  board: { flows: Flow[]; posts: Post[] };
-};
-export type Start = { utc: number; local: string; brief: boolean };
+import {
+  faultCodes,
+  faultMessages,
+  type DeskCommand,
+  type Fault,
+  type Responses,
+  type Skill,
+  type TeamResponses,
+} from "./generated";
+export type { Flow, Post, SpendTotals } from "./generated";
+export type Snapshot = Responses["state"];
 export function skillStatus(s: Snapshot, skill: Skill) {
   if (skill.reviewed)
     return s.snapshotPins?.[skill.id] === skill.digest
@@ -135,12 +21,6 @@ export function skillStatus(s: Snapshot, skill: Skill) {
     ? "Previously approved"
     : "unreviewed";
 }
-export type Adapter = {
-  id: string;
-  label: string;
-  mode: string;
-  detail: string;
-};
 // Distribute over the generated union so an action and its arguments always
 // travel together, including through save wrappers and deferred query calls.
 type CommandTuple<T> = T extends DeskCommand
@@ -151,18 +31,59 @@ export type CommandArgs<A extends DeskCommand["action"]> = Extract<
   DeskCommand,
   { action: A }
 >["args"];
-export function call<T>(workspace: string, ...[action, args]: Command) {
-  return invoke<T>("desk", { workspace, action, args });
+type Reply<C extends Command> = C extends [
+  "team-call",
+  infer A extends CommandArgs<"team-call">,
+]
+  ? TeamResponses[A["operation"]]
+  : Responses[C[0]];
+
+// Keep inferred literal arguments narrow, without letting extra fields sneak
+// through generic inference (including objects passed via a variable).
+type ExtraKeys<C extends Command> = C extends [
+  infer A extends DeskCommand["action"],
+  infer P,
+]
+  ? Exclude<
+      keyof P,
+      keyof (A extends "team-call"
+        ? Extract<CommandArgs<A>, Pick<P, keyof P & "operation">>
+        : CommandArgs<A>)
+    >
+  : never;
+type Exact<C extends Command> = [ExtraKeys<C>] extends [never]
+  ? unknown
+  : never;
+export function entries<T>(map: Record<string, T | undefined>) {
+  return Object.entries(map).filter(
+    (entry): entry is [string, T] => entry[1] !== undefined,
+  );
 }
-export function useRead<T>(
+async function dispatch<C extends Command>(
   workspace: string,
-  command: Command,
+  [action, args]: C,
+): Promise<Reply<C>> {
+  try {
+    return await invoke<Reply<C>>("desk", { workspace, action, args });
+  } catch (error) {
+    throw faultInfo(error) ?? new Error("The desktop request failed.");
+  }
+}
+export function call<const C extends Command>(
+  workspace: string,
+  ...command: C & Exact<C>
+) {
+  return dispatch<C>(workspace, command);
+}
+export function useRead<const C extends Command>(
+  workspace: string,
+  command: C & Exact<C>,
   interval: number | false = false,
   background = false,
 ) {
-  return useQuery({
+  return useQuery<Reply<C>, Fault | Error>({
     queryKey: [workspace, ...command],
-    queryFn: () => call<T>(workspace, ...command),
+    queryFn: () => dispatch<C>(workspace, command),
     refetchInterval: interval,
     refetchIntervalInBackground: background,
     retry: false,
@@ -196,10 +117,42 @@ export function values(form: HTMLFormElement) {
   };
 }
 export type Fields = ReturnType<typeof values>;
+const referencePattern =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+// IPC errors can also originate in the desktop bridge. Never render an
+// arbitrary rejected object, stack trace or untrusted correlation string.
+export function faultInfo(error: unknown): Fault | undefined {
+  if (
+    !error ||
+    typeof error !== "object" ||
+    Object.keys(error).length !== 4 ||
+    !["version", "code", "message", "correlation"].every((key) =>
+      Object.hasOwn(error, key),
+    ) ||
+    !("version" in error) ||
+    error.version !== 1 ||
+    !("code" in error) ||
+    !("message" in error) ||
+    typeof error.message !== "string" ||
+    !error.message.trim() ||
+    !("correlation" in error) ||
+    typeof error.correlation !== "string" ||
+    !referencePattern.test(error.correlation)
+  )
+    return undefined;
+  const code = faultCodes.find((candidate) => candidate === error.code);
+  if (!code || faultMessages[code] !== error.message) return undefined;
+  return {
+    version: 1,
+    code,
+    message: error.message,
+    correlation: error.correlation,
+  };
+}
 export function problem(error: unknown) {
   return typeof error === "string"
     ? error
     : error instanceof Error
       ? error.message
-      : JSON.stringify(error);
+      : (faultInfo(error)?.message ?? "The desktop request failed.");
 }

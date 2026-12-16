@@ -2,15 +2,9 @@ import { useState } from "react";
 import { Card } from "./ui";
 import { useText } from "./i18n";
 import type { Save, Snapshot } from "./api";
-type Restriction = { scope: string; id: string; capability: string };
-type Policy = {
-  restrictions: Restriction[];
-  capabilities: string[];
-  version: number;
-};
 export function Permissions({ s, save }: { s: Snapshot; save: Save }) {
   const t = useText();
-  const policy = (s as Snapshot & { policy?: Policy }).policy;
+  const { policy } = s;
   const [scope, setScope] = useState("workspace");
   const [selected, select] = useState("");
   if (!policy) return null;

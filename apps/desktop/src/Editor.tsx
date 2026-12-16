@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { Copy, Play, SquarePen, TriangleAlert } from "lucide-react";
-import type { Agent, Task, Run, Skill, Schedule } from "./generated";
+import type { Agent, Task, Run, Skill, Schedule, Responses } from "./generated";
 import type { Panel, Open } from "./navigation";
 import {
   call,
@@ -12,7 +12,6 @@ import {
   type Fields,
   type Snapshot,
   type Save,
-  type Start,
 } from "./api";
 import { Alert, Badge, Field, Json } from "./ui";
 import { useText } from "./i18n";
@@ -307,11 +306,7 @@ function Work({
     a.owner || s.agents.find((x) => x.kind === "agent")?.id || "",
   );
   const person = s.agents.find((x) => x.id === agent);
-  const [preview, show] = useState<{
-    input: string;
-    runtime: string;
-    plan: string;
-  }>();
+  const [preview, show] = useState<Responses["preview"]>();
   const [error, fail] = useState<unknown>();
   const [key] = useState(() => crypto.randomUUID());
   const args = { agent, task: a.id };
@@ -975,7 +970,7 @@ function ScheduleEditor({
   );
 }
 function Starts({ workspace, id }: { workspace: string; id: string }) {
-  const { data, error } = useRead<Start[]>(workspace, ["next", { id }]);
+  const { data, error } = useRead(workspace, ["next", { id }]);
   const t = useText();
   return (
     <div>
@@ -1022,7 +1017,9 @@ export function Editor({ panel: p, s, workspace, open, save }: Props) {
               · {x.runtime?.split(" / ")[0] ?? p.record.runtime} ·{" "}
               {costFor(t, x.runtime ?? p.record.runtime, x.cost)}
               {x.tokens != null &&
-                Number.isSafeInteger(x.tokens) &&
+                (typeof x.tokens === "string"
+                  ? /^[0-9]{1,20}$/.test(x.tokens)
+                  : Number.isSafeInteger(x.tokens)) &&
                 " · " + t("Tokens") + " · " + x.tokens}
             </small>
           ))}

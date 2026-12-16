@@ -1,22 +1,19 @@
+import { emptySnapshot, agentFixture, taskFixture } from "./fixtures";
 import { afterEach, expect, it, vi } from "vitest";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Workflow } from "./Planning";
-import type { Snapshot } from "./api";
+import type { Snapshot, Flow } from "./api";
 
 afterEach(cleanup);
-const snapshot = {
-  agents: [
-    { id: "owner", status: "active" },
-    { id: "cpo", status: "active" },
-  ],
+const snapshot: Snapshot = {
+  ...emptySnapshot(),
+  agents: [{ ...agentFixture("owner"), kind: "human" }, agentFixture("cpo")],
   tasks: [
-    { id: "p1", title: "Review", owner: "cpo", status: "claimed" },
-    { id: "p2", title: "Unrelated", owner: "cto", status: "claimed" },
+    taskFixture("p1", "Review", "cpo"),
+    taskFixture("p2", "Unrelated", "cto"),
   ],
-  runs: [],
-  paused: false,
-} as unknown as Snapshot;
+};
 
 it("pins the selected actor's task and removes rule fields from human gates", async () => {
   const user = userEvent.setup();
@@ -46,7 +43,14 @@ it("pins the selected actor's task and removes rule fields from human gates", as
 });
 it("offers no override for an evidence rule and hides blocked review actions", () => {
   const save = vi.fn();
-  const base = {
+  const base: Omit<Flow["steps"][number], "id" | "evidence"> = {
+    automation: "manual",
+    task: "",
+    run: "",
+    failures: [],
+    updated: 0,
+    source_digest: "",
+    recorded_by: "",
     actor: "owner",
     title: "Source",
     gate: false,
@@ -54,7 +58,7 @@ it("offers no override for an evidence rule and hides blocked review actions", (
     after: [],
     status: "done",
   };
-  const steps = [
+  const steps: Flow["steps"] = [
     { ...base, id: "first", evidence: "old" },
     { ...base, id: "second", evidence: "new" },
     {
@@ -74,7 +78,8 @@ it("offers no override for an evidence rule and hides blocked review actions", (
       evidence: "",
     },
   ];
-  const flow = {
+  const flow: Flow = {
+    blocked: "",
     id: "flow-1",
     name: "Evidence",
     status: "active",

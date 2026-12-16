@@ -7,10 +7,13 @@ use axum::{
 };
 use contracts::{
     CommandRequest, DeskCommand, Fault, FaultCode,
+    responses::{
+        Reply, TeamHealth, TeamLease, TeamRelinquished, TeamResult, TeamReview, TeamTransport,
+    },
     team::{HttpFields, MAX_BODY, TeamOperation},
 };
 use engine::Desk;
-use serde_json::{Value, json};
+use serde::Serialize;
 use std::{
     collections::BTreeMap,
     sync::Arc,
@@ -19,8 +22,15 @@ use std::{
 use tokio::sync::{Mutex, Semaphore};
 use uuid::Uuid;
 
-const TTL: Duration = Duration::from_secs(90);
+const TTL_SECONDS: u8 = 90;
+const TTL: Duration = Duration::from_secs(TTL_SECONDS as u64);
 type Failure = (StatusCode, Json<Fault>);
+
+#[derive(Serialize)]
+struct Envelope {
+    version: u8,
+    result: TeamResult,
+}
 
 fn fail(status: StatusCode, code: FaultCode) -> Failure {
     (status, Json(Fault::new(code)))
@@ -75,39 +85,80 @@ impl Service {
         .ok_or_else(denied)
     }
 
-    async fn query(&self, d: &Enrollment, command: DeskCommand) -> Result<Value, Failure> {
+    async fn member(&self, d: &Enrollment, command: DeskCommand) -> Result<Reply, Failure> {
         let q = CommandRequest::new(d.workspace.clone(), command);
         self.desk
             .submit_member(q, &d.actor)
             .await
-            .map_err(|e| match e.as_str() {
-                "membership revoked" | "permission denied" | "inactive or unknown member" => {
-                    fail(StatusCode::FORBIDDEN, FaultCode::Denied)
-                }
+            .map_err(|e| match e.code {
+                FaultCode::Denied => (StatusCode::FORBIDDEN, Json(e)),
+                FaultCode::InvalidResponse => (StatusCode::INTERNAL_SERVER_ERROR, Json(e)),
                 _ => fail(StatusCode::CONFLICT, FaultCode::RefreshRequired),
             })
     }
 
-    async fn lease(&self, d: &Enrollment, task: &str) -> Result<Value, Failure> {
-        let current = self
-            .query(
+    async fn query(&self, d: &Enrollment, command: DeskCommand) -> Result<TeamResult, Failure> {
+        // Explicit projection prevents a new field on Run from becoming a
+        // shared field. No other workspace response is valid on this route.
+        Ok(match self.member(d, command).await? {
+            Reply::Tasks(rows) => TeamResult::Tasks(*rows),
+            Reply::Reviews(rows) => TeamResult::Reviews(
+                (*rows)
+                    .into_iter()
+                    .map(|r| TeamReview {
+                        id: r.id,
+                        agent: r.agent,
+                        task: r.task,
+                        text: r.text,
+                        destination: r.destination,
+                        fingerprint: r.fingerprint,
+                        expires: r.expires,
+                        runtime: r.runtime,
+                    })
+                    .collect(),
+            ),
+            Reply::PostList(rows) => TeamResult::PostList(*rows),
+            Reply::PostCreate(receipt) => TeamResult::Created(*receipt),
+            Reply::PostConfirm(change)
+            | Reply::PostEdit(change)
+            | Reply::PostDecide(change)
+            | Reply::PostReceipt(change) => TeamResult::Changed(*change),
+            Reply::Decide(ack) | Reply::Claim(ack) | Reply::Complete(ack) => {
+                TeamResult::Acknowledged(*ack)
+            }
+            _ => {
+                return Err(fail(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    FaultCode::InvalidResponse,
+                ));
+            }
+        })
+    }
+
+    async fn lease(&self, d: &Enrollment, task: &str) -> Result<TeamResult, Failure> {
+        let Reply::VersionedTasks(current) = self
+            .member(
                 d,
                 DeskCommand::Tasks {
                     version: Some("true".into()),
                 },
             )
-            .await?;
+            .await?
+        else {
+            return Err(fail(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                FaultCode::InvalidResponse,
+            ));
+        };
         let conflict = || fail(StatusCode::CONFLICT, FaultCode::ClaimRequired);
-        if !current["tasks"].as_array().is_some_and(|rows| {
-            rows.iter()
-                .any(|t| t["id"] == task && t["status"] == "claimed" && t["owner"] == d.actor)
-        }) {
+        if !current
+            .tasks
+            .iter()
+            .any(|t| t.id == task && t.status == "claimed" && t.owner == d.actor)
+        {
             return Err(conflict());
         }
-        let version = current["version"]
-            .as_str()
-            .ok_or_else(conflict)?
-            .to_string();
+        let version = current.version;
         let mut leases = self.leases.lock().await;
         leases.retain(|_, l| l.valid());
         if leases.len() >= 1024
@@ -130,7 +181,10 @@ impl Service {
                 wall: SystemTime::now(),
             },
         );
-        Ok(json!({"lease":token,"expires_in":TTL.as_secs()}))
+        Ok(TeamResult::Lease(TeamLease {
+            lease: token,
+            expires_in: TTL_SECONDS,
+        }))
     }
 
     async fn consume(
@@ -139,7 +193,7 @@ impl Service {
         task: String,
         lease: String,
         finish: bool,
-    ) -> Result<Value, Failure> {
+    ) -> Result<TeamResult, Failure> {
         let stale = || fail(StatusCode::CONFLICT, FaultCode::StaleLease);
         let version = {
             let mut leases = self.leases.lock().await;
@@ -155,7 +209,7 @@ impl Service {
             leases.remove(&lease).ok_or_else(stale)?.version
         };
         if !finish {
-            return Ok(json!({"revoked":true}));
+            return Ok(TeamResult::Relinquish(TeamRelinquished { revoked: true }));
         }
         // One shot even if the state save loses a race or the client disconnects.
         // On uncertainty re-read tasks before requesting another lease.
@@ -176,7 +230,7 @@ async fn dispatch(
     Path(action): Path<String>,
     headers: HeaderMap,
     payload: Result<Json<HttpFields>, axum::extract::rejection::JsonRejection>,
-) -> Result<([(header::HeaderName, &'static str); 1], Json<Value>), Failure> {
+) -> Result<([(header::HeaderName, &'static str); 1], Json<Envelope>), Failure> {
     if headers.contains_key(header::ORIGIN) {
         return Err(fail(StatusCode::FORBIDDEN, FaultCode::BrowserDisabled));
     }
@@ -306,28 +360,7 @@ async fn dispatch(
                 )
                 .await?
         }
-        TeamOperation::Reviews {} => {
-            let mut rows = service.query(&d, DeskCommand::Reviews {}).await?;
-            if let Some(reviews) = rows.as_array_mut() {
-                for review in reviews {
-                    if let Some(fields) = review.as_object_mut() {
-                        fields.retain(|k, _| {
-                            matches!(
-                                k.as_str(),
-                                "id" | "agent"
-                                    | "task"
-                                    | "text"
-                                    | "destination"
-                                    | "fingerprint"
-                                    | "expires"
-                                    | "runtime"
-                            )
-                        });
-                    }
-                }
-            }
-            rows
-        }
+        TeamOperation::Reviews {} => service.query(&d, DeskCommand::Reviews {}).await?,
         TeamOperation::Claim { task } => {
             service
                 .query(
@@ -347,19 +380,33 @@ async fn dispatch(
     };
     Ok((
         [(header::CACHE_CONTROL, "no-store")],
-        Json(json!({"version":1,"result":result})),
+        Json(Envelope { version: 1, result }),
     ))
 }
 
-async fn health() -> Json<Value> {
-    Json(json!({
-        "version": 1,
-        "transport": "loopback",
-        "capabilities": [
-            "tasks", "reviews", "claim", "decide", "lease", "complete", "relinquish",
-            "post_create", "post_list", "post_confirm", "post_edit", "post_decide", "post_receipt"
+async fn health() -> Json<TeamHealth> {
+    Json(TeamHealth {
+        version: 1,
+        transport: TeamTransport::Loopback,
+        capabilities: [
+            "tasks",
+            "reviews",
+            "claim",
+            "decide",
+            "lease",
+            "complete",
+            "relinquish",
+            "post_create",
+            "post_list",
+            "post_confirm",
+            "post_edit",
+            "post_decide",
+            "post_receipt",
         ]
-    }))
+        .into_iter()
+        .map(String::from)
+        .collect(),
+    })
 }
 
 pub fn router(desk: Desk, rows: Vec<Enrollment>) -> Result<Router, String> {
@@ -417,7 +464,7 @@ mod tests {
                 .await
                 .unwrap();
             assert_eq!(reply.status(), StatusCode::UNPROCESSABLE_ENTITY);
-            assert_eq!(reply.json::<Value>().await.unwrap()["version"], 1);
+            assert_eq!(reply.json::<Fault>().await.unwrap().version, 1);
         }
         server.abort();
         let _ = server.await;

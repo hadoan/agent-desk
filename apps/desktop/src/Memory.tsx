@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Pin, PinOff } from "lucide-react";
 import { call, stamp, type Save, type Snapshot } from "./api";
 import { Submit } from "./Editor";
-import { type Note } from "./generated";
+import type { Note, Responses } from "./generated";
 import { useText } from "./i18n";
 import { Alert, Field } from "./ui";
 
@@ -13,12 +13,7 @@ type Props = {
   save: Save;
 };
 
-type Summary = {
-  digest: string;
-  scope: string;
-  source: string;
-  text: string;
-};
+type Summary = Responses["note-summary"];
 
 function ScopeTools({
   workspace,
@@ -35,7 +30,7 @@ function ScopeTools({
     show(undefined);
     fail(undefined);
     try {
-      show(await call<Summary>(workspace, "note-summary", { scope }));
+      show(await call(workspace, "note-summary", { scope }));
     } catch (error) {
       fail(error);
     } finally {

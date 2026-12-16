@@ -1,3 +1,4 @@
+import { emptySnapshot } from "./fixtures";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -39,6 +40,7 @@ const actor = {
   runtime: "manual",
 };
 const base: Snapshot = {
+  ...emptySnapshot(),
   agents: [actor],
   tasks: [task, { ...task, id: "UNCLAIMED", status: "open" }],
   skills: [],
@@ -47,12 +49,17 @@ const base: Snapshot = {
   messages: [],
   events: [],
   schedules: [],
-  board: { flows: [], posts: [] },
   used: 0,
   limit: 10,
   paused: false,
 };
-const ticket = {
+import type { GitTicket as Ticket } from "./generated";
+const ticket: Ticket = {
+  target: "",
+  scope: "",
+  revision: "",
+  reviewer: "",
+  started: 0,
   task: task.id,
   agent: actor.id,
   path: "X:\\Example\\Code",
@@ -70,7 +77,7 @@ const ticket = {
   status: "staged",
   receipt: "",
 };
-type Ticket = typeof ticket;
+
 function fixture(initial?: Ticket) {
   const user = userEvent.setup();
   const save = vi.fn().mockResolvedValue(undefined);
@@ -309,11 +316,13 @@ describe("local engineering approval", () => {
 });
 
 it("never marks an ambiguous handoff for a second attempt", async () => {
-  const initial = {
+  const initial: Ticket = {
     ...ticket,
     status: "committed",
     receipt: "b".repeat(40),
     handoff: {
+      checked_at: 1,
+      restored: false,
       version: 4,
       target: {
         account: "fixture",

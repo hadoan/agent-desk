@@ -259,7 +259,8 @@ impl Desk {
             w.into(),
             DeskCommand::WorkerStart { id: id.clone() },
         ))
-        .await?;
+        .await
+        .map_err(|e| e.message)?;
         while self
             .load(w)
             .await?
