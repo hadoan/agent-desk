@@ -159,6 +159,7 @@ impl Expected {
                             "skills",
                             "outbox",
                             "workflows",
+                            "settings",
                         ]
                         .into_iter()
                         .find(|k| k == scope),

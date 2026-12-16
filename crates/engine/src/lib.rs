@@ -162,7 +162,7 @@ impl Desk {
             match a {
                 Action::Doctor => {
                     return Ok(
-                        json!({"version":env!("CARGO_PKG_VERSION"),"root":self.root,"schema":4,"native_cleanup":{"startup":self.startup_cleanup,"current":Self::cleanup_native(&self.root).await},"health":self.integrity().await?,"warning":"Optional providers disabled. Select Manual or Demo."}),
+                        json!({"version":env!("CARGO_PKG_VERSION"),"root":self.root,"schema":5,"native_cleanup":{"startup":self.startup_cleanup,"current":Self::cleanup_native(&self.root).await},"health":self.integrity().await?,"warning":"Optional providers disabled. Select Manual or Demo."}),
                     );
                 }
                 Action::Workspaces => return Ok(json!(self.spaces().await?)),
@@ -198,6 +198,20 @@ impl Desk {
         }
         if a == Action::State && actor == "owner" && !args.is_empty() {
             return self.snapshot_page(&w, &args).await;
+        }
+        if actor == "owner" {
+            if matches!(
+                a,
+                Action::Task | Action::Claim | Action::Complete | Action::Release
+            ) && let Some(result) = self.update_task(&w, a, &args).await?
+            {
+                return Ok(result);
+            }
+            if a == Action::WorkerStatus
+                && let Some(status) = self.row_worker_status(&w).await?
+            {
+                return Ok(status);
+            }
         }
         if a == Action::Start {
             let ctx = execution::Context {

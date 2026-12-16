@@ -30,6 +30,39 @@ fn text<'a>(v: &'a Value, k: &str) -> &'a str {
     v[k].as_str().unwrap_or_default()
 }
 impl Windows {
+    pub(super) fn tasks_changed(
+        &mut self,
+        rows: &[Row],
+        old_count: usize,
+        changed: &[usize],
+        refresh_summary: bool,
+    ) {
+        if refresh_summary {
+            // A completion can unblock many other tasks and suppress a
+            // failure. Refresh all relationships but keep the text index.
+            let search = std::mem::take(&mut self.search);
+            *self = Self::build(rows);
+            self.search = search;
+        }
+        let Some((index, order)) = self.search.get_mut() else {
+            return;
+        };
+        let agents = self.order.get("/agents").map_or(0, Vec::len);
+        let count = self.order.get("/tasks").map_or(0, Vec::len);
+        if count > old_count {
+            index.make_room(agents + old_count, count - old_count);
+            order.clear();
+            for path in SEARCH {
+                if let Some(ids) = self.order.get(path) {
+                    order.extend_from_slice(ids);
+                }
+            }
+        }
+        for &position in changed {
+            index.insert(agents + position, &rows[position].value);
+        }
+    }
+
     fn build(rows: &[Row]) -> Self {
         let mut this = Self::default();
         let mut done = HashSet::new();
@@ -181,13 +214,14 @@ impl Projection {
     pub(super) fn window(&self, args: &Args, known: bool) -> Answer {
         let scope = required(args, "view")?;
         let overview = scope == "overview";
+        let settings = scope == "settings";
         let detail = matches!(scope, "task" | "note" | "run");
         let collection = matches!(scope, "skills" | "outbox" | "workflows" | "inbox");
         let unchanged = overview && known && !args.contains_key("part");
         let query = get(args, "query");
         if query.len() > 1024
-            || (overview || detail) && args.contains_key("query")
-            || (overview || detail || collection) && args.contains_key("offset")
+            || (overview || detail || settings) && args.contains_key("query")
+            || (overview || detail || collection || settings) && args.contains_key("offset")
             || detail != args.contains_key("record")
         {
             return Err("invalid view fields".into());
@@ -210,6 +244,10 @@ impl Projection {
                 0,
                 windows.overview.len(),
             )
+        } else if settings {
+            let ids = super::settings::select(&self.rows);
+            let total = ids.len();
+            (ids, 0, total)
         } else if collection {
             let matched = (!query.is_empty()).then(|| {
                 windows
@@ -304,7 +342,7 @@ impl Projection {
         } else {
             windows.select(&self.rows, scope, query, offset)?
         };
-        if !overview && !detail {
+        if !overview && !detail && !settings {
             let mut links = std::collections::BTreeSet::new();
             for &i in &ids {
                 let row = &self.rows[i];
@@ -369,11 +407,205 @@ impl Projection {
             end += 1;
         }
         Self::append(&mut data, ids[first..end].iter().map(|&i| &self.rows[i]))?;
+        if settings {
+            super::settings::trim(&mut data, &self.rows);
+        }
         data["window"] = json!({"scope":scope,"token":self.generation,"total":total,"offset":start,
             "open_tasks":windows.open,"unchanged":unchanged,"blocked":blocked,"failures":failures});
         if end < ids.len() {
             data["window"]["more"] = json!(format!("{}.{}", key(), end));
         }
         Ok(data)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn task(id: &str, title: &str) -> Task {
+        Task {
+            id: id.into(),
+            title: title.into(),
+            status: "open".into(),
+            ..Task::default()
+        }
+    }
+
+    fn fixture(tasks: &[Task], version: i64) -> Answer<Projection> {
+        let mut header = Company::default().view()?;
+        header["tasks"] = json!(tasks);
+        header["agents"] = json!([{"id":"owner","name":"shared agent"}]);
+        header["runs"] =
+            json!([{"id":"failed","task":"one","status":"failed","text":"shared run"}]);
+        header["messages"] = json!([{"id":"message","text":"shared message","ack":false}]);
+        header["notes"] = json!([{"id":"memo","text":"shared note","status":"active"}]);
+        Projection::build(header, format!("lab.{version}.2026-03.2"), 2)
+    }
+
+    fn window(p: &Projection, view: &str, term: &str) -> Answer {
+        let mut args = Args::from([("view".into(), view.into())]);
+        if !term.is_empty() {
+            args.insert("query".into(), term.into());
+        }
+        p.window(&args, false)
+    }
+
+    fn anchor(p: &Projection) -> Arc<str> {
+        p.windows
+            .get()
+            .unwrap()
+            .search
+            .get()
+            .unwrap()
+            .0
+            .interned("shared note")
+    }
+
+    fn compare(p: &Projection, tasks: &[Task], version: i64) -> Answer<()> {
+        let cold = fixture(tasks, version)?;
+        assert_eq!(p.offsets, cold.offsets);
+        for page in 0..cold.offsets.len() {
+            assert_eq!(
+                p.page("lab", version, 2, page, false)?,
+                cold.page("lab", version, 2, page, false)?
+            );
+        }
+        for (view, query) in [
+            ("overview", ""),
+            ("work", ""),
+            ("search", "shared"),
+            ("work", "previous"),
+            ("search", "changed"),
+            ("search", "added"),
+            ("activity", "run"),
+            ("memory", "shared"),
+        ] {
+            assert_eq!(
+                window(p, view, query)?,
+                window(&cold, view, query)?,
+                "{view} {query}"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn task_patch_reuses_index_and_matches_a_cold_projection() -> Answer<()> {
+        let mut tasks = vec![
+            task("one", "shared previous"),
+            task("two", "shared dependent"),
+        ];
+        tasks[1].dependencies = "one".into();
+        let mut p = fixture(&tasks, 1)?;
+        assert_eq!(window(&p, "search", "shared")?["window"]["total"], 6);
+        let shared = anchor(&p);
+        let overview = window(&p, "overview", "")?;
+        assert_eq!(overview["window"]["blocked"], json!(["two"]));
+        assert_eq!(overview["window"]["failures"], json!(["failed"]));
+
+        tasks[0].title = "shared changed".into();
+        assert!(p.patch_tasks(vec![(0, tasks[0].clone())], "lab.2.2026-03.2".into(), 2)?);
+        assert!(Arc::ptr_eq(&shared, &anchor(&p)));
+        compare(&p, &tasks, 2)?;
+
+        // Updates may arrive in any order. Appends move all later groups.
+        tasks[0].status = "done".into();
+        tasks.push(task("three", "shared added"));
+        tasks.push(task("four", "last added"));
+        let changes = [3, 0, 2]
+            .into_iter()
+            .map(|i| (i, tasks[i].clone()))
+            .collect();
+        assert!(p.patch_tasks(changes, "lab.3.2026-03.2".into(), 2)?);
+        assert!(Arc::ptr_eq(&shared, &anchor(&p)));
+        let overview = window(&p, "overview", "")?;
+        assert_eq!(overview["window"]["blocked"], json!([]));
+        assert_eq!(overview["window"]["failures"], json!([]));
+        compare(&p, &tasks, 3)
+    }
+
+    #[tokio::test]
+    async fn concurrent_reader_keeps_the_old_generation_while_another_desk_writes() -> Answer<()> {
+        let root = tempfile::tempdir().unwrap();
+        let desk = Desk::at(root.path().to_owned(), || 100).await?;
+        let writer = Desk::at(root.path().to_owned(), || 100).await?;
+        let mut state = Company::create("lab", &Args::from([("template".into(), "demo".into())]))?;
+        state
+            .data
+            .tasks
+            .extend((0..128).map(|i| task(&format!("row-{i}"), "shared note")));
+        desk.save("lab", 0, &mut state, "init", "owner", 100)
+            .await?;
+        let search = |term: &str| {
+            Args::from([
+                ("view".into(), "work".into()),
+                ("query".into(), term.into()),
+            ])
+        };
+        let edit = |title: &str| Request {
+            workspace: "lab".into(),
+            action: "task".into(),
+            args: Args::from([
+                ("id".into(), "row-111".into()),
+                ("title".into(), title.into()),
+            ]),
+        };
+        let first = desk.snapshot_page("lab", &search("shared note")).await?;
+        assert_eq!(first["window"]["total"], 128);
+        let before = anchor(desk.pages.lock().await.as_deref().unwrap());
+        writer.call(edit("replacement")).await?;
+        let second = desk.snapshot_page("lab", &search("replacement")).await?;
+        assert_eq!(second["tasks"][0]["id"], "row-111");
+        let reader = desk.pages.lock().await.clone().unwrap();
+        assert!(Arc::ptr_eq(&before, &anchor(&reader)));
+        writer.call(edit("new title")).await?;
+        let third = desk.snapshot_page("lab", &search("new title")).await?;
+        assert_eq!(third["tasks"][0]["id"], "row-111");
+        assert_ne!(third["window"]["token"], second["window"]["token"]);
+        assert_eq!(window(&reader, "work", "replacement")?, second);
+        assert!(!Arc::ptr_eq(
+            &before,
+            &anchor(desk.pages.lock().await.as_deref().unwrap())
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn task_cost_change_moves_the_byte_boundary_without_a_row_count_change() -> Answer<()> {
+        let tasks = [task("one", "original"), task("two", "small")];
+        let mut p = fixture(&tasks, 1)?;
+        // Model a nearly full page without allocating a large test string.
+        p.rows[0].cost = PAGE_BYTES - 512;
+        p.offsets = Projection::offsets(&p.rows, 2);
+        assert_eq!(p.offsets[1], 2);
+        let larger = task("two", &"x".repeat(512));
+        assert!(p.patch_tasks(vec![(1, larger)], "lab.2.2026-03.2".into(), 2)?);
+        assert_eq!(p.offsets[1], 1);
+        assert!(p.patch_tasks(vec![(1, tasks[1].clone())], "lab.3.2026-03.2".into(), 2)?);
+        assert_eq!(p.offsets[1], 2);
+        Ok(())
+    }
+
+    #[test]
+    fn incompatible_or_incomplete_patches_leave_snapshot_untouched() -> Answer<()> {
+        let tasks = [task("one", "previous")];
+        let mut p = fixture(&tasks, 5)?;
+        assert_eq!(p.delta_base("lab", "2026-03", 2, 6), Some(5));
+        assert_eq!(p.delta_base("other", "2026-03", 2, 6), None);
+        assert_eq!(p.delta_base("lab", "2026-04", 2, 6), None);
+        assert_eq!(p.delta_base("lab", "2026-03", 100, 6), None);
+        assert_eq!(p.delta_base("lab", "2026-03", 2, 5), None);
+        assert_eq!(p.delta_base("lab", "2026-03", 2, 4), None);
+        for invalid in [
+            vec![(0, task("other", "replacement"))],
+            vec![(1, task("one", "duplicate"))],
+            vec![(0, task("one", "first")), (0, task("one", "second"))],
+            vec![(0, task("one", "changed")), (2, task("gap", "skipped"))],
+        ] {
+            assert!(!p.patch_tasks(invalid, "invalid".into(), 2)?);
+            compare(&p, &tasks, 5)?;
+        }
+        Ok(())
     }
 }

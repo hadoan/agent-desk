@@ -24,6 +24,9 @@ impl Desk {
         if lock.try_lock().is_err() {
             return Ok(json!("busy"));
         }
+        if let Some(status) = self.idle_tick(w).await? {
+            return Ok(status);
+        }
         let (mut c, v) = self.load(w).await?.ok_or("unknown workspace")?;
         let time = (self.clock)();
         if let Some(run) =

@@ -1,0 +1,146 @@
+//! Narrow write path for owner task commands. An active workflow or pending
+//! attempt can change other records during settlement, so use the aggregate
+//! path whenever either could participate.
+use super::*;
+
+impl Desk {
+    pub(crate) async fn idle_tick(&self, w: &str) -> Answer<Option<Value>> {
+        let paused: Option<bool> =
+            sqlx::query_scalar("SELECT paused FROM workspace_layout WHERE slug=? AND idle=1")
+                .bind(w)
+                .fetch_optional(&self.pool)
+                .await
+                .map_err(err)?;
+        Ok(paused.map(|p| json!(if p { "paused" } else { "idle" })))
+    }
+
+    pub(crate) async fn row_worker_status(&self, w: &str) -> Answer<Option<Value>> {
+        let worker:Option<Option<String>>=sqlx::query_scalar(
+            "SELECT json_extract(s.snapshot,'$.worker') FROM workspace_layout l JOIN spaces s USING(slug) WHERE l.slug=?")
+            .bind(w).fetch_optional(&self.pool).await.map_err(err)?;
+        Ok(worker.map(|id| json!({"worker":id})))
+    }
+
+    pub(crate) async fn update_task(
+        &self,
+        w: &str,
+        action: Action,
+        args: &Args,
+    ) -> Answer<Option<Value>> {
+        let mut read = self.pool.begin().await.map_err(err)?;
+        let head:Option<(i64,i64)>=sqlx::query_as(
+            "SELECT s.version,json_extract(l.counts,'$.tasks') FROM workspace_layout l JOIN spaces s USING(slug)
+             WHERE l.slug=? AND l.task_safe=1")
+            .bind(w).fetch_optional(&mut *read).await.map_err(err)?;
+        let Some((version, count)) = head else {
+            return Ok(None);
+        };
+        let (key, who) = if action == Action::Task {
+            ("id", "owner")
+        } else {
+            ("task", "agent")
+        };
+        let id = required(args, key)?;
+        let mut state = Company::default();
+        if let Some(agent) = args.get(who).filter(|s| !s.is_empty()) {
+            let body:Option<String>=sqlx::query_scalar(
+                "SELECT payload FROM workspace_records WHERE slug=? AND kind='agents' AND record_id=? ORDER BY position LIMIT 1")
+                .bind(w).bind(agent).fetch_optional(&mut *read).await.map_err(err)?;
+            if let Some(body) = body {
+                state
+                    .data
+                    .agents
+                    .push(serde_json::from_str(&body).map_err(err)?);
+            }
+        }
+        let current:Option<(i64,String)>=sqlx::query_as(
+            "SELECT position,payload FROM workspace_records WHERE slug=? AND kind='tasks' AND record_id=? ORDER BY position LIMIT 1")
+            .bind(w).bind(id).fetch_optional(&mut *read).await.map_err(err)?;
+        read.commit().await.map_err(err)?;
+        let position = if let Some((position, body)) = current {
+            let task: Task = serde_json::from_str(&body).map_err(err)?;
+            if task.id != id || position >= count {
+                return Err("storage or format error".into());
+            }
+            state.data.tasks.push(task);
+            position
+        } else {
+            count
+        };
+        // Use the same assignment, status and claim checks as a full write.
+        let time = (self.clock)();
+        let reply = state.apply(action, args, time, "owner")?;
+        let task = state.data.tasks.first().ok_or("storage or format error")?;
+        if task.id != id || state.data.tasks.len() != 1 {
+            return Err("storage or format error".into());
+        }
+        let payload = serde_json::to_value(task).map_err(err)?.to_string();
+        let mut tx = self.pool.begin().await.map_err(err)?;
+        let changed = sqlx::query("UPDATE spaces SET version=version+1 WHERE slug=? AND version=?")
+            .bind(w)
+            .bind(version)
+            .execute(&mut *tx)
+            .await
+            .map_err(err)?;
+        if changed.rows_affected() != 1 {
+            return Err("version conflict, refresh and retry".into());
+        }
+        if position == count {
+            sqlx::query("INSERT INTO workspace_records VALUES(?,'tasks',?,?,?,?)")
+                .bind(w)
+                .bind(position)
+                .bind(id)
+                .bind(payload)
+                .bind(version + 1)
+                .execute(&mut *tx)
+                .await
+                .map_err(err)?;
+            sqlx::query(
+                "UPDATE workspace_layout SET counts=json_set(counts,'$.tasks',?) WHERE slug=?",
+            )
+            .bind(count + 1)
+            .bind(w)
+            .execute(&mut *tx)
+            .await
+            .map_err(err)?;
+        } else {
+            sqlx::query("UPDATE workspace_records SET payload=?,revision=? WHERE slug=? AND kind='tasks' AND position=? AND payload<>?")
+                .bind(&payload).bind(version+1).bind(w).bind(position).bind(&payload)
+                .execute(&mut *tx).await.map_err(err)?;
+        }
+        Self::audit(&mut tx, w, version, "owner", action.name(), time).await?;
+        tx.commit().await.map_err(err)?;
+        Ok(Some(reply))
+    }
+
+    // General commits advance task_base. Later edits and appends never
+    // reorder tasks, so a single read can coalesce repeated edits by position.
+    pub(crate) async fn task_delta(
+        &self,
+        w: &str,
+        from: i64,
+        to: i64,
+    ) -> Answer<Option<Vec<(usize, Task)>>> {
+        let mut tx = self.pool.begin().await.map_err(err)?;
+        let base:Option<i64>=sqlx::query_scalar(
+            "SELECT task_base FROM workspace_layout JOIN spaces USING(slug) WHERE slug=? AND version=?")
+            .bind(w).bind(to).fetch_optional(&mut *tx).await.map_err(err)?;
+        if base.is_none_or(|v| v > from) {
+            return Ok(None);
+        }
+        let rows:Vec<(i64,String)>=sqlx::query_as(
+            "SELECT position,payload FROM workspace_records WHERE slug=? AND kind='tasks' AND revision>? ORDER BY position")
+            .bind(w).bind(from).fetch_all(&mut *tx).await.map_err(err)?;
+        tx.commit().await.map_err(err)?;
+        let delta = rows
+            .into_iter()
+            .map(|(i, raw)| {
+                Ok((
+                    usize::try_from(i).map_err(err)?,
+                    serde_json::from_str(&raw).map_err(err)?,
+                ))
+            })
+            .collect::<Answer<Vec<_>>>()?;
+        Ok(Some(delta))
+    }
+}

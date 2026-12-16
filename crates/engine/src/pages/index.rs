@@ -1,5 +1,6 @@
 //! Ephemeral substring search over an already authorized projection. Never
-//! share an index across workspaces, visibility scopes or snapshot versions.
+//! share an index across workspaces or visibility scopes. Exclusively owned
+//! projections may advance together with a complete task delta.
 use serde_json::Value;
 use std::{
     collections::{BTreeMap, HashMap},
@@ -16,6 +17,7 @@ pub(super) struct Index {
     rows: BTreeMap<usize, Vec<usize>>,
     ids: HashMap<Arc<str>, usize>,
     fields: Vec<Field>,
+    free: Vec<usize>,
     grams: HashMap<[u8; 3], Vec<usize>>,
     postings: usize,
     fallback: Vec<usize>,
@@ -24,6 +26,7 @@ pub(super) struct Index {
 struct Field {
     text: Arc<str>,
     rows: Vec<usize>,
+    keys: Option<Vec<[u8; 3]>>,
 }
 
 fn fold(value: &str) -> String {
@@ -44,28 +47,89 @@ fn fold(value: &str) -> String {
 }
 
 impl Index {
+    #[cfg(test)]
+    pub(super) fn interned(&self, text: &str) -> Arc<str> {
+        Arc::clone(&self.fields[self.ids[text]].text)
+    }
+
     pub(super) fn insert(&mut self, row: usize, value: &Value) {
-        if let Some(old) = self.rows.remove(&row) {
-            for id in old {
-                self.fields[id].rows.retain(|&r| r != row);
+        let mut ids = Vec::new();
+        self.visit(value, &mut ids);
+        ids.sort_unstable();
+        ids.dedup();
+        let old = self.rows.remove(&row).unwrap_or_default();
+        for &id in &ids {
+            if old.binary_search(&id).is_err() {
+                self.fields[id].rows.push(row);
             }
         }
-        let mut ids = Vec::new();
-        self.visit(row, value, &mut ids);
+        for id in old {
+            if ids.binary_search(&id).is_err() {
+                self.remove(row, id);
+            }
+        }
         self.rows.insert(row, ids);
     }
 
-    fn visit(&mut self, row: usize, value: &Value, ids: &mut Vec<usize>) {
+    // The task group grows before the message and run groups in display
+    // order. Shift their numeric references without re-reading their text.
+    pub(super) fn make_room(&mut self, start: usize, count: usize) {
+        if count == 0 {
+            return;
+        }
+        let tail = self.rows.split_off(&start);
+        if tail.is_empty() {
+            return;
+        }
+        let affected: std::collections::HashSet<_> = tail.values().flatten().copied().collect();
+        for id in affected {
+            for row in &mut self.fields[id].rows {
+                if *row >= start {
+                    *row += count;
+                }
+            }
+        }
+        self.rows
+            .extend(tail.into_iter().map(|(row, fields)| (row + count, fields)));
+    }
+
+    fn remove(&mut self, row: usize, id: usize) {
+        let field = &mut self.fields[id];
+        field.rows.retain(|&r| r != row);
+        if !field.rows.is_empty() {
+            return;
+        }
+        self.ids.remove(&field.text);
+        if let Some(keys) = field.keys.take() {
+            for key in keys {
+                if let Some(list) = self.grams.get_mut(&key) {
+                    if let Some(i) = list.iter().position(|&n| n == id) {
+                        list.swap_remove(i);
+                        self.postings -= 1;
+                    }
+                    if list.is_empty() {
+                        self.grams.remove(&key);
+                    }
+                }
+            }
+        } else {
+            self.fallback.retain(|&n| n != id);
+        }
+        field.text = Arc::default();
+        self.free.push(id);
+    }
+
+    fn visit(&mut self, value: &Value, ids: &mut Vec<usize>) {
         let text = match value {
             Value::Object(object) => {
                 for child in object.values() {
-                    self.visit(row, child, ids);
+                    self.visit(child, ids);
                 }
                 return;
             }
             Value::Array(array) => {
                 for child in array {
-                    self.visit(row, child, ids);
+                    self.visit(child, ids);
                 }
                 return;
             }
@@ -74,25 +138,22 @@ impl Index {
             Value::Number(v) => v.to_string(),
             Value::Null | Value::String(_) => return,
         };
-        let id = self.intern(text);
-        let rows = &mut self.fields[id].rows;
-        if rows.last() != Some(&row) {
-            rows.push(row);
-            ids.push(id);
-        }
+        ids.push(self.intern(text));
     }
 
     fn intern(&mut self, text: String) -> usize {
         if let Some(&id) = self.ids.get(text.as_str()) {
             return id;
         }
-        let id = self.fields.len();
+        let id = self.free.pop().unwrap_or(self.fields.len());
         let text: Arc<str> = text.into();
-        if text.len() > MAX_FIELD_BYTES
+        let keys = if text.len() > MAX_FIELD_BYTES
             || text.len().saturating_sub(2) > MAX_POSTINGS - self.postings
         {
             self.fallback.push(id);
+            None
         } else {
+            let mut keys = Vec::new();
             // UTF-8 byte trigrams are a necessary condition, not proof of
             // a match. Never slice a string on the resulting byte offsets.
             let mut last = None;
@@ -105,15 +166,23 @@ impl Index {
                 let list = self.grams.entry(key).or_default();
                 if list.last() != Some(&id) {
                     list.push(id);
+                    keys.push(key);
                     self.postings += 1;
                 }
             }
-        }
+            Some(keys)
+        };
         self.ids.insert(Arc::clone(&text), id);
-        self.fields.push(Field {
+        let field = Field {
             text,
             rows: Vec::new(),
-        });
+            keys,
+        };
+        if id == self.fields.len() {
+            self.fields.push(field);
+        } else {
+            self.fields[id] = field;
+        }
         id
     }
 
@@ -157,6 +226,30 @@ impl Index {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn edits_release_orphaned_values_and_reuse_slots() {
+        let mut index = Index::default();
+        index.insert(0, &json!(["same", "same", "old".repeat(MAX_FIELD_BYTES)]));
+        index.insert(1, &json!(["same", "xyz"]));
+        for i in 0..500 {
+            index.insert(0, &json!(["same", format!("replacement-{i}")]));
+        }
+        assert!(index.fallback.is_empty());
+        assert!(index.fields.len() <= 4);
+        assert_eq!(index.ids.len(), 3);
+        assert!(index.matches("replacement-498").is_empty());
+        assert_eq!(index.matches("replacement-499"), [0]);
+        assert_eq!(index.matches("same"), [0, 1]);
+        assert_eq!(
+            index.grams.values().map(Vec::len).sum::<usize>(),
+            index.postings
+        );
+        index.insert(0, &Value::Null);
+        index.insert(1, &Value::Null);
+        assert_eq!(index.postings, 0);
+        assert!(index.ids.is_empty() && index.grams.is_empty());
+    }
 
     #[test]
     fn exact_substrings_of_values_only_in_stable_row_order() {

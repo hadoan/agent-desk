@@ -1,6 +1,7 @@
 //! One redacted owner projection per local Desk. The SQLite generation is
 //! checked on every request, including requests made by a different broker.
 mod index;
+mod settings;
 mod windows;
 use super::*;
 use std::sync::Arc;
@@ -19,6 +20,23 @@ struct Row {
     path: &'static str,
     key: Option<String>,
     value: Value,
+}
+const PAGE_BYTES: usize = 8 * 1024 * 1024;
+impl Row {
+    fn new(path: &'static str, key: Option<String>, value: Value) -> Answer<Self> {
+        let cost = serde_json::to_vec(&value).map_err(err)?.len()
+            + key.as_ref().map_or(0, |k| 6 * k.len())
+            + 8;
+        if cost > PAGE_BYTES {
+            return Err("invalid snapshot record size".into());
+        }
+        Ok(Self {
+            cost,
+            path,
+            key,
+            value,
+        })
+    }
 }
 
 // Keep the shape of the existing snapshot on each page. Preserve complete
@@ -53,10 +71,91 @@ const COLLECTIONS: &[&str] = &[
 ];
 
 impl Projection {
-    fn build(mut header: Value, generation: String, size: usize) -> Answer<Self> {
-        let mut rows = vec![];
+    fn delta_base(&self, workspace: &str, month: &str, size: usize, version: i64) -> Option<i64> {
+        let prior = self.generation.split('.').nth(1)?.parse::<i64>().ok()?;
+        (prior < version && self.generation == format!("{workspace}.{prior}.{month}.{size}"))
+            .then_some(prior)
+    }
+
+    fn patch_tasks(
+        &mut self,
+        mut delta: Vec<(usize, Task)>,
+        generation: String,
+        size: usize,
+    ) -> Answer<bool> {
+        // Tasks form the first contiguous collection. Validate all positions
+        // and serialize replacements before changing the cached generation.
+        let old_count = self.rows.partition_point(|r| r.path == "/tasks");
+        delta.sort_unstable_by_key(|(i, _)| *i);
+        let mut edits = Vec::new();
+        let mut appended = Vec::new();
+        let mut changed = Vec::with_capacity(delta.len());
+        let mut refresh_summary = false;
+        let mut resize = false;
+        for (i, task) in delta {
+            if task.id.trim().is_empty()
+                || changed.last() == Some(&i)
+                || i > old_count + appended.len()
+            {
+                return Ok(false);
+            }
+            let row = Row::new("/tasks", None, serde_json::to_value(task).map_err(err)?)?;
+            if i < old_count {
+                let old = &self.rows[i];
+                if old.value["id"] != row.value["id"] {
+                    return Ok(false);
+                }
+                refresh_summary |= (old.value["status"] == "done")
+                    != (row.value["status"] == "done")
+                    || old.value["dependencies"] != row.value["dependencies"];
+                resize |= old.cost != row.cost;
+                edits.push((i, row));
+            } else {
+                appended.push(row);
+            }
+            changed.push(i);
+        }
+        if !appended.is_empty() {
+            let mut ids = std::collections::HashSet::new();
+            for row in self.rows[..old_count].iter().chain(&appended) {
+                if !ids.insert(row.value["id"].as_str()) {
+                    return Ok(false);
+                }
+            }
+        }
+        for (i, row) in edits {
+            self.rows[i] = row;
+        }
+        if !appended.is_empty() {
+            refresh_summary = true;
+            resize = true;
+            self.rows.splice(old_count..old_count, appended);
+        }
+        if resize {
+            self.offsets = Self::offsets(&self.rows, size);
+        }
+        if let Some(windows) = self.windows.get_mut() {
+            windows.tasks_changed(&self.rows, old_count, &changed, refresh_summary);
+        }
+        self.generation = generation;
+        Ok(true)
+    }
+
+    fn offsets(rows: &[Row], size: usize) -> Vec<usize> {
         let mut offsets = vec![0];
         let mut bytes = 0;
+        for (i, row) in rows.iter().enumerate() {
+            if i - offsets.last().unwrap() >= size || bytes + row.cost > PAGE_BYTES {
+                offsets.push(i);
+                bytes = 0;
+            }
+            bytes += row.cost;
+        }
+        offsets
+    }
+
+    fn build(mut header: Value, generation: String, size: usize) -> Answer<Self> {
+        let mut rows = vec![];
         for &path in COLLECTIONS {
             let Some(field) = header.pointer_mut(path) else {
                 if path == "/spend/roles" {
@@ -64,41 +163,21 @@ impl Projection {
                 }
                 return Err("invalid snapshot collection".into());
             };
-            let mut add = |key: Option<String>, value: Value| -> Answer<()> {
-                // Leave headroom for the header, event window and broker envelope.
-                let cost = serde_json::to_vec(&value).map_err(err)?.len()
-                    + key.as_ref().map_or(0, |k| 6 * k.len())
-                    + 8;
-                if cost > 8 * 1024 * 1024 {
-                    return Err("invalid snapshot record size".into());
-                }
-                if rows.len() - offsets.last().unwrap() >= size || bytes + cost > 8 * 1024 * 1024 {
-                    offsets.push(rows.len());
-                    bytes = 0;
-                }
-                bytes += cost;
-                rows.push(Row {
-                    cost,
-                    path,
-                    key,
-                    value,
-                });
-                Ok(())
-            };
             match field {
                 Value::Array(items) => {
                     for value in std::mem::take(items) {
-                        add(None, value)?;
+                        rows.push(Row::new(path, None, value)?);
                     }
                 }
                 Value::Object(items) => {
                     for (key, value) in std::mem::take(items) {
-                        add(Some(key), value)?;
+                        rows.push(Row::new(path, Some(key), value)?);
                     }
                 }
                 _ => return Err("invalid snapshot collection".into()),
             }
         }
+        let offsets = Self::offsets(&rows, size);
         Ok(Self {
             windows: Default::default(),
             header,
@@ -199,6 +278,25 @@ impl Desk {
             0
         };
         let mut cache = self.pages.lock().await;
+        // A live reader owns its previous generation until it finishes. Only
+        // move the cached allocation to a worker under exclusive ownership.
+        if let Some(from) = cache
+            .as_mut()
+            .and_then(Arc::get_mut)
+            .and_then(|p| p.delta_base(w, &month, size, version))
+            && let Some(delta) = self.task_delta(w, from, version).await?
+        {
+            let mut snapshot = cache.take().ok_or("invalid snapshot")?;
+            let next = generation.clone();
+            *cache = tokio::task::spawn_blocking(move || -> Answer<Option<Arc<Projection>>> {
+                let projection = Arc::get_mut(&mut snapshot).ok_or("invalid snapshot")?;
+                Ok(projection
+                    .patch_tasks(delta, next, size)?
+                    .then_some(snapshot))
+            })
+            .await
+            .map_err(err)??;
+        }
         if cache.as_ref().is_none_or(|p| p.generation != generation) {
             let (mut state, v) = self.load(w).await?.ok_or("workspace not found")?;
             if v != version {
@@ -234,6 +332,8 @@ impl Desk {
             page["events"] = self
                 .activity_rows(w, version.saturating_add(1), 250)
                 .await?;
+        } else if window && get(args, "view") == "settings" && !args.contains_key("part") {
+            page["events"] = self.activity_rows(w, version.saturating_add(1), 1).await?;
         }
         if window && self.snapshot_version(w).await? != version {
             return Err("stale version".into());

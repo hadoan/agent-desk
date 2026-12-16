@@ -1,3 +1,5 @@
+mod records;
+mod task;
 use super::*;
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode};
 impl Desk {
@@ -78,18 +80,41 @@ impl Desk {
             .ok_or_else(|| "workspace not found".into())
     }
     pub(crate) async fn load(&self, w: &str) -> Answer<Option<(Company, i64)>> {
-        let r: Option<(String, i64)> =
-            sqlx::query_as("SELECT snapshot,version FROM spaces WHERE slug=?")
-                .bind(w)
-                .fetch_optional(&self.pool)
-                .await
-                .map_err(err)?;
-        r.map(|(s, v)| {
-            let mut state: Company = serde_json::from_str(&s).map_err(err)?;
-            state.bind_workspace(w)?;
-            Ok((state, v))
-        })
-        .transpose()
+        let mut tx = self.pool.begin().await.map_err(err)?;
+        let record:Option<(String,i64,Option<String>)>=sqlx::query_as(
+            "SELECT s.snapshot,s.version,l.counts FROM spaces s LEFT JOIN workspace_layout l ON s.slug=l.slug WHERE s.slug=?")
+            .bind(w).fetch_optional(&mut *tx).await.map_err(err)?;
+        let Some((body, v, counts)) = record else {
+            return Ok(None);
+        };
+        let mut state: Company = if let Some(counts) = counts {
+            records::read(&mut tx, w, &body, &counts).await?
+        } else {
+            serde_json::from_str(&body).map_err(err)?
+        };
+        tx.commit().await.map_err(err)?;
+        state.bind_workspace(w)?;
+        Ok(Some((state, v)))
+    }
+    async fn audit(
+        db: &mut sqlx::SqliteConnection,
+        w: &str,
+        v: i64,
+        actor: &str,
+        action: &str,
+        time: i64,
+    ) -> Answer<()> {
+        sqlx::query("INSERT INTO audit VALUES(?,?,?,?,?,?,0)")
+            .bind(uid())
+            .bind(w)
+            .bind(actor)
+            .bind(action)
+            .bind(time)
+            .bind(v + 1)
+            .execute(db)
+            .await
+            .map_err(err)?;
+        Ok(())
     }
     pub(crate) async fn save(
         &self,
@@ -111,11 +136,10 @@ impl Desk {
                 attempt.finish(time, execution::Outcome::Cancelled)?;
             }
         }
-        let id = uid();
         // Display events come from the retained audit window on read. Do not
         // duplicate stale event copies in new workspace snapshots or backups.
         state.data.events.clear();
-        let body = serde_json::to_string(state).map_err(err)?;
+        let (body, parts) = records::split(state)?;
         let mut packages = Vec::new();
         for package in &state.pending_packages {
             package.validate()?;
@@ -149,16 +173,8 @@ impl Desk {
                 .await
                 .map_err(err)?;
         }
-        sqlx::query("INSERT INTO audit VALUES(?,?,?,?,?,?,0)")
-            .bind(id)
-            .bind(w)
-            .bind(actor)
-            .bind(action)
-            .bind(time)
-            .bind(v + 1)
-            .execute(&mut *tx)
-            .await
-            .map_err(err)?;
+        records::write(&mut tx, w, v + 1, parts).await?;
+        Self::audit(&mut tx, w, v, actor, action, time).await?;
         tx.commit().await.map_err(err)
     }
     pub(crate) async fn package(&self, w: &str, hash: &str) -> Answer<adapters::skills::Package> {
