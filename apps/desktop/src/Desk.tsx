@@ -32,7 +32,8 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
-import { call, useRead, type Command } from "./api";
+import { useWorkspace } from "./workspace";
+import { call, type Command } from "./api";
 import { Alert, Avatar, Brand, Modal } from "./ui";
 import { Locale, useText } from "./i18n";
 import { Pages } from "./Pages";
@@ -102,7 +103,7 @@ export function Desk({
       window.removeEventListener("focus", refresh);
     };
   }, []);
-  const state = useRead(workspace, ["state", {}], 3000, useDesktopAlerts());
+  const state = useWorkspace(workspace, useDesktopAlerts());
   const client = useQueryClient();
   const [page, go] = useState<Page>("Today");
   const [panel, set] = useState<Panel>();
