@@ -13,7 +13,7 @@ import {
   type Save,
 } from "./api";
 import { Alert, Badge, Field, Json } from "./ui";
-import { useStamp, useText } from "./i18n";
+import { useEventText, useStamp, useText } from "./i18n";
 import { Workflow, Publication } from "./Planning";
 import { Supervise } from "./Connections";
 import { costFor, runtimeOf } from "./usage";
@@ -116,7 +116,7 @@ function AgentEditor({
           </button>
           {last && (
             <button onClick={() => open({ kind: "run", record: last })}>
-              {t("Activity")} · {last.status}
+              {t("Activity")} · {t(last.status)}
             </button>
           )}
         </div>
@@ -490,6 +490,22 @@ function Result({
   const t = useText();
   const { id, fingerprint } = r;
   const provider = runtimeOf(s, r);
+  // Only explain known worker failures. A draft can contain the very same
+  // words and must always be displayed verbatim for human review.
+  const failure =
+    (r.status === "failed" || r.status === "retry_wait") &&
+    [
+      "provider_failed",
+      "timeout",
+      "incomplete_stream",
+      "invalid_response",
+      "tool_forbidden",
+      "runtime_unavailable",
+      "invalid_draft",
+      "Plan invalidated or retry limit reached",
+    ].includes(r.text)
+      ? t(r.text)
+      : r.text;
   const cost = s.attempts?.find(
     (a) => a.run === id && a.number === r.attempt,
   )?.cost;
@@ -529,6 +545,7 @@ function Result({
       {r.text && (
         <>
           <h3>{t("Result")}</h3>
+          {failure !== r.text && <p>{failure}</p>}
           <Json value={r.text} />
         </>
       )}
@@ -1001,6 +1018,8 @@ function Starts({ workspace, id }: { workspace: string; id: string }) {
 }
 export function Editor({ panel: p, s, workspace, open, save }: Props) {
   const t = useText();
+  const eventText = useEventText();
+  const stamp = useStamp();
   switch (p.kind) {
     case "agent":
       return (
@@ -1029,7 +1048,7 @@ export function Editor({ panel: p, s, workspace, open, save }: Props) {
             <small key={x.number}>
               {t("Attempt")} #{x.number} · {t(x.outcome)} · {t("Duration")}{" "}
               {x.ended === null ? "…" : Math.max(0, x.ended - x.started) + " s"}{" "}
-              · {x.runtime?.split(" / ")[0] ?? p.record.runtime} ·{" "}
+              · {t(x.runtime?.split(" / ")[0] ?? p.record.runtime)} ·{" "}
               {costFor(t, x.runtime ?? p.record.runtime, x.cost)}
               {x.tokens != null &&
                 (typeof x.tokens === "string"
@@ -1100,7 +1119,30 @@ export function Editor({ panel: p, s, workspace, open, save }: Props) {
         <ScheduleEditor record={p.record} {...{ s, save, open, workspace }} />
       );
     case "event":
-      return <Json value={p.record} />;
+      return (
+        <>
+          <dl className="facts">
+            <dt>{t("Action")}</dt>
+            <dd>{eventText(p.record.action)}</dd>
+            <dt>{t("Actor")}</dt>
+            <dd>{p.record.actor}</dd>
+            <dt>{t("Time")}</dt>
+            <dd>{stamp(p.record.at)}</dd>
+            <dt>{t("Correlation ID")}</dt>
+            <dd>{p.record.id}</dd>
+            {"version" in p.record && typeof p.record.version === "string" && (
+              <>
+                <dt>{t("Version")}</dt>
+                <dd>{p.record.version}</dd>
+              </>
+            )}
+          </dl>
+          <details>
+            <summary>{t("Evidence")}</summary>
+            <Json value={p.record} />
+          </details>
+        </>
+      );
     case "response":
       return <Json value={p.value} />;
     case "flow":

@@ -670,7 +670,7 @@ function Session({ workspace }: { workspace: string }) {
           view.rows.map((r) => (
             <details key={r.id}>
               <summary>
-                {r.task} · {r.agent} · {r.runtime}
+                {r.task} · {r.agent} · {t(r.runtime)}
               </summary>
               <p>
                 {t("Destination")} · {r.destination}

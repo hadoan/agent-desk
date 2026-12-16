@@ -735,6 +735,15 @@ function Approval({
     </details>
   );
 }
+// Preserve the diagnostic code that follows a Windows or provider error.
+// The evidence panel below still shows the original transmission.
+function outcomeLabel(t: (source: string) => string, outcome: string) {
+  const suffix = outcome.match(/ \((?:[\da-f]+|Some\(\d+\)|None)\)$/i)?.[0];
+  return suffix
+    ? t(outcome.slice(0, -suffix.length)) + suffix
+    : t(outcome);
+}
+
 export function Supervise({ s, workspace, save, r }: { r: Run } & Props) {
   const t = useText();
   const tx = s.transmissions?.[r.id];
@@ -754,7 +763,7 @@ export function Supervise({ s, workspace, save, r }: { r: Run } & Props) {
           <dt>{t("Received bytes")}</dt>
           <dd>{tx.received_bytes ?? t("Unknown")}</dd>
           <dt>{t("Status")}</dt>
-          <dd>{t(tx.outcome)}</dd>
+          <dd>{outcomeLabel(t, tx.outcome)}</dd>
         </dl>
         <details>
           <summary>{t("Evidence")}</summary>

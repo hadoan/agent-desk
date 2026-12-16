@@ -168,7 +168,77 @@ Received bytes|Empfangene Bytes|Số byte đã nhận
 supervised|Beaufsichtigt|Có giám sát
 supervising|In Bearbeitung|Đang giám sát
 interrupted|Unterbrochen|Đã gián đoạn
-uncertain|Unklar|Chưa rõ
+Action|Aktion|Hành động
+Actor|Ausgeführt von|Người thực hiện
+Correlation ID|Korrelations-ID|Mã đối chiếu
+Plan invalidated or retry limit reached|Plan nicht mehr gültig oder maximale Anzahl an Versuchen erreicht.|Kế hoạch không còn hiệu lực hoặc đã hết lượt thử lại.
+provider_failed|Anbieterfehler|Nhà cung cấp gặp lỗi
+timeout|Zeitüberschreitung|Đã hết thời gian chờ
+incomplete_stream|Unvollständiger Datenstrom|Luồng dữ liệu không đầy đủ
+invalid_response|Ungültige Antwort|Phản hồi không hợp lệ
+tool_forbidden|Werkzeugzugriff verweigert|Không được phép dùng công cụ
+runtime_unavailable|Laufzeit nicht verfügbar|Môi trường chạy không khả dụng
+invalid_draft|Ungültiger Entwurf|Bản nháp không hợp lệ
+interrupted locally|Lokal unterbrochen|Đã gián đoạn trên thiết bị
+expired context|Kontext abgelaufen|Ngữ cảnh đã hết hạn
+provider interrupted|Anfrage beim Anbieter unterbrochen|Yêu cầu đến nhà cung cấp bị gián đoạn
+restricted host stopped|Isolierte Laufzeit gestoppt|Môi trường chạy cách ly đã dừng
+invalid session|Ungültige Sitzung|Phiên không hợp lệ
+deadline|Zeitlimit erreicht|Đã hết thời gian chạy
+metering|Verbrauchsmessung fehlgeschlagen|Không đo được mức sử dụng
+guest initialization refused|Modulinitialisierung verweigert|Từ chối khởi tạo mô-đun
+missing guest memory|Modulspeicher fehlt|Thiếu bộ nhớ mô-đun
+input bounds|Eingabe außerhalb des Speicherbereichs|Dữ liệu đầu vào vượt vùng nhớ
+output bounds|Ausgabe außerhalb des Speicherbereichs|Dữ liệu đầu ra vượt vùng nhớ
+unsupported draft ABI|Nicht unterstützte Entwurfsschnittstelle|Giao diện tạo bản nháp không được hỗ trợ
+guest trapped|Modul mit Fehler abgebrochen|Mô-đun đã dừng do lỗi
+output encoding|Ungültige Ausgabekodierung|Mã hóa đầu ra không hợp lệ
+execution limit|Ausführungslimit erreicht|Đã đạt giới hạn thực thi
+guest refused or invalid draft length|Modul hat abgelehnt oder der Entwurf hat eine ungültige Länge|Mô-đun từ chối hoặc độ dài bản nháp không hợp lệ
+provider unavailable|Anbieter nicht verfügbar|Nhà cung cấp không khả dụng
+provider exited|Anbieterprozess beendet|Tiến trình nhà cung cấp đã thoát
+executable_mismatch|Programmdatei stimmt nicht mit der freigegebenen Version überein|Tệp thực thi khác với phiên bản đã duyệt
+executable size|Ungültige Größe der Programmdatei|Kích thước tệp thực thi không hợp lệ
+missing output|Ausgabe fehlt|Thiếu dữ liệu đầu ra
+invalid_output|Ungültige Ausgabe|Dữ liệu đầu ra không hợp lệ
+output_limit|Ausgabelimit erreicht|Đã đạt giới hạn đầu ra
+version|Nicht unterstützte Protokollversion|Phiên bản giao thức không được hỗ trợ
+input delivery|Eingabe konnte nicht übermittelt werden|Không gửi được dữ liệu đầu vào
+process wait|Warten auf Prozess fehlgeschlagen|Không thể chờ tiến trình
+resume refused|Prozessfortsetzung verweigert|Không được phép tiếp tục tiến trình
+isolated launch|Isolierter Start fehlgeschlagen|Không khởi chạy được tiến trình cách ly
+job unavailable|Windows-Auftragsobjekt nicht verfügbar|Đối tượng tác vụ Windows không khả dụng
+job limits|Prozesslimits konnten nicht gesetzt werden|Không đặt được giới hạn tiến trình
+stage cleanup|Bereinigung der temporären Dateien fehlgeschlagen|Không dọn được tệp tạm
+provider root|Anbieterverzeichnis fehlt|Thiếu thư mục nhà cung cấp
+native journal|Wiederherstellungsprotokoll nicht verfügbar|Nhật ký khôi phục không khả dụng
+profile journal|Profil konnte nicht protokolliert werden|Không ghi được nhật ký hồ sơ
+profile collision journal|Profilkonflikt konnte nicht protokolliert werden|Không ghi được xung đột hồ sơ
+existing package refused|Vorhandenes Paket abgelehnt|Từ chối gói đã tồn tại
+package sid|Ungültige Paketsicherheitskennung|Mã bảo mật của gói không hợp lệ
+package encoding|Paketkennung konnte nicht kodiert werden|Không mã hóa được mã gói
+package ACL|Paketzugriffsrechte nicht verfügbar|Không đọc được quyền truy cập gói
+restrict file|Dateizugriff konnte nicht eingeschränkt werden|Không giới hạn được quyền truy cập tệp
+open token|Zugriffstoken konnte nicht geöffnet werden|Không mở được mã thông báo truy cập
+isolation token|Isolierung konnte nicht bestätigt werden|Không xác minh được trạng thái cách ly
+LPAC required|Windows-LPAC erforderlich|Cần Windows LPAC
+access descriptor|Zugriffsbedingungen konnten nicht gelesen werden|Không đọc được điều kiện truy cập
+isolation check|Isolierungsprüfung fehlgeschlagen|Kiểm tra cách ly thất bại
+package access check failed|Prüfung des Paketzugriffs fehlgeschlagen|Không kiểm tra được quyền truy cập gói
+capability token|Prozessberechtigungen konnten nicht geprüft werden|Không kiểm tra được quyền của tiến trình
+package mismatch|Paket stimmt nicht überein|Gói không khớp
+unexpected capabilities|Unerwartete Prozessberechtigungen|Tiến trình có quyền ngoài dự kiến
+staging|Bereitstellung fehlgeschlagen|Không chuẩn bị được tệp chạy
+stage|Ungültiger temporärer Pfad|Đường dẫn tạm không hợp lệ
+copy|Kopieren fehlgeschlagen|Không sao chép được tệp
+pin lock|Programmdatei konnte nicht gesperrt werden|Không khóa được tệp thực thi
+hash|Prüfsumme konnte nicht berechnet werden|Không tính được mã kiểm tra
+stdin|Standardeingabe nicht verfügbar|Đầu vào chuẩn không khả dụng
+stdout|Standardausgabe nicht verfügbar|Đầu ra chuẩn không khả dụng
+pipe inheritance|Übertragung der Datenkanäle fehlgeschlagen|Không chuyển được kênh dữ liệu
+attribute list|Prozessattribute konnten nicht initialisiert werden|Không khởi tạo được thuộc tính tiến trình
+process attribute|Prozessattribut konnte nicht gesetzt werden|Không đặt được thuộc tính tiến trình
+system root|Windows-Systemverzeichnis fehlt|Thiếu thư mục hệ thống Windows
 needs reconciliation|Abgleich erforderlich|Cần đối chiếu
 retry wait|Warten auf Wiederholung|Chờ thử lại
 no external effects|Keine externen Auswirkungen|Không có tác động bên ngoài

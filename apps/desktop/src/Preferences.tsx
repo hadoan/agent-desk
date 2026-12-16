@@ -120,7 +120,7 @@ export function Appearance() {
       <WindowsControls />
       <details>
         <summary>{t("Keyboard shortcuts")}</summary>
-        <p>{t("Search workspace")} · Ctrl K</p>
+        <p>{t("Search workspace")} · {t("Ctrl K")}</p>
         <p>{t("Today")} · Alt 1</p>
         <p>{t("Work")} · Alt 2</p>
         <p>{t("Inbox")} · Alt 3</p>
