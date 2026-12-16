@@ -572,3 +572,107 @@ async fn owner_windows_reject_foreign_tokens_and_refresh_after_another_writer_co
     }
     Ok(())
 }
+
+// A search forces the full owner projection. Compare every field (including
+// totals, event ordering and the generation) against a newly opened reader.
+async fn cold_window(root: &tempfile::TempDir, warm: &Desk, fields: Value) -> Answer {
+    let cold = Desk::at(root.path().to_owned(), || 1770000000).await?;
+    let actual = state(&cold, fields.clone()).await?;
+    assert_eq!(actual, state(warm, fields.clone()).await?, "{fields}");
+    assert!(rows(&actual, "notes").is_empty());
+    assert!(!actual.to_string().contains("synthetic marker"));
+    Ok(actual)
+}
+
+#[tokio::test]
+async fn cold_normalized_windows_match_search_projection_across_writer_changes() -> Answer<()> {
+    let (root, warm) = fixture().await?;
+    warm.call(request("lab", "pause-all", json!({}))).await?;
+    let prime = json!({"view":"search","query":"ticket-80"});
+    let token = state(&warm, prime.clone()).await?["window"]["token"].clone();
+    let overview = cold_window(&root, &warm, json!({"view":"overview"})).await?;
+    assert_eq!(overview["paused"], true);
+    assert_eq!(overview["window"]["token"], token);
+    assert_eq!(overview["window"]["open_tasks"], TASKS - 1);
+    // ticket-76 depends on a completed task. The newer run on ticket-80 succeeded.
+    assert_eq!(overview["window"]["blocked"], json!(["ticket-75"]));
+    assert_eq!(overview["window"]["failures"], json!(["run-75"]));
+    assert_eq!(rows(&overview, "tasks").len(), 7);
+    let poll = cold_window(&root, &warm, json!({"view":"overview","known":token})).await?;
+    assert_eq!(poll["window"]["unchanged"], true);
+    assert_eq!(poll["window"]["total"], overview["window"]["total"]);
+    assert!(rows(&poll, "tasks").is_empty());
+
+    let detail = json!({"view":"task","record":"ticket-80","known":token});
+    let task = cold_window(&root, &warm, detail.clone()).await?;
+    assert_eq!(task["window"]["total"], 1);
+    assert_eq!(task["runs"][0]["id"], "run-80");
+    assert_eq!(task["runs"][1]["id"], "run-81");
+    assert!(rows(&task, "agents").iter().any(|a| a["id"] == "owner"));
+    let work = |offset: usize| json!({"view":"work","known":token,"offset":offset.to_string()});
+    for (offset, start) in [(0, 0), (47, 47), (500, 500), (2200, 2200), (9999, 2200)] {
+        let page = cold_window(&root, &warm, work(offset)).await?;
+        assert_eq!(page["window"]["offset"], start);
+        assert_eq!(page["window"]["total"], TASKS);
+        assert_eq!(page["window"]["open_tasks"], TASKS - 1);
+        assert_eq!(rows(&page, "tasks").len(), 50.min(TASKS - start));
+        assert_eq!(page["tasks"][0]["id"], format!("ticket-{start}"));
+        assert!(rows(&page, "runs").is_empty());
+    }
+    let writer = Desk::at(root.path().to_owned(), || 1770000000).await?;
+    for fields in [json!({"view":"overview"}), detail.clone(), work(0)] {
+        assert!(
+            writer
+                .as_member(request("lab", "state", fields), "dev-1")
+                .await
+                .is_err()
+        );
+    }
+    assert!(
+        state(&writer, json!({"view":"task","record":"unknown"}))
+            .await
+            .is_err()
+    );
+    for id in ["ticket-1", "ticket-75"] {
+        for action in ["claim", "complete"] {
+            writer
+                .call(request("lab", action, json!({"task":id, "agent":"dev-1"})))
+                .await?;
+        }
+        if id == "ticket-1" {
+            // Completing its dependency unblocks ticket-75 without suppressing
+            // its failure. Completing ticket-75 itself clears that failure.
+            state(&warm, prime.clone()).await?;
+            let unblocked = cold_window(&root, &warm, json!({"view":"overview"})).await?;
+            assert_eq!(unblocked["window"]["blocked"], json!([]));
+            assert_eq!(unblocked["window"]["failures"], json!(["run-75"]));
+        }
+    }
+    writer
+        .call(request(
+            "lab",
+            "task",
+            json!({"id":"tail","title":"New task"}),
+        ))
+        .await?;
+    for fields in [detail, work(9999)] {
+        assert_eq!(state(&writer, fields).await.unwrap_err(), "stale version");
+    }
+    let fresh = state(&warm, prime).await?["window"]["token"].clone();
+    assert_ne!(fresh, token);
+    let updated = cold_window(&root, &warm, json!({"view":"overview","known":token})).await?;
+    assert_eq!(updated["window"]["token"], fresh);
+    assert_eq!(updated["window"]["unchanged"], false);
+    assert_eq!(updated["window"]["open_tasks"], TASKS - 2);
+    assert_eq!(updated["window"]["blocked"], json!([]));
+    assert_eq!(updated["window"]["failures"], json!([]));
+    let tail = cold_window(
+        &root,
+        &warm,
+        json!({"view":"work","known":fresh,"offset":"9999"}),
+    )
+    .await?;
+    assert_eq!(tail["window"]["total"], TASKS + 1);
+    assert_eq!(tail["tasks"][3]["id"], "tail");
+    Ok(())
+}
