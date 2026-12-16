@@ -62,6 +62,12 @@ The command creates a new local directory. Its payload contains only the harness
 
 An installer timeout, unexpected process exit, registry mismatch, failed visual check or changed data stops the trial. Keep the failure evidence and discard the guest. The harness performs no fallback deletion of software or data.
 
+## Rehearse a large local upgrade
+
+On Windows, keep a verified 0.1.3 CLI in `target/baseline-0.1.3/agentdesk.exe` and build the candidate CLI in `target/release`. From the repository root, run `python scripts/incremental.py` with Python 3 and assertions enabled. This optional regression uses only the standard library, the two CLIs and a temporary data directory. It does not launch the desktop or install a package.
+
+The old CLI creates the demo. The fixture expands it to 10,003 tasks before the new CLI opens it. The test checks the schema, broker identity, last page, search and one task edit. After a checkpoint the edit must leave the header unchanged, touch one record, append an audit event and use less than a tenth of the original snapshot size in write-ahead log bytes. It also checks stale reads, Settings continuation and a cold restart. Use `python scripts/incremental.py --baseline-only` for the same edit with 0.1.3 in a separate temporary directory. Wall times are diagnostic only.
+
 ## Record evidence
 
 Record the guest OS, WebView2 version, release versions, artifact hashes and final JSON from the console before discarding the guest. The report separates operator-confirmed visuals from automated checks. Preserve only sanitized evidence. There is no automatic upload or writable guest-to-host share. The kit contains local paths and unsigned binaries and should stay outside Git.
