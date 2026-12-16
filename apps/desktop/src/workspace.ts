@@ -61,7 +61,12 @@ export async function readWorkspace(
   previous?: Snapshot,
 ): Promise<Snapshot> {
   signal.throwIfAborted();
-  const first = await call(workspace, "state", { page_size: String(size) });
+  const known =
+    previous?.page?.workspace === workspace ? previous.page.token : undefined;
+  const first = await call(workspace, "state", {
+    page_size: String(size),
+    ...(known ? { known } : {}),
+  });
   signal.throwIfAborted();
   const meta = first.page;
   // A complete response has no continuation metadata.
@@ -78,7 +83,9 @@ export async function readWorkspace(
   )
     invalid();
   if (
-    meta.next &&
+    meta.unchanged &&
+    known &&
+    known === meta.token &&
     previous?.page?.workspace === workspace &&
     previous.page.version === meta.version &&
     previous.page.next === meta.next &&
@@ -87,6 +94,7 @@ export async function readWorkspace(
     // Retention is time-dependent even when the workspace has no writes.
     return { ...previous, events: first.events };
   }
+  if (meta.unchanged || !meta.token) invalid();
   let cursor = meta.next;
   for (let index = 1; index < meta.count; index++) {
     if (!cursor) invalid();
@@ -98,6 +106,8 @@ export async function readWorkspace(
     const page = part.page;
     if (
       !page ||
+      page.unchanged ||
+      page.token !== meta.token ||
       page.workspace !== workspace ||
       part.board.workspace !== workspace ||
       page.version !== meta.version ||

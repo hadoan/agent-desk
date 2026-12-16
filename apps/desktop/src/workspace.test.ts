@@ -11,6 +11,8 @@ beforeEach(() => {
 function part(index: number, version = "13") {
   const s = emptySnapshot();
   s.page = {
+    token: "sample." + version,
+    unchanged: false,
     index,
     version,
     workspace: "sample",
@@ -25,11 +27,14 @@ function part(index: number, version = "13") {
 it("joins only a complete generation and reuses it on later polls", async () => {
   const signal = new AbortController().signal;
   const last = part(1);
+  const poll = part(0);
+  poll.page!.unchanged = true;
+  poll.tasks = [];
   last.grants = JSON.parse('{"__proto__":"reviewer"}');
   ipc
     .mockResolvedValueOnce(part(0))
     .mockResolvedValueOnce(last)
-    .mockResolvedValueOnce(part(0));
+    .mockResolvedValueOnce(poll);
   const result = await readWorkspace("sample", signal);
   expect(result.tasks.map((t) => t.id)).toEqual(["0", "1"]);
   expect(result.note_versions).toEqual({ id0: 0, id1: 1 });

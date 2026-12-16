@@ -98,11 +98,23 @@ impl Projection {
         })
     }
 
-    fn page(&self, workspace: &str, version: i64, size: usize, index: usize) -> Answer {
+    fn page(
+        &self,
+        workspace: &str,
+        version: i64,
+        size: usize,
+        index: usize,
+        unchanged: bool,
+    ) -> Answer {
         let start = *self.offsets.get(index).ok_or("invalid cursor")?;
         let end = self.offsets.get(index + 1);
         let mut result = self.header.clone();
-        for row in &self.rows[start..end.copied().unwrap_or(self.rows.len())] {
+        let limit = if unchanged {
+            start
+        } else {
+            end.copied().unwrap_or(self.rows.len())
+        };
+        for row in &self.rows[start..limit] {
             let target = result
                 .pointer_mut(row.path)
                 .ok_or("invalid snapshot path")?;
@@ -115,7 +127,7 @@ impl Projection {
                     .push(row.value.clone());
             }
         }
-        result["page"] = json!({"workspace":workspace,"version":version.to_string(),
+        result["page"] = json!({"token":self.generation,"unchanged":unchanged,"workspace":workspace,"version":version.to_string(),
             "index":index,"size":size,"count":self.offsets.len(),
             "next":end.map(|_| format!("{}.{}",self.generation,index+1))});
         Ok(result)
@@ -136,6 +148,10 @@ impl Desk {
             .to_string();
         let version = self.snapshot_version(w).await?;
         let generation = format!("{w}.{version}.{month}.{size}");
+        let unchanged = args.get("known") == Some(&generation);
+        if args.contains_key("known") && args.contains_key("cursor") {
+            return Err("invalid cursor".into());
+        }
         let index = if let Some(cursor) = args.get("cursor") {
             let (prefix, n) = cursor.rsplit_once('.').ok_or("invalid cursor")?;
             if prefix != generation {
@@ -165,7 +181,7 @@ impl Desk {
         let mut page = cache
             .as_ref()
             .ok_or("invalid snapshot")?
-            .page(w, version, size, index)?;
+            .page(w, version, size, index, unchanged)?;
         drop(cache);
         // The rolling retained history can expire independently of writes.
         if index == 0 {

@@ -136,9 +136,11 @@ impl Expected {
     pub fn for_command(command: &DeskCommand) -> Self {
         let shape = match command {
             DeskCommand::TeamCall { operation, .. } => Shape::Team(operation.name()),
-            DeskCommand::State { page_size, cursor } => {
-                Shape::Snapshot(page_size.is_some() || cursor.is_some())
-            }
+            DeskCommand::State {
+                page_size,
+                cursor,
+                known,
+            } => Shape::Snapshot(page_size.is_some() || cursor.is_some() || known.is_some()),
             DeskCommand::GitDiff { list, .. } => Shape::FileList(list.as_deref() == Some("true")),
             DeskCommand::ExportMemory { format, .. } => {
                 Shape::Markdown(format.as_deref() == Some("markdown"))

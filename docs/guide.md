@@ -96,3 +96,11 @@ Use [Windows controls](desktop.md) for a show shortcut or sign-in startup. See [
 For a reviewed, import-free .wasm draft provider, use [Restricted local module](restricted.md). A separate one-use grant can cover the next start of a specific Manual schedule. It cannot authorize HTTP access. A separate [MCP echo test](mcp.md) is available only for operator-configured destinations.
 
 Use the separate [team enrollment procedure](team.md) for a shared service. Settings supports private appearance preferences, the local Git ticket workflow, explicit connection setup and optional team requests. Keep the desktop running during supervised operations. The operating system user controls all personal workspaces in one root. Isolate different trust domains with separate Windows accounts.
+
+## Navigate large workspaces
+
+Use **Next page**, **Previous page** or enter a page number and press Enter. Each view shows up to 50 records per page. The range tells you where you are in the filtered results. Use **Back to page controls** after the last visible row to jump directly to the page number.
+
+A workspace search spans sections. Changing a filter or view starts at the beginning. When records disappear the view moves to the last available page. Work boards and organization charts show a slice of the selected records. Counts, review totals and pilot summaries still cover all matching data.
+
+For long task and agent selectors, filter by ID or type the complete ID to bring a specific match into view. Filtering alone preserves the current choice. Select a different option explicitly before saving. See [paged workspace reads](commands.md#paged-workspace-reads) for the equivalent CLI operation.

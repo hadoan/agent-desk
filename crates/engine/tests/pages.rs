@@ -84,6 +84,15 @@ async fn cursor_requires_owner_workspace_size_and_generation() -> Answer<()> {
     let full = desk.call(page("a", json!({}))).await?;
     assert!(full.get("page").is_none());
     let first = desk.call(page("a", json!({"page_size":"1"}))).await?;
+    let poll = desk
+        .call(page(
+            "a",
+            json!({"page_size":"1","known":first["page"]["token"]}),
+        ))
+        .await?;
+    assert_eq!(poll["page"]["unchanged"], true);
+    assert_eq!(poll["tasks"], json!([]));
+    assert_eq!(poll["events"], first["events"]);
     let next = first["page"]["next"].clone();
     assert!(next.is_string());
     let args = json!({"page_size":"1","cursor":next});

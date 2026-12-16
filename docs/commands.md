@@ -44,3 +44,29 @@ Unrecognized internal reasons fall back to action_failed. No raw provider or par
 ## Changing a command
 
 Update the Rust contract, explicit routing and domain rules together. Run `cargo run --locked -p contracts` and review the generated TypeScript. Use `cargo test --locked -p contracts`, `cargo test --locked -p agentdesk-cli --test commands`, `pnpm typecheck` and `pnpm test`. The workspace verification script checks binding drift. Keep alternate spellings out of the protocol and version incompatible changes.
+
+## Paged workspace reads
+
+The owner can still request the original full snapshot with `action state`. For large workspaces, request `page_size` from 1 to 100. It counts records across collections, including map entries. Records remain whole. Pages can end early at the 8 MiB data budget. The first page carries the rolling activity window separately. Use the existing history cursor to read older events.
+
+~~~powershell
+$cli = '.\target\release\agentdesk.exe'
+$workspace = 'demo'
+$first = & $cli --workspace $workspace --json action state page_size=100 | ConvertFrom-Json
+if ($LASTEXITCODE) { throw 'Read failed' }
+$page = $first
+$ids = [Collections.Generic.List[string]]::new()
+while ($true) {
+    foreach ($task in $page.tasks) { $ids.Add($task.id) }
+    if (!$page.page.next) { break }
+    $page = & $cli --workspace $workspace --json action state page_size=100 "cursor=$($page.page.next)" | ConvertFrom-Json
+    if ($LASTEXITCODE) { throw 'Discard partial results and restart the read' }
+}
+$ids.Count
+~~~
+
+Treat `page.next` and `page.token` as opaque strings. Pass the same workspace and page size on every continuation. Page indexes start at zero. Append arrays and combine map keys in order, preserving the first header and its events. A write, restore or UTC month change makes the old cursor stale. Discard partial results on error. A cursor confers no authority.
+
+After assembling a complete snapshot, send its token as `known` on a first-page request to check for changes. When `page.unchanged` is true, keep the complete local collections and refresh only the rolling events. Otherwise restart assembly from the new first page. Never supply both `known` and `cursor`.
+
+The engine caches one owner projection per Desk and checks the SQLite version on every page read. The first read after a write still decodes the stored workspace and builds the projection. The desktop assembles all pages to support complete local search, counts, review gates and linked editors. Rendering and broker messages are bounded independently. Total resident data still scales with workspace size.

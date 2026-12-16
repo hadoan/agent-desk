@@ -4,6 +4,8 @@ use super::*;
 #[derive(Debug, Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
 pub struct SnapshotPage {
+    pub token: String,
+    pub unchanged: bool,
     pub workspace: String,
     pub version: String,
     pub index: u32,
