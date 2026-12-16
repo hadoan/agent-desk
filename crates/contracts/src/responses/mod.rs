@@ -128,6 +128,7 @@ enum Shape {
     Team(&'static str),
     VersionedTasks,
     Snapshot(bool),
+    Window(Option<&'static str>),
     FileList(bool),
     Markdown(bool),
     Removal(bool),
@@ -140,7 +141,21 @@ impl Expected {
                 page_size,
                 cursor,
                 known,
-            } => Shape::Snapshot(page_size.is_some() || cursor.is_some() || known.is_some()),
+                view,
+                ..
+            } => {
+                if let Some(scope) = view {
+                    Shape::Window(
+                        [
+                            "overview", "search", "work", "activity", "memory", "task", "note",
+                        ]
+                        .into_iter()
+                        .find(|k| k == scope),
+                    )
+                } else {
+                    Shape::Snapshot(page_size.is_some() || cursor.is_some() || known.is_some())
+                }
+            }
             DeskCommand::GitDiff { list, .. } => Shape::FileList(list.as_deref() == Some("true")),
             DeskCommand::ExportMemory { format, .. } => {
                 Shape::Markdown(format.as_deref() == Some("markdown"))
@@ -165,7 +180,18 @@ impl Expected {
     }
     fn matches(self, reply: &Reply) -> bool {
         match (self.shape, reply) {
-            (Shape::Snapshot(paged), Reply::State(v)) => paged == v.page.is_some(),
+            (Shape::Snapshot(paged), Reply::State(v)) => {
+                paged == v.page.is_some() && v.window.is_none()
+            }
+            (Shape::Window(scope), Reply::State(v)) => {
+                v.page.is_none()
+                    && v.window.as_ref().is_some_and(|meta| {
+                        Some(meta.scope.as_str()) == scope
+                            && !meta.token.is_empty()
+                            && meta.offset <= meta.total
+                            && (!meta.unchanged || meta.scope == "overview")
+                    })
+            }
             (Shape::FileList(list), Reply::GitDiff(v)) => {
                 list == matches!(**v, GitDiffResult::Changes(_))
             }

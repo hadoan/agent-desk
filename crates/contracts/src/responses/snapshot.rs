@@ -17,7 +17,22 @@ pub struct SnapshotPage {
 
 #[derive(Debug, Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
+pub struct WorkspaceWindow {
+    pub token: String,
+    pub scope: String,
+    pub offset: u32,
+    pub total: u32,
+    pub open_tasks: u32,
+    pub unchanged: bool,
+    pub blocked: Vec<String>,
+    pub failures: Vec<String>,
+}
+#[derive(Debug, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
 pub struct Snapshot {
+    #[ts(optional)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window: Option<WorkspaceWindow>,
     #[ts(optional)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page: Option<SnapshotPage>,
@@ -851,6 +866,7 @@ impl TeamResult {
 }
 pub(super) fn declarations() -> String {
     [
+        format!("export {}\n", WorkspaceWindow::decl()),
         format!("export {}\n", SnapshotPage::decl()),
         format!("export {}\n", Snapshot::decl()),
         format!("export {}\n", ToolReceipt::decl()),

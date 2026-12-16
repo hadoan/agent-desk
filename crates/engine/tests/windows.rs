@@ -1,0 +1,426 @@
+//! Owner state windows. These tests run on every supported OS.
+use contracts::{Note, Request, Run, Task};
+use engine::{Answer, Desk};
+use serde_json::{Value, json};
+use std::collections::BTreeSet;
+
+fn request(workspace: &str, action: &str, fields: Value) -> Request {
+    Request {
+        workspace: workspace.into(),
+        action: action.into(),
+        args: serde_json::from_value(fields).unwrap(),
+    }
+}
+
+async fn state(d: &Desk, fields: Value) -> Answer {
+    d.call(request("lab", "state", fields)).await
+}
+
+fn rows<'a>(page: &'a Value, field: &str) -> &'a [Value] {
+    page[field].as_array().unwrap()
+}
+
+const TASKS: usize = 2203;
+
+async fn fixture() -> Answer<(tempfile::TempDir, Desk)> {
+    let root = tempfile::tempdir().unwrap();
+    let d = Desk::at(root.path().to_owned(), || 1770000000).await?;
+    d.call(request("lab", "init", json!({"template":"existing"})))
+        .await?;
+    d.call(request(
+        "lab",
+        "grant",
+        json!({"id":"dev-1","role":"worker"}),
+    ))
+    .await?;
+    // Load the large synthetic fixture once before opening any projection.
+    // Include legacy memory that modern write commands would refuse.
+    let db = sqlx::SqlitePool::connect_with(
+        sqlx::sqlite::SqliteConnectOptions::new().filename(root.path().join("desk.sqlite")),
+    )
+    .await
+    .unwrap();
+    let raw: String = sqlx::query_scalar("SELECT snapshot FROM spaces WHERE slug='lab'")
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    let mut snapshot: Value = serde_json::from_str(&raw).unwrap();
+    let tasks = (0..TASKS)
+        .map(|i| Task {
+            id: format!("ticket-{i}"),
+            title: match i {
+                0 => "BÜRO und ĐIỆN λQZ".into(),
+                1 => "literal 5%_done".into(),
+                2 => "literal 5XXdone".into(),
+                3 => "cross-window".into(),
+                4..=52 => format!("shared-boundary {i}"),
+                _ if i >= TASKS - 103 => format!("intraNeedleCase {i}"),
+                _ => format!("work item {i}"),
+            },
+            status: if i == 0 { "done" } else { "open" }.into(),
+            dependencies: match i {
+                75 => "ticket-1",
+                76 => "ticket-0",
+                _ => "",
+            }
+            .into(),
+            criteria: if i == 53 {
+                format!("{}EndOfLongField", "x".repeat(9000))
+            } else {
+                "synthetic criteria ".repeat(24)
+            },
+            ..Default::default()
+        })
+        .collect::<Vec<_>>();
+    snapshot["data"]["tasks"] = json!(tasks);
+    snapshot["data"]["runs"] = json!(
+        (0..103)
+            .map(|i| Run {
+                id: format!("run-{i}"),
+                task: format!("ticket-{}", if i == 81 { 80 } else { i }),
+                agent: "dev-1".into(),
+                text: match i {
+                    0 => "cross-window",
+                    1..=2 => "shared-boundary",
+                    _ => "draft",
+                }
+                .into(),
+                status: if matches!(i, 75 | 80) {
+                    "failed"
+                } else {
+                    "succeeded"
+                }
+                .into(),
+                decision: if matches!(i, 75 | 80) { "" } else { "approved" }.into(),
+                runtime: "demo".into(),
+                created: 100 + i,
+                ..Default::default()
+            })
+            .collect::<Vec<_>>()
+    );
+    snapshot["data"]["notes"] = json!(
+        (0..103)
+            .map(|i| Note {
+                id: format!("observation-{i}"),
+                text: match i {
+                    0 => "Authorization: Bearer synthetic-secret-marker",
+                    1 => "cross-window",
+                    2..=3 => "shared-boundary",
+                    _ => "Routine observation",
+                }
+                .into(),
+                scope: "shared".into(),
+                status: "active".into(),
+                pinned: i == 102,
+                ..Default::default()
+            })
+            .collect::<Vec<_>>()
+    );
+    snapshot["data"]["notes"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!(Note {
+            id: "retired".into(),
+            status: "deleted".into(),
+            text: "retired-marker".into(),
+            ..Default::default()
+        }));
+    snapshot["note_versions"] = json!({"observation-0":2,"observation-1":1,"retired":3});
+    snapshot["review_dates"] = json!({"observation-0":"2030-01-01","observation-1":"2030-01-02"});
+    snapshot["retention"] = json!({"observation-0":{"days":30,"until":1772592000},"observation-1":{"days":30,"until":1772592000}});
+    sqlx::query("UPDATE spaces SET snapshot=? WHERE slug='lab'")
+        .bind(snapshot.to_string())
+        .execute(&db)
+        .await
+        .unwrap();
+    db.close().await;
+    Ok((root, d))
+}
+
+#[tokio::test]
+async fn work_pages_cover_every_row_once_and_filter_before_slicing() -> Answer<()> {
+    let (_root, d) = fixture().await?;
+    let overview = state(&d, json!({"view":"overview"})).await?;
+    let window = &overview["window"];
+    assert_eq!(window["scope"], "overview");
+    assert_eq!(window["open_tasks"], TASKS - 1);
+    assert_eq!(window["blocked"], json!(["ticket-75"]));
+    // The failed attempt on ticket-80 has a newer successful run.
+    assert_eq!(window["failures"], json!(["run-75"]));
+    assert_eq!(window["unchanged"], false);
+    let token = window["token"].as_str().unwrap();
+    assert!(!token.is_empty());
+    assert!(rows(&overview, "tasks").len() <= 50);
+    assert!(!overview.to_string().contains("synthetic-secret-marker"));
+    let poll = state(&d, json!({"view":"overview","known":token})).await?;
+    assert_eq!(poll["window"]["unchanged"], true);
+    assert_eq!(poll["window"]["token"], token);
+    let legacy = state(&d, json!({"page_size":"100"})).await?;
+    assert_eq!(legacy["page"]["token"], token);
+    assert!(legacy.get("window").is_none());
+    let mut ids = Vec::new();
+    for offset in (0..TASKS).step_by(50) {
+        let page = state(
+            &d,
+            json!({"view":"work","offset":offset.to_string(),"known":token}),
+        )
+        .await?;
+        assert_eq!(page["window"]["total"], TASKS);
+        assert_eq!(page["window"]["offset"], offset);
+        assert_eq!(page["window"]["scope"], "work");
+        assert_eq!(page["window"]["token"], token);
+        let tasks = rows(&page, "tasks");
+        assert_eq!(tasks.len(), 50.min(TASKS - offset));
+        ids.extend(tasks.iter().map(|t| t["id"].as_str().unwrap().to_owned()));
+    }
+    assert_eq!(
+        ids,
+        (0..TASKS)
+            .map(|i| format!("ticket-{i}"))
+            .collect::<Vec<_>>()
+    );
+    for (offset, start, count) in [
+        (1, 1, 50),
+        (50, 50, 50),
+        (100, 100, 3),
+        (103, 100, 3),
+        (9000, 100, 3),
+    ] {
+        let page = state(
+            &d,
+            json!({"view":"work","query":"nEeDlEc","offset":offset.to_string()}),
+        )
+        .await?;
+        assert_eq!(page["window"]["total"], 103);
+        assert_eq!(page["window"]["offset"], start);
+        assert_eq!(rows(&page, "tasks").len(), count);
+        assert_eq!(
+            page["tasks"][0]["id"],
+            format!("ticket-{}", TASKS - 103 + start)
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn search_matches_literal_unicode_substrings_and_never_indexes_unmasked_values() -> Answer<()>
+{
+    let (_root, d) = fixture().await?;
+    for (query, id) in [
+        ("büro", 0),
+        ("điệ", 0),
+        ("λ", 0),
+        ("qz", 0),
+        ("%_", 1),
+        ("endoflongfield", 53),
+    ] {
+        let page = state(&d, json!({"view":"search","query":query,"offset":"0"})).await?;
+        assert_eq!(page["window"]["total"], 1, "query {query}");
+        assert_eq!(page["tasks"][0]["id"], format!("ticket-{id}"));
+    }
+    let page = state(&d, json!({"view":"search","query":"ROSS-wiN"})).await?;
+    assert_eq!(page["window"]["total"], 3);
+    assert_eq!(page["tasks"][0]["id"], "ticket-3");
+    assert_eq!(page["notes"][0]["id"], "observation-1");
+    assert_eq!(page["runs"][0]["id"], "run-0");
+    // The fifty-item budget is shared across categories.
+    let mut matched = BTreeSet::new();
+    for (offset, expected) in [("0", 50), ("50", 3)] {
+        let page = state(
+            &d,
+            json!({"view":"search","query":"SHARED-BOUNDARY","offset":offset}),
+        )
+        .await?;
+        assert_eq!(page["window"]["total"], 53);
+        let results = ["tasks", "runs", "notes"]
+            .into_iter()
+            .flat_map(|key| rows(&page, key))
+            .collect::<Vec<_>>();
+        assert_eq!(results.len(), expected);
+        for result in results {
+            assert!(matched.insert(result["id"].as_str().unwrap().to_owned()));
+        }
+    }
+    assert_eq!(matched.len(), 53);
+    for scope in ["memory", "search"] {
+        let none = state(
+            &d,
+            json!({"view":scope,"query":"synthetic-secret-marker","offset":"200"}),
+        )
+        .await?;
+        assert_eq!(none["window"]["total"], 0);
+        assert_eq!(none["window"]["offset"], 0);
+        assert!(rows(&none, "notes").is_empty());
+        assert!(!none.to_string().contains("synthetic-secret-marker"));
+        let deleted = state(&d, json!({"view":scope,"query":"retired-marker"})).await?;
+        assert_eq!(deleted["window"]["total"], 0);
+    }
+    let full = state(&d, json!({})).await?;
+    assert!(full.get("window").is_none());
+    assert_eq!(rows(&full, "tasks").len(), TASKS);
+    assert_eq!(full["notes"][0]["text"], "[redacted credential]");
+    Ok(())
+}
+
+#[tokio::test]
+async fn detail_windows_select_exact_ids_and_only_their_related_rows() -> Answer<()> {
+    let (_root, d) = fixture().await?;
+    let overview = state(&d, json!({"view":"overview"})).await?;
+    let token = &overview["window"]["token"];
+    let task = state(
+        &d,
+        json!({"view":"task","record":"ticket-80","known":token}),
+    )
+    .await?;
+    assert_eq!(task["window"]["total"], 1);
+    assert_eq!(rows(&task, "tasks").len(), 1);
+    assert_eq!(task["tasks"][0]["id"], "ticket-80");
+    assert_eq!(rows(&task, "runs").len(), 2);
+    assert!(rows(&task, "runs").iter().all(|r| r["task"] == "ticket-80"));
+    assert!(rows(&task, "notes").is_empty());
+    let note = state(
+        &d,
+        json!({"view":"note","record":"observation-0","known":token}),
+    )
+    .await?;
+    assert_eq!(rows(&note, "notes").len(), 1);
+    assert_eq!(note["notes"][0]["text"], "[redacted credential]");
+    assert_eq!(note["note_versions"], json!({"observation-0":2}));
+    assert_eq!(note["review_dates"], json!({"observation-0":"2030-01-01"}));
+    assert_eq!(
+        note["retention"],
+        json!({"observation-0":{"days":30,"until":1772592000}})
+    );
+    assert!(rows(&note, "tasks").is_empty());
+    assert!(rows(&note, "runs").is_empty());
+    for fields in [
+        json!({"view":"note","record":"retired"}),
+        json!({"view":"note","record":"unknown"}),
+        json!({"view":"task","record":"unknown"}),
+        json!({"view":"task","record":"ticket-80","offset":"1"}),
+        json!({"view":"note","record":"observation-0","query":"text"}),
+        json!({"view":"work","record":"ticket-80"}),
+    ] {
+        assert!(state(&d, fields.clone()).await.is_err(), "{fields}");
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn activity_and_memory_keep_their_own_order_across_windows() -> Answer<()> {
+    let (_root, d) = fixture().await?;
+    for (view, field, first) in [
+        ("activity", "runs", "run-102"),
+        ("memory", "notes", "observation-102"),
+    ] {
+        let mut ids = BTreeSet::new();
+        for offset in [0, 50, 100] {
+            let page = state(&d, json!({"view":view,"offset":offset.to_string()})).await?;
+            assert_eq!(page["window"]["total"], 103);
+            assert_eq!(page["window"]["scope"], view);
+            let rows = rows(&page, field);
+            assert_eq!(rows.len(), 50.min(103 - offset));
+            if offset == 0 {
+                assert_eq!(rows[0]["id"], first);
+            }
+            for row in rows {
+                assert!(ids.insert(row["id"].as_str().unwrap().to_owned()));
+                if row["id"] == "observation-0" {
+                    assert_eq!(row["text"], "[redacted credential]");
+                }
+            }
+        }
+        assert_eq!(ids.len(), 103);
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn owner_windows_reject_foreign_tokens_and_refresh_after_another_writer_commits() -> Answer<()>
+{
+    let root = tempfile::tempdir().unwrap();
+    let d = Desk::at(root.path().to_owned(), || 100).await?;
+    for w in ["lab", "other"] {
+        d.call(request(w, "init", json!({"template":"existing"})))
+            .await?;
+        d.call(request(w, "grant", json!({"id":"dev-1","role":"worker"})))
+            .await?;
+        d.call(request(
+            w,
+            "task",
+            json!({"id":"shared-id","title":format!("marker-{w}")}),
+        ))
+        .await?;
+    }
+    let overview = state(&d, json!({"view":"overview"})).await?;
+    let token = &overview["window"]["token"];
+    for scope in ["overview", "work", "activity", "memory", "search"] {
+        let fields = if scope == "overview" {
+            json!({"view":scope})
+        } else {
+            json!({"view":scope,"query":"marker"})
+        };
+        assert!(
+            d.as_member(request("lab", "state", fields), "dev-1")
+                .await
+                .is_err()
+        );
+    }
+    let foreign = json!({"view":"search","query":"marker","known":token});
+    assert!(d.call(request("other", "state", foreign)).await.is_err());
+    let other = d
+        .call(request(
+            "other",
+            "state",
+            json!({"view":"search","query":"marker"}),
+        ))
+        .await?;
+    assert_eq!(other["tasks"][0]["title"], "marker-other");
+    assert!(!other.to_string().contains("marker-lab"));
+    let query = |view| json!({"view":view,"known":token,"query":"marker","offset":"0"});
+    let before = state(&d, query("work")).await?;
+    assert_eq!(before["tasks"][0]["title"], "marker-lab");
+    let writer = Desk::at(root.path().to_owned(), || 100).await?;
+    writer
+        .call(request(
+            "lab",
+            "task",
+            json!({"id":"shared-id","title":"changed title"}),
+        ))
+        .await?;
+    for view in ["work", "search", "memory", "activity"] {
+        assert!(state(&d, query(view)).await.is_err(), "stale {view}");
+    }
+    assert!(
+        state(
+            &d,
+            json!({"view":"task","record":"shared-id","known":token})
+        )
+        .await
+        .is_err()
+    );
+    let changed = state(&d, json!({"view":"overview","known":token})).await?;
+    assert_eq!(changed["window"]["unchanged"], false);
+    assert_ne!(changed["window"]["token"], *token);
+    let refreshed = state(
+        &d,
+        json!({"view":"work","known":changed["window"]["token"],"query":"changed"}),
+    )
+    .await?;
+    assert_eq!(refreshed["tasks"][0]["title"], "changed title");
+    assert_eq!(
+        state(&d, json!({"view":"search","query":"marker"})).await?["window"]["total"],
+        0
+    );
+    for fields in [
+        json!({"view":"unknown"}),
+        json!({"view":"work","offset":"-1"}),
+        json!({"view":"work","offset":"bad"}),
+        json!({"view":"work","page_size":"100"}),
+        json!({"view":"work","cursor":"other"}),
+        json!({"page_size":"100","query":"marker"}),
+    ] {
+        assert!(state(&d, fields).await.is_err());
+    }
+    Ok(())
+}

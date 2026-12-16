@@ -1,12 +1,15 @@
 //! One redacted owner projection per local Desk. The SQLite generation is
 //! checked on every request, including requests made by a different broker.
+mod index;
+mod windows;
 use super::*;
 use std::sync::Arc;
 use tokio::sync::Mutex;
 
-pub(super) type Cache = Arc<Mutex<Option<Projection>>>;
+pub(super) type Cache = Arc<Mutex<Option<Arc<Projection>>>>;
 pub(super) struct Projection {
     generation: String,
+    windows: std::sync::OnceLock<windows::Windows>,
     header: Value,
     rows: Vec<Row>,
     offsets: Vec<usize>,
@@ -91,6 +94,7 @@ impl Projection {
             }
         }
         Ok(Self {
+            windows: Default::default(),
             header,
             generation,
             rows,
@@ -114,7 +118,14 @@ impl Projection {
         } else {
             end.copied().unwrap_or(self.rows.len())
         };
-        for row in &self.rows[start..limit] {
+        Self::append(&mut result, &self.rows[start..limit])?;
+        result["page"] = json!({"token":self.generation,"unchanged":unchanged,"workspace":workspace,"version":version.to_string(),
+            "index":index,"size":size,"count":self.offsets.len(),
+            "next":end.map(|_| format!("{}.{}",self.generation,index+1))});
+        Ok(result)
+    }
+    fn append<'a>(result: &mut Value, rows: impl IntoIterator<Item = &'a Row>) -> Answer<()> {
+        for row in rows {
             let target = result
                 .pointer_mut(row.path)
                 .ok_or("invalid snapshot path")?;
@@ -127,20 +138,30 @@ impl Projection {
                     .push(row.value.clone());
             }
         }
-        result["page"] = json!({"token":self.generation,"unchanged":unchanged,"workspace":workspace,"version":version.to_string(),
-            "index":index,"size":size,"count":self.offsets.len(),
-            "next":end.map(|_| format!("{}.{}",self.generation,index+1))});
-        Ok(result)
+        Ok(())
     }
 }
 
 impl Desk {
     pub(super) async fn snapshot_page(&self, w: &str, args: &Args) -> Answer {
-        let size = required(args, "page_size")?
-            .parse::<usize>()
-            .ok()
-            .filter(|s| (1..=100).contains(s))
-            .ok_or("invalid page size")?;
+        let window = args.contains_key("view");
+        if window && (args.contains_key("cursor") || args.contains_key("page_size"))
+            || !window
+                && ["query", "offset", "record"]
+                    .iter()
+                    .any(|key| args.contains_key(*key))
+        {
+            return Err("invalid snapshot fields".into());
+        }
+        let size = if window {
+            100
+        } else {
+            required(args, "page_size")?
+                .parse::<usize>()
+                .ok()
+                .filter(|s| (1..=100).contains(s))
+                .ok_or("invalid page size")?
+        };
         let time = (self.clock)();
         let month = chrono::DateTime::from_timestamp(time, 0)
             .ok_or("invalid time")?
@@ -149,6 +170,9 @@ impl Desk {
         let version = self.snapshot_version(w).await?;
         let generation = format!("{w}.{version}.{month}.{size}");
         let unchanged = args.get("known") == Some(&generation);
+        if window && get(args, "view") != "overview" && args.contains_key("known") && !unchanged {
+            return Err("stale version".into());
+        }
         if args.contains_key("known") && args.contains_key("cursor") {
             return Err("invalid cursor".into());
         }
@@ -170,24 +194,38 @@ impl Desk {
             if v != version {
                 return Err("stale version".into());
             }
-            state.history.clear();
-            state.context_notes.clear();
-            state.data.events.clear();
-            state.mask_knowledge_view();
-            let mut data = state.view()?;
-            data["spend"] = state.ledger.view(time);
-            *cache = Some(Projection::build(data, generation, size)?);
+            *cache = Some(Arc::new(
+                tokio::task::spawn_blocking(move || {
+                    state.history.clear();
+                    state.context_notes.clear();
+                    state.data.events.clear();
+                    state.mask_knowledge_view();
+                    let mut data = state.view()?;
+                    data["spend"] = state.ledger.view(time);
+                    Projection::build(data, generation, size)
+                })
+                .await
+                .map_err(err)??,
+            ));
         }
-        let mut page = cache
-            .as_ref()
-            .ok_or("invalid snapshot")?
-            .page(w, version, size, index, unchanged)?;
+        let snapshot = cache.clone().ok_or("invalid snapshot")?;
         drop(cache);
+        let mut page = if window {
+            let input = args.clone();
+            tokio::task::spawn_blocking(move || snapshot.window(&input, unchanged))
+                .await
+                .map_err(err)??
+        } else {
+            snapshot.page(w, version, size, index, unchanged)?
+        };
         // The rolling retained history can expire independently of writes.
-        if index == 0 {
+        if index == 0 && (!window || get(args, "view") == "overview") {
             page["events"] = self
                 .activity_rows(w, version.saturating_add(1), 250)
                 .await?;
+        }
+        if window && self.snapshot_version(w).await? != version {
+            return Err("stale version".into());
         }
         Ok(page)
     }

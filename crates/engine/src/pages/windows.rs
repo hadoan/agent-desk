@@ -1,0 +1,269 @@
+use super::*;
+use std::collections::{HashMap, HashSet};
+use std::sync::OnceLock;
+
+const LIMIT: usize = 50;
+const SEARCH: [&str; 9] = [
+    "/agents",
+    "/tasks",
+    "/messages",
+    "/runs",
+    "/skills",
+    "/notes",
+    "/schedules",
+    "/board/flows",
+    "/board/posts",
+];
+
+#[derive(Default)]
+pub(super) struct Windows {
+    order: HashMap<&'static str, Vec<usize>>,
+    search: OnceLock<(index::Index, Vec<usize>)>,
+    related: HashMap<String, Vec<usize>>,
+    overview: Vec<usize>,
+    open: usize,
+    blocked: Vec<String>,
+    failures: Vec<String>,
+}
+
+fn text<'a>(v: &'a Value, k: &str) -> &'a str {
+    v[k].as_str().unwrap_or_default()
+}
+impl Windows {
+    fn build(rows: &[Row]) -> Self {
+        let mut this = Self::default();
+        let mut done = HashSet::new();
+        let mut last = HashMap::new();
+        for (i, row) in rows.iter().enumerate() {
+            let v = &row.value;
+            match row.path {
+                "/tasks" if v["status"] == "done" => {
+                    done.insert(text(v, "id"));
+                }
+                "/runs" => {
+                    last.insert(text(v, "task"), i);
+                }
+                _ => {}
+            }
+        }
+        for (i, row) in rows.iter().enumerate() {
+            let v = &row.value;
+            let id = text(v, "id");
+            if SEARCH.contains(&row.path) && !(row.path == "/notes" && v["status"] == "deleted") {
+                this.order.entry(row.path).or_default().push(i);
+            }
+            let include = match row.path {
+                "/tasks" if v["status"] != "done" => {
+                    this.open += 1;
+                    let blocked = text(v, "dependencies")
+                        .split(',')
+                        .map(str::trim)
+                        .any(|dep| !dep.is_empty() && !done.contains(dep));
+                    if blocked {
+                        this.blocked.push(id.to_owned());
+                    }
+                    this.open <= 6 || blocked
+                }
+                "/runs" => {
+                    let task = text(v, "task");
+                    let failed = v["status"] == "failed"
+                        && !done.contains(task)
+                        && last.get(task) == Some(&i);
+                    if failed {
+                        this.failures.push(id.to_owned());
+                    }
+                    failed || v["decision"] == "pending" || v["status"] == "manual"
+                }
+                "/agents" | "/schedules" => true,
+                "/messages" => v["ack"] == false,
+                "/board/posts" => v["status"] == "pending",
+                "/board/flows" => {
+                    v["status"] == "active"
+                        && v["steps"].as_array().is_some_and(|steps| {
+                            steps
+                                .iter()
+                                .any(|s| s["gate"] == true && s["status"] == "ready")
+                        })
+                }
+                "/attempts" | "/transmissions" | "/snapshotPins" | "/reviewedSkills"
+                | "/note_versions" | "/retention" | "/review_dates" => {
+                    let key = row.key.as_deref().unwrap_or_else(|| text(v, "run"));
+                    this.related.entry(key.to_string()).or_default().push(i);
+                    false
+                }
+                _ => false,
+            };
+            if include {
+                this.overview.push(i);
+            }
+        }
+        for (k, ids) in &mut this.order {
+            match *k {
+                "/runs" | "/skills" => ids.reverse(),
+                "/notes" => ids.sort_by_key(|i| rows[*i].value["pinned"] != true),
+                "/messages" => ids.sort_by_key(|i| rows[*i].value["ack"] == true),
+                _ => {}
+            }
+        }
+        this
+    }
+
+    fn select(
+        &self,
+        rows: &[Row],
+        scope: &str,
+        query: &str,
+        offset: usize,
+    ) -> Answer<(Vec<usize>, usize, usize)> {
+        let paths: &[&str] = match scope {
+            "work" => &["/tasks"],
+            "activity" => &["/runs"],
+            "memory" => &["/notes"],
+            "search" => &SEARCH,
+            _ => return Err("invalid view".into()),
+        };
+        let page = |total: usize| {
+            if offset >= total {
+                total.saturating_sub(1) / LIMIT * LIMIT
+            } else {
+                offset
+            }
+        };
+        if !query.is_empty() {
+            // Index positions in display order. A rare hit only visits the
+            // candidate postings, even when the match is on the last page.
+            let (index, order) = self.search.get_or_init(|| {
+                let mut index = index::Index::default();
+                let mut order = vec![];
+                for path in SEARCH {
+                    for &id in self.order.get(path).into_iter().flatten() {
+                        index.insert(order.len(), &rows[id].value);
+                        order.push(id);
+                    }
+                }
+                (index, order)
+            });
+            let hits: Vec<_> = index
+                .matches(query)
+                .into_iter()
+                .map(|pos| order[pos])
+                .filter(|&id| paths.contains(&rows[id].path))
+                .collect();
+            let start = page(hits.len());
+            return Ok((
+                hits[start..(start + LIMIT).min(hits.len())].to_vec(),
+                start,
+                hits.len(),
+            ));
+        }
+        let groups = paths.iter().filter_map(|path| self.order.get(path));
+        let total = groups.clone().map(Vec::len).sum();
+        let start = page(total);
+        let mut skip = start;
+        let mut selected = vec![];
+        for ids in groups {
+            selected.extend(ids.iter().skip(skip).take(LIMIT - selected.len()).copied());
+            skip = skip.saturating_sub(ids.len());
+            if selected.len() == LIMIT {
+                break;
+            }
+        }
+        Ok((selected, start, total))
+    }
+}
+
+impl Projection {
+    pub(super) fn window(&self, args: &Args, known: bool) -> Answer {
+        let scope = required(args, "view")?;
+        let overview = scope == "overview";
+        let detail = matches!(scope, "task" | "note");
+        let unchanged = overview && known;
+        let query = get(args, "query");
+        if query.len() > 1024
+            || (overview || detail) && (args.contains_key("query") || args.contains_key("offset"))
+            || detail != args.contains_key("record")
+        {
+            return Err("invalid view fields".into());
+        }
+        let offset = args
+            .get("offset")
+            .map(|n| n.parse::<u32>())
+            .transpose()
+            .map_err(|_| "invalid offset")?
+            .unwrap_or(0) as usize;
+        let windows = self.windows.get_or_init(|| Windows::build(&self.rows));
+        let mut data = self.header.clone();
+        let (ids, start, total) = if overview {
+            (
+                if unchanged {
+                    vec![]
+                } else {
+                    windows.overview.clone()
+                },
+                0,
+                windows.overview.len(),
+            )
+        } else if detail {
+            let record = required(args, "record")?;
+            let path = if scope == "task" { "/tasks" } else { "/notes" };
+            if !windows
+                .order
+                .get(path)
+                .into_iter()
+                .flatten()
+                .any(|&i| self.rows[i].value["id"] == record)
+            {
+                return Err(if scope == "task" {
+                    "unknown task"
+                } else {
+                    "unknown note"
+                }
+                .into());
+            }
+            let mut ids = Vec::new();
+            for (i, row) in self.rows.iter().enumerate() {
+                if match row.path {
+                    "/agents" => true,
+                    "/runs" => scope == "task" && row.value["task"] == record,
+                    "/tasks" => scope == "task" && row.value["id"] == record,
+                    "/notes" => scope == "note" && row.value["id"] == record,
+                    "/note_versions" | "/review_dates" | "/retention" => {
+                        scope == "note" && row.key.as_deref() == Some(record)
+                    }
+                    _ => false,
+                } {
+                    ids.push(i);
+                }
+            }
+            (ids, 0, 1)
+        } else {
+            windows.select(&self.rows, scope, query, offset)?
+        };
+        Self::append(&mut data, ids.iter().map(|&i| &self.rows[i]))?;
+        if !overview && !detail {
+            let mut links = std::collections::BTreeSet::new();
+            for &i in &ids {
+                let row = &self.rows[i];
+                let key = text(&row.value, "id");
+                for &linked in windows.related.get(key).into_iter().flatten() {
+                    let r = &self.rows[linked];
+                    if match (row.path, r.path) {
+                        ("/runs", "/attempts") => r.value["number"] == row.value["attempt"],
+                        ("/skills", "/snapshotPins" | "/reviewedSkills")
+                        | ("/runs", "/transmissions") => true,
+                        _ => false,
+                    } {
+                        links.insert(linked);
+                    }
+                }
+            }
+            Self::append(&mut data, links.into_iter().map(|i| &self.rows[i]))?;
+        }
+        let summary = overview && !unchanged;
+        data["window"] = json!({"scope":scope,"token":self.generation,"total":total,"offset":start,
+            "open_tasks":windows.open,"unchanged":unchanged,
+            "blocked":if summary {windows.blocked.as_slice()}else{&[]},
+            "failures":if summary {windows.failures.as_slice()}else{&[]}});
+        Ok(data)
+    }
+}
