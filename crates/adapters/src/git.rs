@@ -10,7 +10,7 @@ use std::{
 };
 type Outcome<T> = Result<T, String>;
 
-fn git(root: &Path, args: &[&str]) -> Outcome<String> {
+pub(crate) fn command(root: &Path, args: &[&str]) -> Outcome<Command> {
     #[cfg(windows)]
     let binary = PathBuf::from(std::env::var_os("ProgramFiles").ok_or("git_unavailable")?)
         .join("Git/cmd/git.exe");
@@ -45,10 +45,18 @@ fn git(root: &Path, args: &[&str]) -> Outcome<String> {
             "submodule.recurse=false",
         ])
         .args(args);
-    exchange(&mut command, &AtomicBool::new(false), |stdin, out| {
-        drop(stdin);
-        read_limited(out).map(|s| s.trim_end().to_owned())
-    })
+    Ok(command)
+}
+
+fn git(root: &Path, args: &[&str]) -> Outcome<String> {
+    exchange(
+        &mut command(root, args)?,
+        &AtomicBool::new(false),
+        |stdin, out| {
+            drop(stdin);
+            read_limited(out).map(|s| s.trim_end().to_owned())
+        },
+    )
 }
 
 fn local(root: &Path) -> Outcome<PathBuf> {
@@ -62,7 +70,7 @@ fn local(root: &Path) -> Outcome<PathBuf> {
     Ok(resolved)
 }
 
-fn check_root(root: &Path) -> Outcome<()> {
+pub(crate) fn check_root(root: &Path) -> Outcome<()> {
     let path = local(root)?;
     let actual = git(root, &["rev-parse", "--show-toplevel"])?;
     if Path::new(&actual)

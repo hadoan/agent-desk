@@ -147,9 +147,41 @@ pub fn read(a: &Args) -> Answer<Skill> {
     })
 }
 impl Company {
+    pub fn import_package(&mut self, a: &Args, p: adapters::skills::Package) -> Answer<()> {
+        let mut manifest = p.manifest();
+        let path = get(a, "path");
+        manifest["origin"] = json!({"git":get(a,"repo"),"revision":get(a,"revision"),"subdir":get(a,"subdir"),"archive":get(a,"archive"),"folder":path});
+        let skill = Skill {
+            id: required(a, "id")?.into(),
+            name: p.name.clone(),
+            description: manifest["description"]
+                .as_str()
+                .ok_or("invalid package")?
+                .into(),
+            text: p.text.clone(),
+            digest: p.digest.clone(),
+            path: path.into(),
+            reviewed: false,
+        };
+        self.add_skill(skill)?;
+        self.manifests.entry(p.digest.clone()).or_insert(manifest);
+        self.pending_packages.push(p);
+        Ok(())
+    }
     pub fn verify_source(&self, a: &Args) -> Answer<()> {
         let agent = self.agent(required(a, "agent")?)?;
         let skill = self.revision(&agent.skill)?;
+        if let Some(meta) = self.manifests.get(&skill.digest) {
+            if meta["mode"] != "adapted" {
+                return Err("unsupported tool requirement".into());
+            }
+            if !skill.path.is_empty()
+                && adapters::skills::snapshot(Path::new(&skill.path))?.digest != skill.digest
+            {
+                return Err("source changed, import and review again".into());
+            }
+            return Ok(());
+        }
         if !skill.path.is_empty()
             && read(&Args::from([
                 ("id".into(), skill.id.clone()),
@@ -161,5 +193,23 @@ impl Company {
             return Err("source changed, import and review again".into());
         }
         Ok(())
+    }
+}
+pub fn package(a: &Args) -> Answer<adapters::skills::Package> {
+    use adapters::skills;
+    let sources = ["path", "repo", "archive", "text"]
+        .into_iter()
+        .filter(|x| !get(a, x).is_empty())
+        .collect::<Vec<_>>();
+    match sources.as_slice() {
+        ["path"] => skills::snapshot(Path::new(get(a, "path"))),
+        ["repo"] => skills::from_git(
+            Path::new(get(a, "repo")),
+            required(a, "revision")?,
+            required(a, "subdir")?,
+        ),
+        ["archive"] => skills::from_archive(Path::new(get(a, "archive"))),
+        ["text"] => skills::author(required(a, "text")?),
+        _ => Err("choose one skill source".into()),
     }
 }

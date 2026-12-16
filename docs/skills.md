@@ -1,0 +1,51 @@
+# Skill packages
+
+A skill is a set of instructions and optional supporting files. Review each revision before assignment. Its name confers no permissions. The same name can appear under multiple source identities. Always check the chosen source, exact digest, license, audience and requested tools.
+
+## Author a skill
+
+Create a directory named `evidence-check` with this UTF-8 `SKILL.md` file. Use the same name in the front matter and folder.
+
+```markdown
+---
+name: evidence-check
+description: Identify missing evidence in a proposed release brief.
+metadata:
+  author: Example team
+  version: "1"
+---
+Compare each claim with the supplied release notes.
+List unsupported claims and ask the reviewer for a source.
+Keep unconfirmed changes out of the announcement.
+```
+
+A useful example input is “The update is live worldwide. The only supplied evidence is a staging test.” The expected result flags the publication claim and requests production evidence. Check the actual draft independently. Structural validation cannot establish that a model will follow the instructions.
+
+The reader implements a bounded subset of the [Agent Skills specification](https://agentskills.io/specification). Use a lowercase name with digits and single internal hyphens, at most 64 characters. A description is required and limited to 1,024 characters. Optional compatibility text is limited to 500 characters. A declared `allowed-tools` requirement marks a package incompatible with the text-only adapter. The library stores scripts as bytes and never invokes them. Imported skills cannot change contributor guidance or grant additional tools.
+
+## Review a selected source
+
+- Select an authorized project library such as `.agents/skills` or `.claude/skills`, an independent directory, or an explicitly approved personal library. Discovery visits immediate children only. It reads Markdown for metadata without loading the other assets or granting access.
+- Select an individual folder to capture a snapshot. Review the manifest and compare file hashes with the last trusted version. A script edit changes the package digest even if the instructions stay identical.
+- For a local Git import, specify a trusted repository, full commit object ID and slash-separated skill subdirectory. The adapter checks the repository root and reads blobs at that commit. It never switches branches, fetches content, executes filters or modifies the checkout. Symbolic refs, links and submodules are unsupported.
+- Use only stable local directories controlled by the operator. Do not select a directory being rewritten concurrently by untrusted processes. Keep credentials, private records and unrelated files outside it. Every accepted file under the selected folder is included.
+
+## Archive and export
+
+The Rust adapter exposes `author`, `discover`, `snapshot`, `from_git` and `from_archive`. A package supports `validate`, `manifest`, `archive` and `export`. These methods neither assign a revision nor approve it. A caller must separately authorize the source, destination and distribution rights.
+
+The portable `.adskill` format uses uncompressed UTF-8 JSON Lines. Its first line carries schema version 1, name and a SHA-256 digest. Each remaining line carries a relative path and lowercase hexadecimal bytes. Only files are represented. The digest covers a version marker and sorted, length-prefixed paths and contents. Original Markdown bytes, line endings and binary assets are preserved. Executable flags, empty directories, provenance outside the package, approvals and run history are excluded. The format is **unencrypted**. The digest detects changes but does not authenticate a publisher. ZIP files and embedded archive extraction are unsupported.
+
+Archive ingestion validates every entry before export. The reader rejects traversal, absolute paths, duplicate entries, case and directory collisions, Windows device names, alternate data streams, hidden paths, links and reparse points. It caps decoded content at 4 MiB, file count at 256, directory depth at 12 path components, Markdown at 48 KiB and YAML at 8 KiB. Directory scanning also counts folders toward the 256-entry bound. Export creates a new directory and new files only. A disk error may leave a partial directory. Inspect it and choose a new destination before retrying.
+
+For a future catalog, the versioned manifest reports package name, description, license, compatibility, metadata, requested tools, digest, trust state, adaptation mode and per-file path, byte count and hash. Validate the package and independently verify publisher identity, license and provenance before accepting any registry entry. No online registry is contacted.
+
+## Verification
+
+Run `cargo test --locked -p adapters --lib skills::`. The offline fixtures cover Unicode and CRLF, binary round trips, changed scripts, tampered and duplicate archive entries, hard links, reserved names, traversal, case collisions, oversize limits and pinned Git data in a dirty checkout.
+
+### Desktop and CLI
+
+Choose Skills and New skill, then select Markdown, a local package directory, an explicit commit from a trusted local Git repository, or an .adskill archive. Discovery inspects only the parent you choose. Imported bytes are stored in the workspace SQLite database and included in new backups. The preview includes hashes and requested tools. A folder binding is rechecked at dispatch. For a pinned independent copy export the reviewed archive and import it under a new ID. Re-review before assignment. Export requires a new file in an existing private directory.
+
+Use action discover path=DIR, action skill id=ID path=FOLDER, action skill id=ID repo=REPO revision=FULL_SHA subdir=.agents/skills/NAME, action skill id=ID archive=FILE and action archive-skill id=ID digest=HASH parent=DIR. Use --stdin with a JSON string map for paths containing sensitive identifiers. Historical folder imports remain on their previous digest algorithm until reimported.

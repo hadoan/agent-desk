@@ -74,6 +74,8 @@ fn allowed(action: &str) -> bool {
             | "restore"
             | "export-template"
             | "skill"
+            | "discover"
+            | "archive-skill"
             | "export-skill"
             | "skill-test"
             | "review-skill"

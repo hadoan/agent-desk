@@ -25,6 +25,39 @@ fn plan() -> Value {
     json!({"task":"DEMO-1","agent":"cpo","runtime":"demo","key":"first"})
 }
 #[tokio::test]
+async fn immutable_assets_survive_source_edits_and_restore() -> Answer<()> {
+    let (tmp, d) = office().await;
+    let path = tmp.path().join("evidence");
+    std::fs::create_dir(&path).unwrap();
+    std::fs::write(
+        path.join("SKILL.md"),
+        "---\nname: evidence\ndescription: Check supplied records\n---\nCompare sources.",
+    )
+    .unwrap();
+    std::fs::write(path.join("sample.bin"), [1, 2, 255]).unwrap();
+    call(&d, "skill", json!({"id":"source","path":path})).await?;
+    let v = call(&d, "state", json!({})).await?;
+    let hash = &v["skills"][1]["digest"];
+    call(&d, "review-skill", json!({"id":"source","digest":hash})).await?;
+    let b = call(&d, "backup", json!({})).await?;
+    std::fs::write(path.join("sample.bin"), [9]).unwrap();
+    call(&d, "restore", json!({"id":b["id"],"confirm":"one"})).await?;
+    let saved = call(
+        &d,
+        "archive-skill",
+        json!({"id":"source","digest":hash,"parent":tmp.path()}),
+    )
+    .await?;
+    let original =
+        adapters::skills::from_archive(std::path::Path::new(saved["path"].as_str().unwrap()))?;
+    assert_eq!(original.files["sample.bin"], [1, 2, 255]);
+    call(&d, "skill", json!({"id":"copy","archive":saved["path"]})).await?;
+    let state = call(&d, "state", json!({})).await?;
+    assert_eq!(state["skills"][2]["reviewed"], false);
+    assert_eq!(state["skills"][2]["digest"], *hash);
+    Ok(())
+}
+#[tokio::test]
 async fn capabilities_intersect_and_fence() -> Answer<()> {
     let (_tmp, d) = office().await;
     let set = |scope: &str, id: &str, cap: &str, version: &str, allow: &str| json!({"scope":scope,"id":id,"capability":cap,"version":version,"allow":allow});

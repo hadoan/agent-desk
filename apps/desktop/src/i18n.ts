@@ -12,6 +12,14 @@ export function useText() {
 const dictionary: Record<string, string[]> = Object.fromEntries(
   `
 Today|Heute|Hôm nay
+Package details|Paketdetails|Chi tiết gói
+Unencrypted. Includes scripts and assets.|Unverschlüsselt. Skripte und Dateien eingeschlossen.|Không mã hóa. Bao gồm tập lệnh và tài nguyên.
+Destination folder|Zielordner|Thư mục đích
+Unsupported tool requirement|Nicht unterstütztes Werkzeug erforderlich|Cần công cụ chưa được hỗ trợ
+Discover skills|Skills suchen|Tìm kỹ năng
+Skills directory|Skill-Verzeichnis|Thư mục kỹ năng
+Commit ID|Commit-ID|Mã commit
+Skill path in repository|Skill-Pfad im Repository|Đường dẫn kỹ năng trong kho
 Workflow map|Ablaufdiagramm|Sơ đồ quy trình
 Retry history|Wiederholungsversuche|Lịch sử thử lại
 Select earlier steps to wait for them. Clear all dependencies to start in parallel.|Wählen Sie Vorgänger aus, auf die der Schritt warten soll. Ohne Vorgänger kann er parallel starten.|Chọn các bước trước mà bước này cần chờ. Bỏ chọn tất cả để bắt đầu song song.

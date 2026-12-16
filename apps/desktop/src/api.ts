@@ -57,6 +57,7 @@ export interface Post {
   qualified: number | null;
 }
 export type Snapshot = State & {
+  manifests?: Record<string, { mode: string }>;
   attempts?: {
     run: string;
     number: number;

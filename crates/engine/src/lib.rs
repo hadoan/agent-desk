@@ -76,7 +76,7 @@ impl Desk {
             match a.as_str() {
                 "doctor" => {
                     return Ok(
-                        json!({"version":env!("CARGO_PKG_VERSION"),"root":self.root,"schema":2,"health":self.integrity().await?,"warning":"Optional providers disabled. Select Manual or Demo."}),
+                        json!({"version":env!("CARGO_PKG_VERSION"),"root":self.root,"schema":3,"health":self.integrity().await?,"warning":"Optional providers disabled. Select Manual or Demo."}),
                     );
                 }
                 "workspaces" => return Ok(json!(self.spaces().await?)),
@@ -225,8 +225,37 @@ impl Desk {
                 return Ok(json!(slots));
             }
             "skill" => {
-                let skill = knowledge::read(&args)?;
-                state.add_skill(skill)?;
+                let fields = args.clone();
+                let package = tokio::task::spawn_blocking(move || knowledge::package(&fields))
+                    .await
+                    .map_err(err)??;
+                state.import_package(&args, package)?;
+            }
+            "discover" => {
+                let folder = PathBuf::from(required(&args, "path")?);
+                return tokio::task::spawn_blocking(move || adapters::skills::discover(&folder))
+                    .await
+                    .map_err(err)?;
+            }
+            "archive-skill" => {
+                let s = state.revision(required(&args, "id")?)?;
+                if required(&args, "digest")? != s.digest {
+                    return Err("reviewed revision changed".into());
+                }
+                let package = if state.manifests.contains_key(&s.digest) {
+                    self.package(&w, &s.digest).await?
+                } else if s.path.is_empty() {
+                    adapters::skills::author(&s.text)?
+                } else {
+                    return Err("reimport legacy source to snapshot assets".into());
+                };
+                let folder = PathBuf::from(required(&args, "parent")?);
+                let path = tokio::task::spawn_blocking(move || package.archive(&folder))
+                    .await
+                    .map_err(err)??;
+                return Ok(
+                    json!({"path":path,"privacy":"Unencrypted package, includes all selected assets"}),
+                );
             }
             "preview" => {
                 state.verify_source(&args)?;

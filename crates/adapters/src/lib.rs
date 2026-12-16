@@ -3,4 +3,5 @@ pub mod git;
 pub mod github;
 mod process;
 pub mod runtime;
+pub mod skills;
 pub mod tools;

@@ -21,6 +21,9 @@ fn check(ok: bool, msg: &str) -> Answer<()> {
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Company {
+    pub manifests: BTreeMap<String, Value>,
+    #[serde(skip)]
+    pub pending_packages: Vec<adapters::skills::Package>,
     pub policy: access::Policy,
     pub bindings: Args,
     pub scheduled: std::collections::BTreeSet<String>,
@@ -120,6 +123,7 @@ impl Company {
     pub fn view(&self) -> Answer {
         let mut v = json!(self.data);
         v["grants"] = json!(self.grants);
+        v["manifests"] = json!(self.manifests);
         v["policy"] = self.policy.view();
         v["attempts"] = json!(self.attempts);
         v["board"] = json!(self.board);
@@ -520,6 +524,10 @@ impl Company {
             }
             "review-skill" => {
                 let d = required(a, "digest")?;
+                check(
+                    self.manifests.get(d).is_none_or(|m| m["mode"] == "adapted"),
+                    "unsupported tool requirement",
+                )?;
                 check(
                     self.data.skills.iter().any(|s| s.id == id && s.digest == d),
                     "unknown digest",

@@ -198,6 +198,8 @@ export function Desk({
           "export-template",
           "export-memory",
           "export-skill",
+          "archive-skill",
+          "discover",
           "note-history",
           "skill-test",
         ].includes(action)

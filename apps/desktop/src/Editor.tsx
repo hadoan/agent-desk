@@ -538,7 +538,8 @@ function SkillEditor({
   save,
 }: { record?: Skill } & Pick<Props, "s" | "save">) {
   const t = useText();
-  const [folder, choose] = useState(!!a?.path);
+  const [source, choose] = useState(a?.path ? "Import folder" : "SKILL.md");
+  const manifest = a ? s.manifests?.[a.digest] : undefined;
   const other = s.skills.filter(
     (x) => x.id === a?.id && x.digest !== a?.digest,
   );
@@ -550,6 +551,12 @@ function SkillEditor({
         <>
           <Badge>{a.reviewed ? "reviewed" : "unreviewed"}</Badge>
           <small>{a.digest}</small>
+          {manifest && (
+            <details>
+              <summary>{t("Package details")}</summary>
+              <Json value={manifest} />
+            </details>
+          )}
           <p>
             {a.path || "Agent Desk"} · {t("Text only")}
           </p>
@@ -575,6 +582,19 @@ function SkillEditor({
                 {t("Export")} · SKILL.md
               </button>
               <details>
+                <summary>{t("Export")} · .adskill</summary>
+                <p>{t("Unencrypted. Includes scripts and assets.")}</p>
+                <Submit
+                  save={save}
+                  action="archive-skill"
+                  label="Export"
+                  confirm
+                  extra={{ id: a.id, digest: a.digest }}
+                >
+                  <Field name="parent" label="Destination folder" required />
+                </Submit>
+              </details>
+              <details>
                 <summary>{t("Demo inclusion test")}</summary>
                 <Submit
                   action="skill-test"
@@ -588,7 +608,10 @@ function SkillEditor({
               </details>
             </>
           )}
-          {!a.reviewed && (
+          {!a.reviewed && manifest?.mode === "incompatible" && (
+            <p role="alert">{t("Unsupported tool requirement")}</p>
+          )}
+          {!a.reviewed && manifest?.mode !== "incompatible" && (
             <button
               className="primary"
               onClick={() =>
@@ -608,17 +631,33 @@ function SkillEditor({
           <Json value={lineChanges(o.text, a?.text ?? "")} />
         </details>
       ))}
-      <label className="check">
-        <input
-          type="checkbox"
-          checked={folder}
-          onChange={(e) => choose(e.target.checked)}
-        />
-        {t("Import folder")}
+      <details>
+        <summary>{t("Discover skills")}</summary>
+        <Submit save={save} action="discover" label="Preview">
+          <Field name="path" label="Skills directory" required />
+        </Submit>
+      </details>
+      <label>
+        {t("Source")}
+        <select value={source} onChange={(e) => choose(e.target.value)}>
+          {["SKILL.md", "Import folder", "Git", ".adskill"].map((x) => (
+            <option key={x} value={x}>
+              {t(x)}
+            </option>
+          ))}
+        </select>
       </label>
       <Submit action="skill" save={save}>
         <Id record={a} />
-        {folder ? (
+        {source === "Git" ? (
+          <>
+            <Field name="repo" label="Repository folder" required />
+            <Field name="revision" label="Commit ID" required />
+            <Field name="subdir" label="Skill path in repository" required />
+          </>
+        ) : source === ".adskill" ? (
+          <Field name="archive" label=".adskill" required />
+        ) : source === "Import folder" ? (
           <Field name="path" label="Import folder" value={a?.path} required />
         ) : (
           <Field

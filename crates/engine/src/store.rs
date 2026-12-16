@@ -85,6 +85,11 @@ impl Desk {
         );
         rows.truncate(250);
         let body = serde_json::to_string(state).map_err(err)?;
+        let mut packages = Vec::new();
+        for package in &state.pending_packages {
+            package.validate()?;
+            packages.push((&package.digest, serde_json::to_vec(package).map_err(err)?));
+        }
         let mut tx = self.pool.begin().await.map_err(err)?;
         let changed = if v == 0 {
             sqlx::query("INSERT OR IGNORE INTO spaces VALUES(?,1,?)")
@@ -104,6 +109,15 @@ impl Desk {
         if changed.rows_affected() != 1 {
             return Err("version conflict, refresh and retry".into());
         }
+        for (hash, data) in packages {
+            sqlx::query("INSERT OR IGNORE INTO skill_packages VALUES(?,?,?)")
+                .bind(w)
+                .bind(hash)
+                .bind(data)
+                .execute(&mut *tx)
+                .await
+                .map_err(err)?;
+        }
         sqlx::query("INSERT INTO audit VALUES(?,?,?,?,?,?,0)")
             .bind(id)
             .bind(w)
@@ -116,10 +130,29 @@ impl Desk {
             .map_err(err)?;
         tx.commit().await.map_err(err)
     }
+    pub(crate) async fn package(&self, w: &str, hash: &str) -> Answer<adapters::skills::Package> {
+        let bytes: Vec<u8> =
+            sqlx::query_scalar("SELECT payload FROM skill_packages WHERE slug=? AND digest=?")
+                .bind(w)
+                .bind(hash)
+                .fetch_one(&self.pool)
+                .await
+                .map_err(err)?;
+        let package: adapters::skills::Package = serde_json::from_slice(&bytes).map_err(err)?;
+        package.validate()?;
+        if package.digest != hash {
+            return Err("skill archive mismatch".into());
+        }
+        Ok(package)
+    }
     pub(crate) async fn backup(&self, w: &str, s: &Company) -> Answer {
         let id = uid();
         let path = self.root.join(format!("{w}-{id}.local"));
-        let data = serde_json::to_vec(&(1, w, s)).map_err(err)?;
+        let mut packages = vec![];
+        for hash in s.manifests.keys() {
+            packages.push(self.package(w, hash).await?)
+        }
+        let data = serde_json::to_vec(&(2, w, s, packages)).map_err(err)?;
         tokio::fs::write(&path, &data).await.map_err(err)?;
         Ok(json!({"path":path,"id":id,"privacy":"Private plaintext, keep on this device"}))
     }
@@ -128,10 +161,32 @@ impl Desk {
         let bytes = tokio::fs::read(self.root.join(format!("{w}-{id}.local")))
             .await
             .map_err(err)?;
-        let (schema, key, state): (u32, String, Company) =
-            serde_json::from_slice(&bytes).map_err(err)?;
-        if schema != 1 || key != w || state.workspace != w {
+        let (schema, key, mut state, packages): (
+            u32,
+            String,
+            Company,
+            Vec<adapters::skills::Package>,
+        ) = match serde_json::from_slice(&bytes) {
+            Ok(data) => data,
+            Err(_) => {
+                let (version, key, old): (u32, String, Company) =
+                    serde_json::from_slice(&bytes).map_err(err)?;
+                (version, key, old, vec![])
+            }
+        };
+        if !matches!(schema, 1 | 2)
+            || key != w
+            || state.workspace != w
+            || state.manifests.len() != packages.len()
+        {
             return Err("backup mismatch".into());
+        }
+        for p in packages {
+            p.validate()?;
+            if !state.manifests.contains_key(&p.digest) {
+                return Err("unknown package".into());
+            }
+            state.pending_packages.push(p)
         }
         Ok(state)
     }

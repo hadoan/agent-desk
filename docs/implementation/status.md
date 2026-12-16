@@ -78,3 +78,7 @@ P1/P5 AD-03, AD-06 and AD-10 implemented and verified for offline capabilities. 
 ## Continuation · desktop controls
 
 P2/P6 implemented and verified with pnpm run typecheck, lint, test and build. Eight UI tests with simulated IPC cover workspace switching, permission editing, notification privacy, scaling, keyboard controls, read-only team review and parallel workflows. Real Windows notification delivery, system shortcut and full locale/DPI matrix are unverified.
+
+## Continuation · portable skills
+
+P3/AD-06/11 implemented and verified for selected folder discovery, pinned local Git tree reads, bounded archives and private immutable package bytes. Migration 3 persists a package in the revision transaction. Backups include binary assets. cargo test --locked -p adapters --lib skills:: and cargo test --locked -p engine --test office passed, including original bytes after edit and restore, hardlinks, invalid archives and dirty worktrees. No script execution or network registry. See docs/skills.md.
