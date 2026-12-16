@@ -177,7 +177,7 @@ if __name__ == "__main__":
         schema, revision = versions(baseline)
         assert schema == 9 and versions(candidate) == (schema, revision)
         info, first_ms = call(cli, candidate, "doctor")
-        version, target = ("0.1.10", 9) if control else ("0.1.16", 12)
+        version, target = ("0.1.10", 9) if control else ("0.1.17", 12)
         assert (info["version"], info["schema"], info["health"]) == (
             version,
             target,

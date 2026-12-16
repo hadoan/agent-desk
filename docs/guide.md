@@ -1,6 +1,8 @@
 # Operating the local desk
 
-## Upgrade an existing desk to 0.1.16
+## Upgrade an existing desk to 0.1.17
+
+This release keeps schema 12. Older versions do not enforce [publisher trust and revocation](publishers.md#workspace-publisher-keys) and can lose those settings on save. Keep the desktop, CLI and team server on the same release. A workspace begins requiring signed archives when its owner first trusts or revokes a publisher key.
 
 Pause dispatch and let active work settle. Use the existing CLI to run `backup` for each workspace and keep the backup files private. Stop the headless worker, use Quit in the desktop and stop any team process using the same data. Keep an offline copy of the closed data directory before changing versions.
 

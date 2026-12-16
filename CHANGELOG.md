@@ -1,3 +1,11 @@
+# Local candidate 0.1.17
+
+- Advance ordinary schedules, cancel work, record manual results, edit drafts and save delivery receipts without loading unrelated history on eligible workspaces.
+- Save workflow gates and their linked task, handoff and review changes together. Preserve approval fingerprints, current permissions and the original source of evidence.
+- Let the local owner trust or permanently revoke publisher fingerprints. The first decision requires trusted signatures for future archive imports in that workspace. Existing assignments and reviews remain active.
+- Expand German and Vietnamese labels for scheduling, filtering, local runtimes and import errors. Check static translation coverage in the frontend suite.
+- Keep schema 12. Upgrade every process together to preserve the workspace publisher policy.
+
 # Local candidate 0.1.16
 
 - Create runs, lease and complete offline attempts and record review decisions without loading the complete archive on eligible workspaces. Schema 12 adds four indexes. Back up before upgrading all clients together.

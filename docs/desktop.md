@@ -251,3 +251,27 @@ if ($LASTEXITCODE) { throw 'Seed failed' }
 ~~~
 
 After the review use Quit, reopen the same temporary workspace and search again. Expect the reviewed run to keep its attempt, skill binding and latest decision. Check that the monthly counter advanced just once. Use Quit to end the trial.
+
+## Measure scheduled and workflow writes
+
+Keep the trusted 0.1.16 CLI under `target/baseline-0.1.16/agentdesk.exe`. Build the current CLI with `cargo build --locked --release -p agentdesk-cli`. From the project root run the two commands below in sequence.
+
+~~~powershell
+python -B -u scripts/transitions.py --control
+python -B -u scripts/transitions.py
+~~~
+
+Each cycle begins with two fresh copies of the same synthetic schema 12 workspace. A pending draft and a due daily schedule exist before timing. The control uses the prior executable twice. The comparison alternates which executable runs first. It discards one warmup, then reports six-sample medians for the scheduler tick, cancellation, draft edit, workflow creation, approval with automatic collection and workflow cancellation. Each measurement includes starting the CLI and reading its reply. Checks of the next slot, replay key, row revisions, draft fingerprint, gate evidence, archive digest and restart run outside those timings. Run on an idle machine for comparable measurements.
+
+## Verify scheduled evidence on Windows
+
+Quit all Agent Desk desktops. Keep the same baseline CLI as above. Build the Windows release desktop and CLI together. In PowerShell from the project root run the following.
+
+~~~powershell
+if (Get-Process agentdesk-desktop -ErrorAction SilentlyContinue) { throw 'Quit Agent Desk before this test' }
+python -B -u scripts/desktop_transitions.py
+~~~
+
+The script creates a fresh synthetic 0.1.16 database under a temporary Unicode path and makes a single daily slot due. It launches the new desktop and checks the scheduler, matching broker process ID, run details, workflow readiness, edit invalidation and original archive. It leaves the desktop open. Use Ctrl+K to find `runprobe`. Expect one task and two pending drafts. Review the newer draft and its attempt, then choose Quit. The synthetic data stays in the printed directory.
+
+For an optional shortcut trial, add `--shortcut Ctrl+Shift+F11` to the Python command. This writes the preference only to the new temporary data directory. Verify the registration in Settings first. Close the window to the tray, press the selected combination from a separate test window and check that the original desktop reappears. Quit to release the shortcut.

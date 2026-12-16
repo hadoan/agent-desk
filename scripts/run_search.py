@@ -28,13 +28,13 @@ DECISIONS = ["changes"] + ["approved", "rejected", "changes"] * 2
 QUERY = unread.command("search", f"query={TASK}")
 
 
-def seed(root, source=BASELINE, version="0.1.14"):
+def seed(root, source=BASELINE, version="0.1.14", schema=11):
     """Build a paused, normalized history. Only the new demo role will dispatch."""
     root = Path(root).resolve()
     if root.exists() and any(root.iterdir()):
         raise ValueError("Use an empty temporary data directory")
     info, _ = call(source, root, "doctor")
-    assert (info["version"], info["schema"], info["health"]) == (version, 11, "ok")
+    assert (info["version"], info["schema"], info["health"]) == (version, schema, "ok")
     call(source, root, "demo", "init", "--template", "demo")
     uri = (root / "desk.sqlite").as_uri() + "?mode=rw"
     with closing(sqlite3.connect(uri, uri=True)) as db:
@@ -299,7 +299,7 @@ if __name__ == "__main__":
         shutil.copytree(baseline, candidate)
         info, _ = call(cli, candidate, "doctor")
         schemas = (11, 11 if control else 12)
-        assert info["version"] == ("0.1.14" if control else "0.1.16")
+        assert info["version"] == ("0.1.14" if control else "0.1.17")
         assert (info["schema"], info["health"]) == (schemas[1], "ok")
         assert versions(baseline) == (schemas[0], 2)
         assert versions(candidate) == (schemas[1], 2)

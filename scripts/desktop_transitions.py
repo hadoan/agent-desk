@@ -1,0 +1,144 @@
+"""Exercise the release desktop scheduler and broker in a disposable workspace."""
+
+import argparse
+import json
+import os
+import sqlite3
+import subprocess
+import tempfile
+import time
+from contextlib import closing
+from pathlib import Path
+
+import run_search
+import run_writes
+from cold import CANDIDATE, call, versions
+from transitions import prepare, schedule
+
+
+def wait_for_host(client, host):
+    start = time.monotonic()
+    while time.monotonic() - start < 30 and host.poll() is None:
+        status, _ = call(*client, "worker", "status")
+        if status.get("broker_pid") == host.pid:
+            return
+        time.sleep(0.1)
+    raise RuntimeError("The new desktop did not own the isolated broker")
+
+
+def evidence(root, revision):
+    assert versions(root) == (12, revision)
+    with closing(
+        sqlite3.connect((root / "desk.sqlite").as_uri() + "?mode=ro", uri=True)
+    ) as db:
+        raw, updated = db.execute(
+            "SELECT payload,revision FROM workspace_records WHERE slug='large' AND kind='flows' AND position=0"
+        ).fetchone()
+        assert updated == revision
+        assert db.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+        assert not db.execute("PRAGMA foreign_key_check").fetchall()
+        return json.loads(raw)
+
+
+def exercise(root, host, digest, prior, due):
+    client = (CANDIDATE, root)
+    wait_for_host(client, host)
+    run_search.wait_for_draft(root, 12, 10)
+    result, _ = call(*client, *run_search.QUERY)
+    run, older = result["runs"]
+    assert older == prior["runs"][0]
+    assert due <= run["created"] < due + 300
+    # The schedule also contains the task ID and is a search hit.
+    assert result["window"]["total"] == 4 and result["used"] == 2
+    assert [t["id"] for t in result["tasks"]] == [run_search.TASK]
+    assert [s["id"] for s in result["schedules"]] == ["fixture"]
+    assert [a["run"] for a in result["attempts"]] == [older["id"], run["id"]]
+    for item in result["runs"]:
+        assert (item["agent"], item["task"]) == (run_search.AGENT, run_search.TASK)
+        assert (item["status"], item["decision"]) == ("succeeded", "pending")
+    detail = run_search.detail(client, result)
+    with closing(
+        sqlite3.connect((root / "desk.sqlite").as_uri() + "?mode=ro", uri=True)
+    ) as db:
+        assert db.execute(
+            "SELECT payload FROM workspace_fields WHERE slug='large' AND kind='due' AND field='fixture'"
+        ).fetchone() == (str(due + 86400),)
+        assert db.execute(
+            "SELECT payload FROM workspace_records WHERE slug='large' AND kind='scheduled' AND revision=8"
+        ).fetchone() == (json.dumps(run["id"]),)
+    steps = [
+        dict(
+            id="draft",
+            actor=run_search.AGENT,
+            automation="approved_run",
+            task=run_search.TASK,
+            run=run["id"],
+            title="Approve the scheduled result",
+        ),
+        dict(id="gate", actor="owner", gate=True, title="Owner gate", after=["draft"]),
+    ]
+    reply, _ = call(
+        *client,
+        "action",
+        "flow_create",
+        "name=Scheduled review",
+        "steps=" + json.dumps(steps),
+    )
+    assert reply == {"id": "flow-1", "revision": 1}
+    assert evidence(root, 11)["steps"][1]["status"] == "waiting"
+    identity = [f"id={run['id']}", f"fingerprint={run['fingerprint']}"]
+    call(*client, "action", "decide", *identity, "decision=approved")
+    approved = evidence(root, 12)
+    assert approved["revision"] == 2 and approved["steps"][1]["status"] == "ready"
+    assert run["id"] in approved["steps"][0]["evidence"]
+    refreshed, _ = call(*client, *run_search.QUERY)
+    assert refreshed["runs"] == [dict(run, decision="approved"), older]
+    call(
+        *client,
+        "action",
+        "edit",
+        *identity,
+        "text=Offline revision",
+        "destination=Manual handoff",
+    )
+    changed = evidence(root, 13)
+    assert changed["blocked"] and changed["revision"] == 3
+    assert changed["steps"] == approved["steps"]
+    final, _ = call(*client, *run_search.QUERY)
+    edited, previous = final["runs"]
+    assert previous == older and edited["decision"] == "pending"
+    assert (
+        edited["text"] == "Offline revision"
+        and edited["fingerprint"] != run["fingerprint"]
+    )
+    assert run_search.detail(client, final)["attempts"] == detail["attempts"]
+    assert run_writes.archive(root, 3) == digest
+    wait_for_host(client, host)
+    print(
+        "PASS scheduled membership, next due time, workflow gate, invalidation, search and evidence"
+    )
+    print("Search for runprobe, inspect the two pending drafts and choose Quit.")
+
+
+if __name__ == "__main__":
+    if not __debug__:
+        raise RuntimeError("Enable Python assertions")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--shortcut", choices=["Ctrl+Shift+F9", "Ctrl+Shift+F10", "Ctrl+Shift+F11"]
+    )
+    args = parser.parse_args()
+    desktop = CANDIDATE.with_name("agentdesk-desktop.exe")
+    if not desktop.is_file():
+        raise FileNotFoundError(desktop)
+    root = Path(tempfile.mkdtemp(prefix="desk-review-Prüfung-ĐIỆN-")).resolve()
+    print("Temporary data:", root)
+    digest, prior = prepare(root)
+    due, _ = schedule(root)
+    if args.shortcut:
+        (root / "desktop-shortcut-v1.local").write_text(args.shortcut, encoding="utf-8")
+    host = subprocess.Popen(
+        [desktop], env=dict(os.environ, AGENTDESK_DATA_DIR=str(root))
+    )
+    print("Desktop PID:", host.pid)
+    exercise(root, host, digest, prior, due)

@@ -10,7 +10,7 @@ Agent Desk brings people and AI agents into one local Windows workspace. Assign 
 
 **Proposed license** · [Apache-2.0](LICENSE.candidate). This local candidate awaits owner approval and redistribution review.
 
-Upgrading to 0.1.16? Follow the [schema 12 upgrade steps](docs/guide.md#upgrade-an-existing-desk-to-0116) before opening existing data.
+Upgrading to 0.1.17? Follow the [schema 12 upgrade steps](docs/guide.md#upgrade-an-existing-desk-to-0117) before opening existing data.
 
 ## Start
 
@@ -39,7 +39,7 @@ See [typed commands, replies and faults](docs/commands.md), [local worker contro
 
 ## Skill publishers
 
-[Check a detached signature offline](docs/skills.md#verify-an-archive-before-import) using an independently trusted public key. The verified import checks the digest again and still requires review. Try the synthetic round trip with `pwsh -NoProfile -File scripts/replies.ps1 -Cli .\target\release\agentdesk.exe`.
+[Check a detached signature offline](docs/skills.md#verify-an-archive-before-import) using an independently trusted public key. The verified import rechecks the digest and signature and still requires review. Owners can [trust and revoke keys per workspace](docs/publishers.md#workspace-publisher-keys). The first trust or revoke decision requires signed archives for all future archive imports in that workspace. Try the synthetic round trip with `pwsh -NoProfile -File scripts/replies.ps1 -Cli .\target\release\agentdesk.exe`.
 
 ## Recovery and review
 

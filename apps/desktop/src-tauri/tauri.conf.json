@@ -1,6 +1,6 @@
 {
   "productName": "Agent Desk",
-  "version": "0.1.16",
+  "version": "0.1.17",
   "identifier": "local.agentdesk.desktop",
   "build": {
     "beforeDevCommand": "pnpm run dev",
