@@ -19,6 +19,7 @@ import { Workflow, Publication } from "./Planning";
 import { Supervise } from "./Connections";
 import { costFor, runtimeOf } from "./usage";
 import { MemoryEditor } from "./Memory";
+import { PublisherCheck } from "./PublisherCheck";
 type Props = {
   workspace: string;
   s: Snapshot;
@@ -344,7 +345,7 @@ function Work({
       <small>
         {[
           a.owner,
-          a.priority,
+          t(a.priority.toLowerCase()),
           a.due,
           a.dependencies,
           a.branch,
@@ -393,7 +394,7 @@ function Work({
                     onClick={inspect}
                     disabled={checking}
                   >
-                    {t("Preview")} · {person.runtime}
+                    {t("Preview")} · {t(person.runtime)}
                   </button>
                 )}
               </>
@@ -463,7 +464,7 @@ function Work({
             key={r.id}
             onClick={() => open({ kind: "run", record: r })}
           >
-            {stamp(r.created)} · {r.runtime} <Badge>{r.status}</Badge>
+            {stamp(r.created)} · {t(r.runtime)} <Badge>{r.status}</Badge>
           </button>
         ))}
     </>
@@ -736,7 +737,8 @@ function SkillEditor({
   record,
   s,
   save,
-}: { record?: Skill } & Pick<Props, "s" | "save">) {
+  workspace,
+}: { record?: Skill } & Pick<Props, "s" | "save" | "workspace">) {
   const t = useText();
   const [source, choose] = useState(
     record?.path ? "Import folder" : "SKILL.md",
@@ -823,6 +825,10 @@ function SkillEditor({
           <Json value={lineChanges(o.text, a?.text ?? "")} />
         </details>
       ))}
+      <PublisherCheck
+        key={JSON.stringify([workspace, a?.id, a?.digest])}
+        {...{ workspace, save }}
+      />
       <details>
         <summary>{t("Discover skills")}</summary>
         <Submit
@@ -1079,7 +1085,7 @@ export function Editor({ panel: p, s, workspace, open, save }: Props) {
       );
     }
     case "skill":
-      return <SkillEditor record={p.record} {...{ s, save }} />;
+      return <SkillEditor record={p.record} {...{ s, save, workspace }} />;
     case "schedule":
       return (
         <ScheduleEditor record={p.record} {...{ s, save, open, workspace }} />

@@ -162,7 +162,8 @@ commands! {
     Claim "claim" [task, agent] [];
     Complete "complete" [task, agent] [version];
     Decide "decide" [id, fingerprint, decision] [];
-    Skill "skill" [id] [text, path, archive, repo, revision, subdir, run, base, input, expected];
+    Skill "skill" [id] [text, path, archive, repo, revision, subdir, run, base, input, expected, expected_digest];
+    VerifyPublisher "verify-publisher" [archive, manifest, public_key] [];
     Discover "discover" [path] [];
     ArchiveSkill "archive-skill" [id, digest, parent] [];
     ExportSkill "export-skill" [id] [];

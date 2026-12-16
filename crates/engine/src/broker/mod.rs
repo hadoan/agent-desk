@@ -80,6 +80,7 @@ fn allowed(action: Action) -> bool {
             | Action::Restore
             | Action::ExportTemplate
             | Action::Skill
+            | Action::VerifyPublisher
             | Action::Discover
             | Action::ArchiveSkill
             | Action::ExportSkill

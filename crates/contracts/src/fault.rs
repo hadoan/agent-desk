@@ -47,6 +47,7 @@ faults! {
     InvalidBackup => "The backup does not match this workspace or its reviewed data.",
     MissingProfile => "No local MCP profile. See docs/mcp.md",
     InvalidCertificate => "Check the pinned team certificate and device enrollment.",
+    InvalidPublisher => "Publisher verification failed. Check the archive, manifest and independently trusted public key.",
     ActionFailed => "The action failed. Check its prerequisites and current state.",
 }
 
@@ -176,7 +177,8 @@ impl From<&str> for Fault {
             "claim task first" | "not claimant" => ClaimRequired,
             "expired lease" | "stale attempt" => StaleLease,
             "Team busy. Try again later." | "worker already running" => Busy,
-            "stale or invalid review"
+            "archive changed after verification"
+            | "stale or invalid review"
             | "stale version"
             | "stale draft"
             | "stale workflow"

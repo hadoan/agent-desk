@@ -73,7 +73,10 @@ impl Desk {
     }
     pub async fn as_member(&self, q: Request, actor: &str) -> Answer {
         let request: CommandRequest = q.try_into()?;
-        if request.command.action() == Action::TeamCall {
+        if matches!(
+            request.command.action(),
+            Action::TeamCall | Action::VerifyPublisher
+        ) {
             let reply = self
                 .submit_member(request, actor)
                 .await
@@ -99,22 +102,53 @@ impl Desk {
     }
     pub async fn submit_member(&self, q: CommandRequest, actor: &str) -> Result<Reply, Fault> {
         let expected = Self::expected(&q, actor);
-        let result = if q.command.action() == Action::TeamCall {
+        if matches!(
+            q.command.action(),
+            Action::TeamCall | Action::VerifyPublisher
+        ) {
             if actor != "owner" {
                 return Err(Fault::new(FaultCode::Denied));
             }
-            let args = q.command.into_fields();
-            CommandRequest::check_size(&args)?;
             if !slug(&q.workspace) {
                 return Err(Fault::new(FaultCode::InvalidWorkspace));
             }
             if self.load(&q.workspace).await?.is_none() {
                 return Err(Fault::new(FaultCode::NotFound));
             }
-            self.team_call(args).await?
-        } else {
-            self.execute(q, actor).await?
-        };
+            if let DeskCommand::VerifyPublisher {
+                archive,
+                manifest,
+                public_key,
+            } = q.command
+            {
+                if archive.len() > 32768 || manifest.len() > 2048 || public_key.len() != 64 {
+                    return Err(Fault::new(FaultCode::InvalidPublisher));
+                }
+                let proof = tokio::task::spawn_blocking(move || {
+                    adapters::skills::publisher::verify(
+                        std::path::Path::new(&archive),
+                        &manifest,
+                        &public_key,
+                    )
+                })
+                .await
+                .map_err(|_| Fault::new(FaultCode::ActionFailed))?
+                .map_err(|_| Fault::new(FaultCode::InvalidPublisher))?;
+                return Ok(Reply::VerifyPublisher(Box::new(
+                    responses::PublisherProof {
+                        publisher: proof.publisher,
+                        version: proof.version,
+                        name: proof.name,
+                        digest: proof.digest,
+                        key_fingerprint: proof.key_fingerprint,
+                    },
+                )));
+            }
+            let args = q.command.into_fields();
+            CommandRequest::check_size(&args)?;
+            return expected.decode(self.team_call(args).await?);
+        }
+        let result = self.execute(q, actor).await?;
         expected.decode(result)
     }
     async fn execute(&self, q: CommandRequest, actor: &str) -> Answer {

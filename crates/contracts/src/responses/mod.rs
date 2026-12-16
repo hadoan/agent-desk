@@ -268,6 +268,7 @@ replies! {
     Complete => Ack,
     Decide => Ack,
     Skill => Ack,
+    VerifyPublisher => PublisherProof,
     Discover => Vec<SkillDiscovery>,
     ArchiveSkill => FileExport,
     ExportSkill => SkillExport,
@@ -319,6 +320,7 @@ replies! {
 
 pub(super) fn declarations() -> String {
     [
+        PublisherProof::decl(),
         Ack::decl(),
         Receipt::decl(),
         Backup::decl(),
@@ -449,4 +451,14 @@ mod tests {
         assert_eq!(body["action"], "worker-status");
         assert_eq!(body["result"], json!({"worker":null}));
     }
+}
+
+#[derive(Debug, Deserialize, Serialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct PublisherProof {
+    pub publisher: String,
+    pub version: String,
+    pub name: String,
+    pub digest: String,
+    pub key_fingerprint: String,
 }

@@ -1,4 +1,6 @@
 //! Selected skill sources are data. Never load a plugin or run a script.
+pub mod publisher;
+
 use crate::{git, process::exchange};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};

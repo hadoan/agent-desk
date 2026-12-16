@@ -2,6 +2,28 @@
 
 A skill is a set of instructions and optional supporting files. Review each revision before assignment. Its name confers no permissions. The same name can appear under multiple source identities. Always check the chosen source, exact digest, license, audience and requested tools.
 
+## Verify an archive before import
+
+In the Skills editor open **Check publisher signature offline**. Supply the local archive path, its detached manifest and an Ed25519 public key you have verified independently. Check the returned publisher, version, digest and fingerprint. **Import verified copy for review** checks the package digest again and leaves the new revision unapproved. If the file changed, verify it again. A normal archive import does not claim publisher verification. See [the publisher protocol](publishers.md) for a test vector and trust limits.
+
+The CLI supports the same check. Use a disposable workspace or select a workspace you own. The following example reads local public material only. Review the proof before running the separate import.
+
+~~~powershell
+$cli = '.\target\release\agentdesk.exe'
+$archive = Read-Host 'Absolute path to .adskill'
+$manifest = Get-Content -Raw -LiteralPath (Read-Host 'Path to signed manifest')
+$key = Read-Host 'Independently checked public key'
+$proof = @{archive=$archive; manifest=$manifest; public_key=$key} | ConvertTo-Json -Compress | & $cli --workspace sample action verify-publisher --stdin | ConvertFrom-Json
+if ($LASTEXITCODE) {throw 'Signature check failed'}
+$proof
+~~~
+
+~~~powershell
+if (!$proof.digest) {throw 'Verify the archive first'}
+@{archive=$archive; id='sample-skill'; expected_digest=$proof.digest} | ConvertTo-Json -Compress | & $cli --workspace sample action skill --stdin
+if ($LASTEXITCODE) {throw 'Import failed'}
+~~~
+
 ## Author a skill
 
 Create a directory named `evidence-check` with this UTF-8 `SKILL.md` file. Use the same name in the front matter and folder.

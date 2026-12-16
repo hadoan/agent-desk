@@ -233,7 +233,7 @@ pub fn package(a: &Args) -> Answer<adapters::skills::Package> {
         .into_iter()
         .filter(|x| !get(a, x).is_empty())
         .collect::<Vec<_>>();
-    match sources.as_slice() {
+    let package = match sources.as_slice() {
         ["path"] => skills::snapshot(Path::new(get(a, "path"))),
         ["repo"] => skills::from_git(
             Path::new(get(a, "repo")),
@@ -242,6 +242,14 @@ pub fn package(a: &Args) -> Answer<adapters::skills::Package> {
         ),
         ["archive"] => skills::from_archive(Path::new(get(a, "archive"))),
         ["text"] => skills::author(required(a, "text")?),
-        _ => Err("choose one skill source".into()),
+        _ => return Err("choose one skill source".into()),
+    }?;
+    // Check the bytes actually imported, without reopening the verified
+    // path between comparison and persistence. A pin grants no approval.
+    if let Some(expected) = a.get("expected_digest")
+        && (sources.as_slice() != ["archive"] || expected != &package.digest)
+    {
+        return Err("archive changed after verification".into());
     }
+    Ok(package)
 }
