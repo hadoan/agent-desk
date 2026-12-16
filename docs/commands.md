@@ -69,7 +69,7 @@ Treat `page.next` and `page.token` as opaque strings. Pass the same workspace an
 
 After assembling a complete snapshot, send its token as `known` on a first-page request to check for changes. When `page.unchanged` is true, keep the complete local collections and refresh only the rolling events. Otherwise restart assembly from the new first page. Never supply both `known` and `cursor`.
 
-The engine caches one owner projection per Desk and checks the SQLite version on every page read. A warm projection can apply task and control changes by revision. Cold reads and general writes require a projection rebuild. See [incremental storage](architecture.md#adr-6--incremental-sqlite-storage). The desktop uses indexed windows for common reads and retains full paging for editors with broader dependencies. Rendering and broker messages are bounded independently. Total resident data still scales with workspace size.
+The engine caches one owner projection per Desk and checks the SQLite version on every page read. A warm projection can apply task and control changes by revision. Cold reads and general writes require a projection rebuild. The engine reads ordered lists in batches and retains typed tasks for summary and detail selection. See [incremental storage](architecture.md#adr-6--incremental-sqlite-storage). The desktop uses indexed windows for common reads and retains full paging for editors with broader dependencies. Rendering and broker messages are bounded independently. Total resident data still scales with workspace size.
 
 ## Indexed workspace reads
 

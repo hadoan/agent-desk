@@ -60,8 +60,16 @@ Keep one workspace version as the concurrency boundary. On a full save the engin
 
 The [storage module](../crates/engine/src/store/records.rs) lists 15 arrays and 20 maps. The header has null placeholders. A manifest records counts, scheduler eligibility and the generation of the last general save. Arrays use positions to preserve order and repeated identifiers. Map rows use field names. Full reads check positions and counts inside one read transaction. Backups contain complete logical records and can be restored independently of these tables.
 
-On a full read the engine retains one set of collection SHA-256 digests per Desk. A matching workspace and version allow the next save to skip unchanged collections before starting a write transaction. A cache miss increases work only. SQLite compares the remaining payloads, removes obsolete records and changes the revision only for new or changed rows. A version conflict or failed audit rolls back the transaction.
+On a read for an update the engine retains one set of collection SHA-256 digests per Desk. A matching workspace and version allow the next save to skip unchanged collections before starting a write transaction. A cache miss increases work only. SQLite compares the remaining payloads, removes obsolete records and changes the revision only for new or changed rows. A version conflict or failed audit rolls back the transaction.
 
 For a workspace without workflows or unfinished attempts, owner task edits, claims, releases and completions use the existing domain rules with the requested task and agent. Pause, resume, budget and worker controls can update the header alone. Emergency and team commands retain full processing. The scheduler skips hydration only when there are no due entries, review or retention dates, or active or queued runs.
 
 A warm, exclusively held projection can apply the latest task revisions since its version, plus pause and limit changes. The engine updates search entries and summaries, and recalculates page boundaries when needed. A general save, an incompatible generation or an active reader triggers a fresh projection. This preserves immutable views for in-flight readers. Cold loads, complex mutations and complete exports still scale with workspace size. Reordering a list can rewrite its shifted suffix.
+
+## ADR 7 · Cold workspace reads
+
+Use the existing schema 5 primary key to fetch ordered lists in batches of 512 records. Each query starts at the next kind and position inside one read transaction. Validate positions across batches and compare final totals with the saved manifest. A list can span many batches. Maps still aggregate by kind. The batch limit bounds record count, and a single large record can still be expensive.
+
+Decode task JSON directly to typed records. For owner windows, skip the write-side hash calculation and take the task vector out of the aggregate before constructing the redacted projection. Keep the tasks in typed form when computing counts, blocked work, page offsets and exact IDs. A reusable serialization buffer measures transport cost. Convert selected tasks to response objects as needed. The first search still visits all searchable values. Other collections continue through the existing masking and projection code.
+
+This reduces temporary allocations and copying. The full view still scales with workspace size. Cold reads traverse all rows, and reopening the CLI without a persistent broker loses the projection. No new on-disk index, migration or provider is involved.

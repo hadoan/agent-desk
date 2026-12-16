@@ -79,6 +79,10 @@ Data lives in %LOCALAPPDATA%\AgentDesk unless AGENTDESK_DATA_DIR is set. Use an 
 
 If doctor reports a storage problem check access, free space and database integrity in an isolated copy. For a conflict refresh state and re-check the specific action. Retry the original run request with the identical key and fields. In development, wait for the local Vite server on port 1420 before reloading. The packaged app uses embedded assets.
 
+## Editing limits from multiple clients
+
+In Settings, open Access and limits. The monthly run count shows the persisted limit. An untouched input follows changes from the CLI or another client. An unsaved edit stays in the input until the stored limit matches it or you leave the screen. Check the current value before saving a different draft.
+
 ## Access policy
 
 In Settings, choose Permissions and a workspace, agent, task or skill. Clearing a box restricts that action. All scopes must allow it. Restoring one box leaves other restrictions in force. A checked box alone never registers a provider, authorizes a Git commit or turns on a schedule. Manual and demo are separate. New Git tickets and supervised sends require explicit owner action. Team grants are independently verified by the service.

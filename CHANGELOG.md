@@ -1,3 +1,10 @@
+# Local candidate 0.1.5
+
+- Hydrate large workspaces in ordered batches and keep tasks typed until a window or search needs their values.
+- Refresh an untouched Settings run limit after changes from another client. Preserve edits until the stored value matches.
+- Refresh an outdated list, section or detail by fetching the active overview after a concurrent worker update.
+- Reuse the same schema 5 data and response formats as 0.1.4.
+
 # Local candidate 0.1.4
 
 - Store large workspace lists and maps as revisioned SQLite rows. Upgrade on write and keep full workspace backups portable.
