@@ -112,6 +112,20 @@ def exercise(root, host, digest, prior, due):
         and edited["fingerprint"] != run["fingerprint"]
     )
     assert run_search.detail(client, final)["attempts"] == detail["attempts"]
+    history, _ = call(
+        *client,
+        "action",
+        "draft-history",
+        f"id={edited['id']}",
+        f"fingerprint={edited['fingerprint']}",
+    )
+    assert history["fingerprint"] == edited["fingerprint"]
+    assert "review" not in history
+    (revision,) = history["revisions"]
+    for field in ("text", "destination", "fingerprint"):
+        assert revision[field] == run[field]
+    assert revision["review"]["actor"] == revision["editor"] == "owner"
+    assert revision["review"]["decision"] == "approved"
     assert run_writes.archive(root, 3) == digest
     wait_for_host(client, host)
     print(
@@ -187,6 +201,59 @@ def verify_statement(client, host):
     )
 
 
+def verify_handoff(client, host):
+    """Check linked assignments via the running desktop, including after ack."""
+    wait_for_host(client, host)
+    task = "custodyprobe"
+    call(
+        *client,
+        "action",
+        "task",
+        f"id={task}",
+        "title=Verify the offline findings",
+        "criteria=Verify two examples",
+    )
+    call(
+        *client,
+        "action",
+        "handoff",
+        f"task={task}",
+        "previous=",
+        f"agent={run_search.AGENT}",
+        "text=Check the archive",
+        "evidence=Archive 19",
+    )
+    query = ("action", "state", "view=task", f"record={task}")
+    before, _ = call(*client, *query)
+    (first,) = before["messages"]
+    assert first["sender"] == "owner" and first["correlation"] == first["id"]
+    call(*client, "action", "ack", f"id={first['id']}")
+    call(
+        *client,
+        "action",
+        "handoff",
+        f"task={task}",
+        f"previous={run_search.AGENT}",
+        "agent=owner",
+        f"parent={first['id']}",
+        "text=Review the findings",
+        "evidence=Custody note 19",
+    )
+    after, _ = call(*client, *query)
+    original, child = after["messages"]
+    assert original == dict(first, ack=True)
+    assert child["sender"] == run_search.AGENT
+    assert child["agent"] == after["tasks"][0]["owner"] == "owner"
+    assert child["parent"] == child["correlation"] == first["id"]
+    assert child["depth"] == 2 and child["criteria"] == "Verify two examples"
+    found, _ = call(*client, "action", "state", "view=search", "query=CUSTODY NOTE")
+    assert found["messages"] == [child]
+    brief, _ = call(*client, "brief")
+    assert "flow-1" not in brief["decision"] and "run " in brief["decision"]
+    wait_for_host(client, host)
+    print("PASS draft history, handoff chain, search, acknowledgement and brief")
+
+
 if __name__ == "__main__":
     if not __debug__:
         raise RuntimeError("Enable Python assertions")
@@ -198,6 +265,9 @@ if __name__ == "__main__":
         "--billing",
         action="store_true",
         help="Reconcile a synthetic statement after checking archived evidence.",
+    )
+    parser.add_argument(
+        "--handoff", action="store_true", help="Verify a synthetic handoff chain."
     )
     args = parser.parse_args()
     desktop = CANDIDATE.with_name("agentdesk-desktop.exe")
@@ -216,4 +286,6 @@ if __name__ == "__main__":
     exercise(root, host, digest, prior, due)
     if args.billing:
         verify_statement((CANDIDATE, root), host)
+    if args.handoff:
+        verify_handoff((CANDIDATE, root), host)
     print("Search for runprobe, inspect the two pending drafts and choose Quit.")

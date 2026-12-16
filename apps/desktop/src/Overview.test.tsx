@@ -365,12 +365,18 @@ it("updates open task details, preserves handoff text and retires an old preview
   fireEvent.click(await dialog.findByRole("button", { name: /Preview/ }));
   await dialog.findByText("Old instructions");
   fireEvent.click(dialog.getByText("Hand off", { selector: "summary" }));
-  const note = dialog.getByLabelText(/Message/);
+  const note = await dialog.findByLabelText(/Proposed action/);
   fireEvent.change(note, { target: { value: "Not sent" } });
   await refresh();
   await dialog.findByText(/Revised calendar/);
   expect(dialog.getByText("Verify updated scope")).toBeTruthy();
   expect(dialog.getByDisplayValue("Not sent")).toBe(note);
+  expect(dialog.getByRole("alert").textContent).toContain(
+    "Review the current task before sending",
+  );
+  expect(
+    dialog.getByRole("button", { name: "Hand off" }).hasAttribute("disabled"),
+  ).toBe(true);
   expect(dialog.getByDisplayValue("reviewer")).toBeTruthy();
   expect(dialog.queryByText("Old instructions")).toBeNull();
   expect(dialog.queryByText("Run now")).toBeNull();

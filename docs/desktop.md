@@ -282,6 +282,10 @@ python -B -u scripts/desktop_transitions.py
 
 The script creates a fresh synthetic 0.1.16 database under a temporary Unicode path and makes a single daily slot due. It launches the new desktop and checks the scheduler, matching broker process ID, run details, workflow readiness, edit invalidation and original archive. It leaves the desktop open. Use Ctrl+K to find `runprobe`. Expect one task and two pending drafts. Review the newer draft and its attempt, then choose Quit. The synthetic data stays in the printed directory.
 
+Wait for packaging to finish before launching a trial. Windows locks the executable while it is running. Expand **Draft history** on the edited result. The current text should be pending, with an earlier approval by the owner and an exact comparison.
+
+Append `--handoff` to test a two-step transfer through the same desktop broker. With `--billing --handoff` expect a final badge of 10,003, including five decisions. Search for `custodyprobe`, open the task, then expand **Hand off** and **Message details**. Check that the parent matches the correlation ID, the chain depth is two, the evidence is `Custody note 19` and the criteria are `Verify two examples`. The transfer is already recorded. Leave the new form unsent.
+
 For an optional shortcut trial, add `--shortcut Ctrl+Shift+F11` to the Python command. This writes the preference only to the new temporary data directory. Verify the registration in Settings first. Close the window to the tray, press the selected combination from a separate test window and check that the original desktop reappears. Quit to release the shortcut.
 
 ## Verify workspace discovery
