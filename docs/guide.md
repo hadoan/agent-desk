@@ -1,14 +1,14 @@
 # Operating the local desk
 
-## Upgrade an existing desk to 0.1.4
+## Upgrade an existing desk to 0.1.7
 
 Pause dispatch and let active work settle. Use the existing CLI to run `backup` for each workspace and keep the backup files private. Stop the headless worker, use Quit in the desktop and stop any team process using the same data. Keep an offline copy of the closed data directory before changing versions.
 
-Use the new version for every process accessing that directory. Run `doctor` and check for schema 5 and healthy storage. Large workspaces switch to row storage on a successful write. Verify pending reviews and schedules before resuming. Never point an older binary at the upgraded directory. To roll back, use the matching old binaries and a separate copy of the pre-upgrade data. Later changes will be absent from that copy.
+Use the new version for every process accessing that directory. Run `doctor` and check for schema 6 and healthy storage. On first open, the engine builds a local summary for existing task rows and indexes run and field lookups. Allow time and free disk space for this one-time step. Inline workspaces still switch to row storage on a successful large write. Verify pending reviews and schedules before resuming. Never point an older binary at the upgraded directory. To roll back, use the matching old binaries and a separate copy of the pre-upgrade data. Later changes will be absent from that copy.
 
 ## Try a task
 
-Create a dedicated demo. In Today open DEMO-1. Preview shows the runtime, role, task and reviewed instructions before dispatch.
+Create a dedicated demo. In Today open DEMO-1. Preview shows the runtime, role, task and reviewed instructions before dispatch. When another client edits or claims the task, the open detail refreshes and retains unsent handoff text. Preview again after a workspace change to review the current instructions.
 
 ![Desktop task preview](screens/preview.jpg)
 

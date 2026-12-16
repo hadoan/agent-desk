@@ -1,3 +1,10 @@
+# Local candidate 0.1.7
+
+- Reduce cold reads for Today, task details and unfiltered Work pages in normalized workspaces.
+- Build a compact task summary and run and field indexes in schema 6. Back up existing data and upgrade all processes together.
+- Refresh the open task when another client edits or claims it. Preserve unsent handoff text and discard stale previews.
+- Keep the existing command and backup formats.
+
 # Local candidate 0.1.6
 
 - Introduce Agent Desk by Corely in setup, the sidebar, Settings, CLI help and Windows packaging.

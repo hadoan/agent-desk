@@ -74,4 +74,14 @@ Use the existing schema 5 primary key to fetch ordered lists in batches of 512 r
 
 Decode task JSON directly to typed records. For owner windows, skip the write-side hash calculation and take the task vector out of the aggregate before constructing the redacted projection. Keep the tasks in typed form when computing counts, blocked work, page offsets and exact IDs. A reusable serialization buffer measures transport cost. Convert selected tasks to response objects as needed. The first search still visits all searchable values. Other collections continue through the existing masking and projection code.
 
-This reduces temporary allocations and copying. The full view still scales with workspace size. Cold reads traverse all rows, and reopening the CLI without a persistent broker loses the projection. No new on-disk index, migration or provider is involved.
+This reduces temporary allocations and copying. The full view still scales with workspace size. Cold reads that require the complete projection traverse all rows. Reopening the CLI without a persistent broker loses the projection.
+
+## ADR 8 · Selective owner windows
+
+In schema 6 the engine maintains task identity, position, completion and dependency information separately from full task bodies. The migration backfills existing normalized rows. Inserts and changes use SQLite triggers in the same versioned transaction as the task and audit event. A title-only edit leaves the summary unchanged. Foreign keys remove derived rows on deletion or a restore to inline storage. The normal backup format contains logical data and needs no copy of this summary.
+
+The first implementation used a SQLite expression index. Query-plan inspection suggested a covering scan, but timings and the bytecode showed per-row lookups in the large table. Compact summary rows avoid these lookups. They cost disk space, migration time and additional work when membership changes.
+
+For normalized workspaces, the cold owner path reads a header, checks list positions and counts and obtains workspace spending data in one read transaction. Today reads the first six open tasks and other blocked tasks. Completed IDs still suppress stale failures. Today also reads agents, schedules, messages, runs, flows and posts to determine what needs review. A task detail reads matching task and run rows and the agents. Unfiltered Work reads the requested range of up to 50 tasks, clamping an excessive offset to the last page. Counts and dependency scans still scale with workspace size.
+
+The reader checks the version again before delivering a window. A partial projection can serve only its matching generation, view and task ID or offset. A change forces fresh selection. Partial data never supplies an update, backup, complete page or text index. Full projections continue to handle search, filtered lists, other editors and inline workspaces. They retain the existing incremental update path. The shared selection rules and response builder preserve page limits, multipart continuation keys, summary counts and ordering.

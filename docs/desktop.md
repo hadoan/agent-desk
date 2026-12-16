@@ -102,7 +102,7 @@ if ($LASTEXITCODE) { throw 'Desktop workload failed' }
 
 ### Large-workspace check
 
-With a verified 0.1.4 CLI at `target/baseline-0.1.4/agentdesk.exe` and a candidate in `target/release`, run `python scripts/cold.py` from the repository root. This optional comparison warms file caches, alternates fresh CLI processes and compares all fields of overview and last-task replies. The two workspaces are copies of one normalized synthetic database. The test does not flush the Windows file cache or measure time spent rendering the WebView.
+With a verified 0.1.6 CLI at `target/baseline-0.1.6/agentdesk.exe` and a candidate in `target/release`, run `python scripts/cold.py` from the repository root. This optional comparison warms file caches, alternates fresh CLI processes and compares all fields of overview, last-task and late Work page replies. The two workspaces start as copies of one normalized schema 5 synthetic database. The script checks the candidate migration to schema 6 and reports first and repeat health checks separately. Add `--control` to run 0.1.6 against itself. The test does not flush the Windows file cache or measure time spent rendering the WebView.
 
 For a visual check, in a fresh PowerShell session with an isolated desktop build, use the following commands. Quit the test instance before reusing its executable. The fixture starts paused and has no enabled schedules.
 
@@ -120,4 +120,4 @@ if ($LASTEXITCODE -or $status.broker_pid -ne $app.Id) { throw 'Wrong broker' }
 if ($LASTEXITCODE) { throw 'Edit failed' }
 ~~~
 
-Confirm Today refreshes automatically. Navigate to Work page 201 and edit the last record from the CLI. Append a new one and claim an existing task. Check the page, search results and board without a manual refresh. In Settings, change the run limit from a second client. Confirm untouched fields track the new value and unsaved drafts survive. Quit the test instance when finished.
+Confirm Today refreshes automatically. Leave the first task open, enter a handoff without sending and run another CLI edit with a different title and criteria. Check that the open panel updates, the draft stays intact and a new claim changes the owner. Any earlier preview must disappear on a new workspace revision. Navigate to Work page 201 and edit the last record from the CLI. Append a new one and claim an existing task. Check the page, search results and board without a manual refresh. In Settings, change the run limit from a second client. Confirm untouched fields track the new value and unsaved drafts survive. Quit the test instance when finished.
