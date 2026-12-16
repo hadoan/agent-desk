@@ -699,6 +699,29 @@ main {
 .modes {
   gap: 4px;
 }
+.pagination,
+.pagination form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+.pagination {
+  margin-block: 0.75rem;
+  justify-content: flex-start;
+}
+.pagination input {
+  width: 7em;
+  max-width: 100%;
+}
+.pagination [role="status"] {
+  font-variant-numeric: tabular-nums;
+  margin-inline-start: auto;
+  padding: 0.3rem;
+}
+.page-return {
+  margin-block: 0.8rem;
+}
 .modes [aria-pressed="true"] {
   background: var(--pale);
   border-color: #abd6c9;

@@ -39,6 +39,7 @@ import { Team } from "./Team";
 import { Brief, DecisionRow, decisions } from "./Brief";
 import { ActivityHistory } from "./ActivityHistory";
 import { costFor, runtimeOf } from "./usage";
+import { Pagination, combine, rows, type RowSource } from "./Pagination";
 
 function Next({
   workspace,
@@ -296,6 +297,38 @@ function Settings({
   );
 }
 
+// Traverse the organization once, keeping the manager visible on each agent
+// row even when a page break falls in the middle of a reporting chain.
+function hierarchy(agents: Agent[]) {
+  const children = new Map<string, Agent[]>();
+  const byId = new Set(agents.map((a) => a.id));
+  const roots: Agent[] = [];
+  for (const a of agents) {
+    if (!byId.has(a.manager) || a.manager === a.id) roots.push(a);
+    else {
+      const reports = children.get(a.manager) ?? [];
+      reports.push(a);
+      children.set(a.manager, reports);
+    }
+  }
+  const order: { agent: Agent; depth: number }[] = [];
+  const seen = new Set<string>();
+  for (const root of [...roots, ...agents]) {
+    if (seen.has(root.id)) continue;
+    const stack = [{ agent: root, depth: 0 }];
+    while (stack.length) {
+      const current = stack.pop()!;
+      if (seen.has(current.agent.id)) continue;
+      seen.add(current.agent.id);
+      order.push(current);
+      const reports = children.get(current.agent.id) ?? [];
+      for (let i = reports.length - 1; i >= 0; i--)
+        stack.push({ agent: reports[i], depth: current.depth + 1 });
+    }
+  }
+  return order;
+}
+
 export function Pages({
   workspace,
   s,
@@ -317,12 +350,13 @@ export function Pages({
   const eventText = useEventText();
   const [alternate, view] = useState(false);
   const [filter, search] = useState("");
+  const needle = (query || filter).toLowerCase();
   const matches = (item: unknown) =>
-    JSON.stringify(item)
-      .toLowerCase()
-      .includes((query || filter).toLowerCase());
+    !needle || JSON.stringify(item).toLowerCase().includes(needle);
+  const reset = JSON.stringify([workspace, page, query, filter, alternate]);
   const agents = s.agents.filter((a) => a.kind === "agent");
-  const pending = decisions(s);
+  const pending =
+    query || page === "Today" || page === "Inbox" ? decisions(s) : [];
   const review = (item: (typeof pending)[number]) => (
     <DecisionRow key={item.id} {...{ item, open }} />
   );
@@ -432,7 +466,10 @@ export function Pages({
       <ArrowUpRight />
     </button>
   );
-  const events = s.events.slice().sort((a, b) => b.at - a.at);
+  const events =
+    page === "Today" && !query
+      ? s.events.slice().sort((a, b) => b.at - a.at)
+      : [];
   const list = (items: ReactNode[]) => (
     <div className="surface">{items.length ? items : <Empty />}</div>
   );
@@ -448,24 +485,29 @@ export function Pages({
       </button>
     </div>
   );
-  const entries = (p: Page): ReactNode[] => {
+  const entries = (p: Page): RowSource => {
     switch (p) {
       case "Organization":
       case "Agents":
-        return (p === "Organization" ? s.agents : agents)
-          .filter(matches)
-          .map(agent);
+        return rows(
+          (p === "Organization" ? s.agents : agents).filter(matches),
+          agent,
+        );
       case "Work":
-        return s.tasks.filter(matches).map(task);
+        return rows(s.tasks.filter(matches), task);
       case "Activity":
-        return [...s.runs].reverse().filter(matches).map(run);
+        return rows(s.runs.filter(matches).reverse(), run);
       case "Inbox":
-        return [
-          ...pending.filter((item) => matches(item.panel)).map(review),
-          ...s.messages
-            .filter(matches)
-            .sort((a, b) => Number(a.ack) - Number(b.ack))
-            .map((m) => (
+        return combine([
+          rows(
+            pending.filter((item) => matches(item.panel)),
+            review,
+          ),
+          rows(
+            s.messages
+              .filter(matches)
+              .sort((a, b) => Number(a.ack) - Number(b.ack)),
+            (m) => (
               <div className="block" key={m.id}>
                 <strong>
                   {m.task} → {m.agent}
@@ -482,34 +524,33 @@ export function Pages({
                   </button>
                 )}
               </div>
-            )),
-        ];
+            ),
+          ),
+        ]);
       case "Skills":
-        return [...s.skills]
-          .reverse()
-          .filter(matches)
-          .map((a) => (
-            <button
-              className="row"
-              key={a.id + a.digest}
-              onClick={() => open({ kind: "skill", record: a })}
-            >
-              <span className="grow">
-                {a.name}
-                <small>
-                  {a.id} · {a.digest.slice(0, 10)} · {a.description}
-                </small>
-                <small>{a.path}</small>
-              </span>
-              <Badge>{skillStatus(s, a)}</Badge>
-              <Eye />
-            </button>
-          ));
+        return rows(s.skills.filter(matches).reverse(), (a) => (
+          <button
+            className="row"
+            key={a.id + a.digest}
+            onClick={() => open({ kind: "skill", record: a })}
+          >
+            <span className="grow">
+              {a.name}
+              <small>
+                {a.id} · {a.digest.slice(0, 10)} · {a.description}
+              </small>
+              <small>{a.path}</small>
+            </span>
+            <Badge>{skillStatus(s, a)}</Badge>
+            <Eye />
+          </button>
+        ));
       case "Memory":
-        return s.notes
-          .filter((n) => n.status !== "deleted" && matches(n))
-          .sort((a, b) => Number(b.pinned) - Number(a.pinned))
-          .map((n) => (
+        return rows(
+          s.notes
+            .filter((n) => n.status !== "deleted" && matches(n))
+            .sort((a, b) => Number(b.pinned) - Number(a.pinned)),
+          (n) => (
             <button
               key={n.id}
               className="row"
@@ -528,9 +569,10 @@ export function Pages({
               <Badge>{n.status}</Badge>
               <ChevronRight />
             </button>
-          ));
+          ),
+        );
       case "Schedules":
-        return s.schedules.filter(matches).map((a) => (
+        return rows(s.schedules.filter(matches), (a) => (
           <button
             key={a.id}
             className="row"
@@ -548,7 +590,7 @@ export function Pages({
           </button>
         ));
       case "Workflows":
-        return s.board.flows.filter(matches).map((a) => (
+        return rows(s.board.flows.filter(matches), (a) => (
           <button
             key={a.id}
             className="row"
@@ -563,7 +605,7 @@ export function Pages({
           </button>
         ));
       case "Outbox":
-        return s.board.posts.filter(matches).map((a) => (
+        return rows(s.board.posts.filter(matches), (a) => (
           <button
             key={a.id}
             className="row"
@@ -580,7 +622,7 @@ export function Pages({
           </button>
         ));
       default:
-        return [];
+        return combine([]);
     }
   };
   if (query) {
@@ -595,15 +637,27 @@ export function Pages({
       "Workflows",
       "Outbox",
     ];
-    const groups = pages
-      .map((p) => [p, entries(p)] as const)
-      .filter(([, items]) => items.length);
-    return groups.length ? (
-      groups.map(([p, items]) => (
-        <Card key={p} title={p} open={() => go(p)}>
-          {items}
-        </Card>
-      ))
+    const results = combine(
+      pages.map((p): RowSource => {
+        const source = entries(p);
+        return {
+          total: source.total,
+          render: (start, end) => [
+            <Card key={p} title={p} open={() => go(p)}>
+              {source.render(start, end)}
+            </Card>,
+          ],
+        };
+      }),
+    );
+    return results.total ? (
+      <Pagination
+        key={reset}
+        total={results.total}
+        label={t("Search workspace")}
+      >
+        {results.render}
+      </Pagination>
     ) : (
       <Empty label="No results" />
     );
@@ -634,7 +688,7 @@ export function Pages({
                 </h2>
                 <span className="badge">{workspace}</span>
               </header>
-              <Brief s={s} open={open} items={pending} />
+              <Brief key={workspace} s={s} open={open} items={pending} />
             </section>
             <Card title="Open tasks" open={() => go("Work")}>
               {active.length ? active.slice(0, 6).map(task) : <Empty />}
@@ -660,15 +714,61 @@ export function Pages({
     );
   if (page === "Settings")
     return <Settings {...{ s, workspace, open, save }} />;
-  function tree(parent: string): ReactNode {
-    return s.agents
-      .filter((a) => a.manager === parent && a.id !== parent)
-      .map((a) => (
-        <div className="tree" key={a.id}>
-          {agent(a)}
-          {tree(a.id)}
-        </div>
-      ));
+  function content() {
+    if (page === "Activity" && alternate)
+      return (
+        <ActivityHistory
+          key={workspace}
+          {...{ workspace, save, matches, event }}
+        />
+      );
+    if (page === "Work" && alternate) {
+      const tasks = s.tasks.filter(matches);
+      return (
+        <Pagination key={reset} total={tasks.length} label={t("Board")}>
+          {(start, end) => {
+            const visible = tasks.slice(start, end);
+            return (
+              <div className="kanban">
+                {["open", "claimed", "done"].map((status) => (
+                  <Card key={status} title={status}>
+                    {visible.filter((a) => a.status === status).map(task)}
+                  </Card>
+                ))}
+              </div>
+            );
+          }}
+        </Pagination>
+      );
+    }
+    if (page === "Organization" && alternate && !filter) {
+      const order = hierarchy(s.agents);
+      return (
+        <Pagination key={reset} total={order.length} label={t("Chart")}>
+          {(start, end) =>
+            list(
+              order.slice(start, end).map(({ agent: a, depth }) => (
+                <div
+                  className="tree"
+                  key={a.id}
+                  style={{
+                    marginInlineStart: "min(" + depth * 1.25 + "rem, 24%)",
+                  }}
+                >
+                  {agent(a)}
+                </div>
+              )),
+            )
+          }
+        </Pagination>
+      );
+    }
+    const source = entries(page);
+    return (
+      <Pagination key={reset} total={source.total} label={t(page)}>
+        {(start, end) => list(source.render(start, end))}
+      </Pagination>
+    );
   }
   return (
     <>
@@ -710,29 +810,7 @@ export function Pages({
           </Submit>
         </details>
       )}
-      {page === "Work" && alternate ? (
-        <div className="kanban">
-          {["open", "claimed", "done"].map((status) => (
-            <Card key={status} title={status}>
-              {s.tasks
-                .filter((a) => matches(a) && a.status === status)
-                .map(task)}
-            </Card>
-          ))}
-        </div>
-      ) : page === "Organization" && alternate && !filter ? (
-        <div className="surface">
-          {tree("")}
-          {!s.agents.some((a) => !a.manager) && tree("owner")}
-        </div>
-      ) : page === "Activity" && alternate ? (
-        <ActivityHistory
-          key={workspace}
-          {...{ workspace, save, matches, event }}
-        />
-      ) : (
-        list(entries(page))
-      )}
+      {content()}
     </>
   );
 }

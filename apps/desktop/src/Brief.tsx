@@ -3,6 +3,7 @@ import type { Snapshot } from "./api";
 import { stamp } from "./api";
 import type { Open, Panel } from "./navigation";
 import { useText } from "./i18n";
+import { combine, Pagination, rows } from "./Pagination";
 
 export type Decision = {
   panel: Panel;
@@ -108,6 +109,31 @@ export function Brief({
   const recent = s.events.filter(
     (e) => e.at * 1000 > Date.now() - 86400000,
   ).length;
+  const issues = combine([
+    rows(blocked, (a) => (
+      <button
+        className="row"
+        key={"task/" + a.id}
+        onClick={() => open({ kind: "work", record: a })}
+      >
+        <span>
+          {a.id} · {a.owner || t("Unassigned")}
+          <small>
+            {t("Dependencies")} · {a.dependencies}
+          </small>
+        </span>
+      </button>
+    )),
+    rows(failures, (r) => (
+      <button
+        className="row"
+        key={"run/" + r.id}
+        onClick={() => open({ kind: "run", record: r })}
+      >
+        {r.task} · {r.agent} · {stamp(r.created)}
+      </button>
+    )),
+  ]);
   return (
     <>
       <p>
@@ -131,29 +157,12 @@ export function Brief({
             &nbsp; {t("Failed runs")} · {failures.length}
             {missed && " / " + t("Schedule alert")}
           </summary>
-          {blocked.map((a) => (
-            <button
-              className="row"
-              key={a.id}
-              onClick={() => open({ kind: "work", record: a })}
-            >
-              <span>
-                {a.id} · {a.owner || t("Unassigned")}
-                <small>
-                  {t("Dependencies")} · {a.dependencies}
-                </small>
-              </span>
-            </button>
-          ))}
-          {failures.map((r) => (
-            <button
-              className="row"
-              key={r.id}
-              onClick={() => open({ kind: "run", record: r })}
-            >
-              {r.task} · {r.agent} · {stamp(r.created)}
-            </button>
-          ))}
+          <Pagination
+            label={t("Blocked work") + " · " + t("Failed runs")}
+            total={issues.total}
+          >
+            {issues.render}
+          </Pagination>
           {missed && (
             <button
               className="row"

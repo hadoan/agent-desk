@@ -547,6 +547,14 @@ Budget|Budget|Ngân sách
 Backup|Sicherung|Sao lưu
 Diagnostics|Diagnose|Chẩn đoán
 Filter|Filtern|Lọc
+Pagination|Seitennavigation|Phân trang
+Page|Seite|Trang
+Page number|Seitennummer|Số trang
+Go to page|Zur Seite|Đến trang
+of|von|trên
+Previous page|Vorherige Seite|Trang trước
+Next page|Nächste Seite|Trang sau
+Back to page controls|Zurück zur Seitennavigation|Quay lại điều khiển phân trang
 List|Liste|Danh sách
 Board|Tafel|Bảng
 Chart|Diagramm|Sơ đồ
