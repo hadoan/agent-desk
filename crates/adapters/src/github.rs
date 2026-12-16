@@ -1,5 +1,6 @@
 //! Optional GitHub adapter. This is intentionally outside desktop IPC.
 //! The caller is responsible for durable grants, receipts and reconciliation.
+pub mod handoff;
 use crate::{
     git::DraftRegistry,
     process::{exchange, read_limited},

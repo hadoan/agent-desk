@@ -307,3 +307,58 @@ describe("local engineering approval", () => {
     expect(invoke).not.toHaveBeenCalled();
   });
 });
+
+it("never marks an ambiguous handoff for a second attempt", async () => {
+  const initial = {
+    ...ticket,
+    status: "committed",
+    receipt: "b".repeat(40),
+    handoff: {
+      version: 4,
+      target: {
+        account: "fixture",
+        repository: "example/product",
+        repository_id: "123",
+        issue: "14",
+        branch: "desk/ticket-14",
+        head: "b".repeat(40),
+        base: "a".repeat(40),
+        base_branch: "main",
+        project: null,
+      },
+      status: "escalate",
+      next: null,
+      pending: "draft",
+      reason: "outcome_unknown",
+      pull: "",
+      item: "",
+      linked: false,
+      expires: 0,
+      fingerprint: "",
+    },
+  };
+  const { user, save, select } = fixture(initial);
+  await select();
+  await user.click(screen.getByText("Manual GitHub follow-up"));
+  expect(await screen.findByRole("alert")).toBeTruthy();
+  expect(
+    screen.queryByRole("button", { name: "Reserve manual follow-up" }),
+  ).toBeNull();
+  await user.click(
+    screen.getByRole("button", {
+      name: "Outcome uncertain or multiple matches",
+    }),
+  );
+  expect(save).toHaveBeenCalledOnce();
+  expect(save).toHaveBeenCalledWith(
+    "git-handoff",
+    expect.objectContaining({
+      task: task.id,
+      phase: "observe",
+      version: "4",
+      head: initial.receipt,
+    }),
+  );
+  expect(JSON.parse(save.mock.calls[0][1].observation).complete).toBe(false);
+  expect(invoke).not.toHaveBeenCalled();
+});

@@ -119,6 +119,7 @@ fn allowed(action: &str) -> bool {
             | "git-diff"
             | "git-commit"
             | "git-reconcile"
+            | "git-handoff"
             | "spend-entry"
             | "spend-view"
             | "spend-config"

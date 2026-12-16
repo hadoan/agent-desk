@@ -218,3 +218,7 @@ Windows native runs now journal the stage, image and profile under the private d
 ## Windows lifecycle safeguards · P10 / AD-11, AD-13, AD-14
 
 scripts/release-test.ps1 -SelfTest and -Inspect passed on the prior 0.1.0 artifacts with both PowerShell 7 and Windows PowerShell 5.1. A guarded attended guest harness verifies installation, relaunch, optional earlier-version upgrade and data preservation across uninstall. CI now covers the offline guards, metadata, artifact path and lockfile checks. No disposable Windows Sandbox, VM command or earlier distinct version is available here. No actual installation, upgrade or uninstallation occurred. Hosted CI remains unverified. See docs/release-test.md.
+
+## GitHub handoff reconciliation · P7 / AD-08
+
+A committed local ticket now supports explicit operator observations of draft PRs, private Project linkage and issue items. The persistent record pins destination and SHA, scopes each manual reservation, checks for conflicts and blocks repeats after uncertain results. See docs/git.md. Engine SQLite restart and ownership checks, local bare Git integration, handoff fixtures, nine Engineering UI tests, Clippy, TypeScript and ESLint passed. Server state was simulated or attested. No real GitHub credentials, network queries or remote writes were used.

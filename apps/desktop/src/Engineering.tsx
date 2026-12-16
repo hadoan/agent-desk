@@ -10,6 +10,7 @@ import { call, values, type Save, type Snapshot } from "./api";
 import type { Task } from "./generated";
 import { Alert, Card, Field, Json } from "./ui";
 import { Locale, useText } from "./i18n";
+import { GitHandoff, type Handoff } from "./GitHandoff";
 
 interface Ticket {
   task: string;
@@ -30,6 +31,7 @@ interface Ticket {
   receipt: string;
   started?: number;
   reviewer?: string;
+  handoff?: Handoff;
 }
 type Props = { s: Snapshot; workspace: string; save: Save };
 type TicketProps = { ticket: Ticket; save: Save; workspace: string };
@@ -571,6 +573,15 @@ function TicketDetails({
         )}
         <p>{t("Successful check evidence")}</p>
         <Json value={ticket.evidence} />
+        {eligible && (
+          <GitHandoff
+            key={ticket.handoff?.version ?? 0}
+            record={ticket.handoff}
+            task={ticket.task}
+            head={ticket.receipt}
+            save={save}
+          />
+        )}
       </>
     );
   else if (!eligible)

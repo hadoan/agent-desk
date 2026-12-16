@@ -3,6 +3,7 @@
 //! the existing worktree. No external operation is replayed automatically.
 use super::*;
 use adapters::git;
+use adapters::github::handoff::{Journal, Observation, Project, Status, Target};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
@@ -34,10 +35,15 @@ struct Ticket {
     revision: String,
     started: i64,
     reviewer: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    handoff: Option<Journal>,
 }
 impl Projects {
     pub fn freeze(&mut self) {
         for ticket in &mut self.tickets {
+            if let Some(record) = &mut ticket.handoff {
+                record.freeze()
+            }
             ticket.fingerprint.clear();
             ticket.expires = 0;
         }
@@ -48,6 +54,73 @@ impl Projects {
     }
 }
 impl Ticket {
+    fn handoff(&mut self, scope: &str, args: &Args, now: i64) -> Answer<()> {
+        if self.status != "committed" || self.receipt != required(args, "head")? {
+            return Err("select the exact local commit".into());
+        }
+        let version = self.handoff.as_ref().map_or(0, |h| h.version);
+        if required(args, "version")? != version.to_string() {
+            return Err("refresh handoff evidence".into());
+        }
+        let ticket = self.open()?;
+        if ticket.reconcile(&self.tree)?.as_deref() != Some(&self.receipt) {
+            return Err("local head changed".into());
+        }
+        match required(args, "phase")? {
+            "pin" if self.handoff.is_none() => {
+                let project =
+                    if get(args, "project").is_empty() && get(args, "project_id").is_empty() {
+                        None
+                    } else {
+                        Some(Project {
+                            number: required(args, "project")?.into(),
+                            node: required(args, "project_id")?.into(),
+                        })
+                    };
+                let base_branch = git::inspect(Path::new(&self.path))?["branch"]
+                    .as_str()
+                    .ok_or("missing base branch")?
+                    .into();
+                self.handoff = Some(Journal::new(Target {
+                    account: required(args, "account")?.into(),
+                    repository: required(args, "repository")?.into(),
+                    repository_id: required(args, "repository_id")?.into(),
+                    issue: self.issue.clone(),
+                    branch: self.branch.clone(),
+                    head: self.receipt.clone(),
+                    base: self.base.clone(),
+                    base_branch,
+                    project,
+                })?);
+            }
+            "unpin"
+                if self
+                    .handoff
+                    .as_ref()
+                    .is_some_and(|h| h.status == Status::Check) =>
+            {
+                self.handoff = None;
+            }
+            "observe" => {
+                let evidence: Observation = serde_json::from_str(required(args, "observation")?)
+                    .map_err(|_| "invalid handoff evidence")?;
+                self.handoff
+                    .as_mut()
+                    .ok_or("pin the handoff first")?
+                    .observe(scope, &evidence, now)?;
+            }
+            "mark" => {
+                self.handoff.as_mut().ok_or("pin the handoff first")?.mark(
+                    scope,
+                    required(args, "fingerprint")?,
+                    now,
+                )?;
+            }
+            _ => return Err("unsupported handoff phase".into()),
+        }
+        Ok(())
+    }
+
     fn seal(&mut self, scope: &str, time: i64) -> Answer<()> {
         self.scope = scope.into();
         self.revision = uid();
@@ -235,6 +308,20 @@ impl Desk {
         let mut item = existing.ok_or("plan a ticket first")?;
         if item.agent != work.owner {
             return Err("ticket belongs to another claimant".into());
+        }
+        if action == "git-handoff" {
+            let fields = args.clone();
+            let operation = format!("git-handoff-{}", required(args, "phase")?);
+            let updated = tokio::task::spawn_blocking(move || {
+                item.handoff(&scope, &fields, time)?;
+                Ok::<_, String>(item)
+            })
+            .await
+            .map_err(err)??;
+            company.engineering.put(&updated);
+            self.save(w, v, &mut company, &operation, "owner", time)
+                .await?;
+            return Ok(json!(updated.handoff));
         }
         if action == "git-diff"
             && get(args, "list") == "true"
@@ -498,6 +585,49 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(found["receipt"], receipt["receipt"]);
+        let head = found["receipt"].as_str().unwrap();
+        let handoff = |phase: &str, version: &str, other: &[(&str, &str)]| {
+            let mut fields = vec![
+                ("task", "DEMO-1"),
+                ("head", head),
+                ("version", version),
+                ("phase", phase),
+            ];
+            fields.extend_from_slice(other);
+            request("git-handoff", &fields)
+        };
+        let pin = handoff(
+            "pin",
+            "0",
+            &[
+                ("repository", "example/project"),
+                ("account", "fixture"),
+                ("repository_id", "42"),
+            ],
+        );
+        assert!(reopened.as_member(pin.clone(), "cpo").await.is_err());
+        let initial = reopened.call(pin).await.unwrap();
+        assert_eq!(initial["status"], "check");
+        let evidence=json!({"target":initial["target"],"complete":true,"may_write":true,"issue_open":true,"pulls":[],"board":null}).to_string();
+        let preview = reopened
+            .call(handoff("observe", "1", &[("observation", &evidence)]))
+            .await
+            .unwrap();
+        let mark = handoff(
+            "mark",
+            "2",
+            &[("fingerprint", preview["fingerprint"].as_str().unwrap())],
+        );
+        let pending = reopened.call(mark.clone()).await.unwrap();
+        assert_eq!(pending["status"], "pending");
+        let db = Desk::at(base.join("data"), || 1235).await.unwrap();
+        assert!(db.call(mark).await.is_err());
+        let unknown = db
+            .call(handoff("observe", "3", &[("observation", &evidence)]))
+            .await
+            .unwrap();
+        assert_eq!(unknown["reason"], "outcome_unknown");
+        assert_eq!(unknown["pending"], "draft");
     }
 
     #[test]

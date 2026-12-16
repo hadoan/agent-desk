@@ -19,6 +19,7 @@ The CLI uses `agentdesk --workspace <workspace> action <action> field=value`. Qu
 | `git-diff` | `task` | Check and display the current approved candidate |
 | `git-commit` | `task`, staged ticket `fingerprint` | Approve the exact tree and evidence, create one local commit and return its hash as `receipt` |
 | `git-reconcile` | `task` | Inspect an interrupted operation after two minutes without repeating it |
+| `git-handoff` | `task`, `head`, `version`, `phase` and the fields below | Compare manually supplied GitHub evidence with a local commit. No network access |
 
 After checkout, edit the linked worktree manually and run the authorized checks independently. Evidence is an owner attestation. Agent Desk never executes a test command from the ticket. Select **List changes** and check the files to include, or enter one relative path per line. Review every hunk before committing. Stage again after changes. The tool preserves unrelated unstaged edits and rejects unrelated staged changes. Resolve conflicting index entries yourself before retrying.
 
@@ -45,6 +46,26 @@ The first two steps below support the workspace workflow. Delivery to a bare rem
 
 The adapter assumes trusted directories, Git installation, repository configuration and ACLs. The process runner clears inherited credentials, restricts Git protocols to file transport, suppresses interactive prompts and bounds individual processes and outputs. A Windows Job Object provides process lifetime management. These measures are insufficient to execute arbitrary untrusted repositories safely.
 
+## Offline PR and private Project follow-up
+
+On a committed ticket with an active claimant, open **Manual GitHub follow-up**. The app never contacts GitHub in this flow. Evidence comes from the operator, and a recorded match means a local attestation only. Use an independently authorized browser session to check the actual host, repository ID, account, open issue, branch, exact base and ticket commits. Keep account tokens outside Agent Desk. Check every PR for the source branch, including closed ones. When lookup fails, choose **Outcome uncertain or multiple matches**. An unavailable inventory is never treated as proof of absence.
+
+1. Pin the account login, exact owner/repository and decimal repository ID. Optionally pin an existing private GitHub Project owned by the same account or organization as the repository, using its number and node ID. Inspect the pinned target and correct any mistakes before entering evidence.
+2. Enter both remote commit hashes and the observed PR state. A match requires one open draft on the exact branch and base, with a canonical URL of the form `https://github.com/<owner>/<repository>/pull/<number>`. For a private Project check write rights, visibility, repository linkage and all matching items for that issue. A private Project must stay private.
+3. If an operation is missing, review the exact target and reserve one manual follow-up. The local reservation expires for approval after 15 minutes. An accepted reservation remains pending until evidence resolves it. The possible operations, in order, are creating the draft PR, linking the repository to the Project and adding the issue. Each has a separate fingerprint and reservation. Approval does not publish any content or grant network access.
+4. Compare fresh evidence after the human action. A missing result after reservation, duplicate match, changed target, lost access or conflicting receipt requires human investigation. No retry is offered while an outcome is uncertain. A restored journal requires complete positive evidence before the record can be reconciled. Preserve the worktree until the review finishes.
+
+The CLI accepts the same local-only workflow through `action git-handoff --stdin`. Every field is a string. Use the committed task ID, exact local commit hash as `head`, and the current journal `version` from `action state`. Use version `0` for the first pin.
+
+| Phase | Additional fields |
+|---|---|
+| `pin` | `account`, `repository`, `repository_id`, optionally both `project` and `project_id` |
+| `unpin` | Available before the first observation only |
+| `observe` | `observation` as JSON text containing the observed target, inventory completeness, authority, issue status, matching drafts and optional board state |
+| `mark` | Current `fingerprint` after reviewing the exact operation |
+
+The [observation schema](../crates/adapters/src/github/handoff.rs) rejects unexpected fields. The [fixture transport](../crates/adapters/tests/github_handoff.rs) exercises uncertain results and conflicting records. The adapter checks only the evidence presented. It cannot verify external identities, detect omissions, prevent independent actions elsewhere or create a missing Project.
+
 ## GitHub adapter status
 
 `github::Connection` is an opt-in library integration with [GitHub CLI](https://cli.github.com/manual/gh_api). It checks the approved native executable digest and current login, queries a repository and lists open issues and PRs. A separately confirmed operation can create a private personal repository with a complete account inventory of fewer than 100 names. The draft registry checks permissions, repository identity, expected base and existing remote ticket head against the [pull request API](https://docs.github.com/en/rest/pulls/pulls). It requests exact payload confirmation before draft creation. The operator must independently verify access, issue identity and branch publication. No network Git push, Projects automation or PR updates are exposed. A missing login or ambiguous response requires human review in the browser.
@@ -57,6 +78,7 @@ These live operations have no desktop or CLI binding. Before enabling them, add 
 cargo test --locked -p engine --lib engineering:: -- --nocapture
 cargo test --locked -p adapters --lib git::tests
 cargo test --locked -p adapters --test tickets -- --nocapture
+cargo test --locked -p adapters --test github_handoff
 ```
 
 The test creates synthetic data under a Unicode temporary path with spaces. It preserves a dirty primary checkout, checks exclusive branch ownership, rejects a failed check and stale tree, delivers distinct product and engineering changes to a local bare repository, and simulates a lost response after draft creation. It checks exactly one draft per ticket. The simulated registry does not establish live GitHub readiness.

@@ -220,7 +220,7 @@ impl Desk {
                     .await;
             }
             "git-plan" | "git-checkout" | "git-stage" | "git-diff" | "git-commit"
-            | "git-reconcile"
+            | "git-reconcile" | "git-handoff"
                 if actor == "owner" =>
             {
                 return self.engineering(&w, state, v, &a, &args, time).await;

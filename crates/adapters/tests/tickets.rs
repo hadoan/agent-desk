@@ -1,20 +1,52 @@
 use adapters::git::{self, DraftRegistry, Ticket};
-use std::{collections::HashMap, fs, path::Path, process::Command};
+use adapters::github::handoff::{Action, Journal, Observation, Pull, Status, Target};
+use std::{cell::RefCell, collections::HashMap, fs, path::Path, process::Command};
 
 #[derive(Default)]
 struct LostResponse {
     drafts: HashMap<String, String>,
     requests: usize,
+    handoff: RefCell<Option<Journal>>,
 }
 impl DraftRegistry for LostResponse {
     fn find(&self, branch: &str, head: &str) -> Result<Option<String>, String> {
-        match self.drafts.get(branch) {
-            Some(h) if h == head => Ok(Some(format!("fixture/{branch}"))),
-            Some(_) => Err("conflict".into()),
-            None => Ok(None),
+        let mut current = self.handoff.borrow_mut();
+        let journal = current.as_mut().unwrap();
+        assert_eq!(journal.target.head, head);
+        assert_eq!(journal.target.branch, branch);
+        let observed = Observation {
+            target: journal.target.clone(),
+            complete: true,
+            may_write: true,
+            issue_open: true,
+            board: None,
+            pulls: self
+                .drafts
+                .get(branch)
+                .map(|h| Pull {
+                    url: format!(
+                        "https://github.com/example/fixture/pull/{}",
+                        journal.target.issue
+                    ),
+                    head: h.clone(),
+                    base: journal.target.base.clone(),
+                    open: true,
+                    draft: true,
+                })
+                .into_iter()
+                .collect(),
+        };
+        journal.observe("test", &observed, 42)?;
+        match journal.status {
+            Status::Recorded => Ok(Some(journal.pull.clone())),
+            Status::Preview => Ok(None),
+            _ => Err("human review required".into()),
         }
     }
     fn create(&mut self, _issue: u64, branch: &str, head: &str) -> Result<(), String> {
+        let journal = self.handoff.get_mut().as_mut().unwrap();
+        let fingerprint = journal.fingerprint.clone();
+        assert_eq!(journal.mark("test", &fingerprint, 42)?, Action::Draft);
         self.requests += 1;
         self.drafts.insert(branch.into(), head.into());
         Err("lost_response".into())
@@ -93,6 +125,20 @@ fn ad08_local_tickets_preserve_dirty_primary_and_reconcile() {
         assert!(ticket.deliver_local(&bare, start).is_err());
         ticket.deliver_local(&bare, &approved).unwrap();
         ticket.deliver_local(&bare, &approved).unwrap();
+        registry.handoff.replace(Some(
+            Journal::new(Target {
+                account: "fixture".into(),
+                repository: "example/fixture".into(),
+                repository_id: "11".into(),
+                issue: number.to_string(),
+                branch: format!("desk/ticket-{number}"),
+                head: approved.clone(),
+                base_branch: "main".into(),
+                base: start.into(),
+                project: None,
+            })
+            .unwrap(),
+        ));
         let receipt = ticket.draft(&mut registry, &approved).unwrap();
         assert_eq!(ticket.draft(&mut registry, &approved).unwrap(), receipt);
     }
