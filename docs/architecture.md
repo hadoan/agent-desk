@@ -40,6 +40,16 @@ Skills describe procedures. Text-only execution rejects requested tool permissio
 
 The OS account owns personal state. Changing a role title cannot create a verified reviewer. Team devices use individually enrolled credentials and explicit server-side grants. The Windows client reads a device-specific generic credential and trusts only a manually provisioned public certificate for TLS on loopback. Membership is checked again for each action. A team deployment uses a separate root. See team.md. Future multi-host operation requires authenticated TLS, server-side time and PostgreSQL transactions replacing the SQLite store. Keep dispatch and outbox ownership on that server. Future SSO, mobile, hosted web and registry clients should negotiate the versioned API without receiving local device paths or secrets.
 
+## ADR 5 · Local search and incremental reads
+
+The engine builds a search index lazily from the redacted owner projection. The desktop, CLI and broker share the [window protocol](commands.md#indexed-workspace-reads). This keeps a second copy of private note text off disk. Search never opens imported skill files, starts a provider or sends input outside the local command path. Team clients cannot use the owner projection.
+
+The token represents a workspace, SQLite version, UTC billing month and projection size. It conveys freshness only. Every read still passes actor checks. The store verifies the version before and after each window read. The first request after a write rebuilds the projection. Earlier readers may finish computing against an immutable snapshot, but a conflicting writer forces a refresh. One projection is retained per engine, with extra references only while requests are in flight.
+
+The dashboard carries totals and selected records. Lists request a particular range, and record editors request their related evidence. The client joins parts before displaying results. An editor keeps the note revision or manual review evidence it opened. Background reads cannot replace an owner's in-progress edits with a newer version. A generation change drops obsolete list requests. Settings and editors needing complete cross-collection joins retain the original paged read.
+
+The index accelerates selective searches and reduces transfers. The full aggregate still determines cold-read and write costs. Benchmark a realistic edit workload before introducing durable derived indexes. Any future persistent index needs its own retention, redaction, restore and corruption-recovery tests.
+
 ## Upgrade strategy
 
 Back up before changing versions. Use forward SQLx migrations, preserve earlier migration checksums and test an isolated copy. For downgrade, stop all clients and restore a private copy taken with the older binary into a fresh root. Do not mix a database with WAL files from a different version.
