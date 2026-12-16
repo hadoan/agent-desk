@@ -1,25 +1,27 @@
 use super::*;
 #[cfg(windows)]
-fn credential(device: &str) -> Answer<zeroize::Zeroizing<String>> {
+pub(crate) fn credential(target: &str, team: bool) -> Answer<zeroize::Zeroizing<String>> {
     use windows_sys::Win32::Security::Credentials::{CRED_TYPE_GENERIC, CredFree, CredReadW};
     use zeroize::Zeroizing;
-    let target = format!("AgentDesk/team/{device}\0")
-        .encode_utf16()
-        .collect::<Vec<_>>();
+    let target = format!("{target}\0").encode_utf16().collect::<Vec<_>>();
     let mut entry = std::ptr::null_mut();
     // SAFETY: target is terminated and the result belongs to CredFree. Read
-    // only a 36-character UTF-16 device secret, never a user-selected target.
+    // only an internal team UUID or a bounded UTF-16 MCP bearer credential.
     unsafe {
         if CredReadW(target.as_ptr(), CRED_TYPE_GENERIC, 0, &mut entry) == 0 {
             return Err("device credential unavailable".into());
         }
-        let result = if (*entry).CredentialBlobSize == 72 && !(*entry).CredentialBlob.is_null() {
-            let raw = std::slice::from_raw_parts((*entry).CredentialBlob, 72);
-            let mut wide = Zeroizing::new([0u16; 36]);
+        let size = (*entry).CredentialBlobSize as usize;
+        let result = if ((team && size == 72)
+            || (!team && (2..=4096).contains(&size) && size.is_multiple_of(2)))
+            && !(*entry).CredentialBlob.is_null()
+        {
+            let raw = std::slice::from_raw_parts((*entry).CredentialBlob, size);
+            let mut wide = Zeroizing::new(vec![0u16; size / 2]);
             for (i, pair) in raw.chunks_exact(2).enumerate() {
                 wide[i] = u16::from_le_bytes([pair[0], pair[1]])
             }
-            String::from_utf16(&*wide).ok().map(Zeroizing::new)
+            String::from_utf16(&wide).ok().map(Zeroizing::new)
         } else {
             None
         };
@@ -28,7 +30,7 @@ fn credential(device: &str) -> Answer<zeroize::Zeroizing<String>> {
     }
 }
 #[cfg(not(windows))]
-fn credential(_: &str) -> Answer<zeroize::Zeroizing<String>> {
+pub(crate) fn credential(_: &str, _: bool) -> Answer<zeroize::Zeroizing<String>> {
     Err("Windows Credential Manager required".into())
 }
 impl Desk {
@@ -48,7 +50,7 @@ impl Desk {
         let cert = tokio::fs::read(path)
             .await
             .map_err(|_| "cannot read team certificate")?;
-        let secret = credential(&device)?;
+        let secret = credential(&format!("AgentDesk/team/{device}"), true)?;
         team_client::call(&device, &secret, &args, &cert).await
     }
 }

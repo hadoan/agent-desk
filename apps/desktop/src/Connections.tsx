@@ -2,6 +2,7 @@ import { useContext, useEffect, useRef, useState } from "react";
 import { call, type Save, type Snapshot } from "./api";
 import { Card, Field, Json, Alert } from "./ui";
 import { Submit } from "./Editor";
+import { Mcp } from "./Mcp";
 import { Locale, useText } from "./i18n";
 import type { Run, Schedule } from "./generated";
 type Props = { s: Snapshot; workspace: string; save: Save };
@@ -102,6 +103,7 @@ export function Connections({ s, workspace, save }: Props) {
         </div>
       ))}
       <LocalSlots {...{ s, workspace, save }} />
+      <Mcp {...{s,workspace}}/>
       <details>
         <summary>{t("Identify CLI executable")}</summary>
         <Submit action="identify-cli" save={save} label="Preview">

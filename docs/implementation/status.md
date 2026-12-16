@@ -150,3 +150,7 @@ Migration 4 adds bounded display windows, pagination, private JSON export, confi
 ## Two-week reporting · P8 / AD-09
 
 Outbox compares two consecutive fourteen-day periods using delivery receipts and explicit owner observations. Coverage distinguishes unknowns from zeros. Corrections preserve original receipt and copy. Two marketing tests, a SQLite pilot test and 14 frontend tests passed, with Clippy, TypeScript and ESLint. No recipients or external services were contacted. See docs/pilot.md.
+
+## Scoped MCP echo · P4 / AD-04, AD-06, AD-10
+
+An optional private administrator profile selects one HTTPS domain per workspace. The owner must review exact echo text, cost and destination. Network requests require a scoped Windows credential. A hard budget blocks unknown charges. The adapter checks server identity and schema, bounded JSON, IPv4 routing and fresh authorization. Offline tests passed for bad domains, changed text or server, task restriction, public address filters, stdio echo, descendant cancellation and 16 mocked UI cases. Strict Clippy passed. Real network and Credential Manager usage remain unverified. Read docs/mcp.md before setup.

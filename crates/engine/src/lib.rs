@@ -7,6 +7,7 @@ mod domain;
 mod engineering;
 mod execution;
 mod knowledge;
+mod mcp;
 mod memory;
 mod spend;
 mod store;
@@ -230,6 +231,9 @@ impl Desk {
                 return tokio::task::spawn_blocking(move || connections::identify(&args))
                     .await
                     .map_err(err)?;
+            }
+            "mcp-profile" | "mcp-preview" | "mcp-echo" if actor == "owner" => {
+                return self.mcp(&w, state, v, &a, &args, time).await;
             }
             "local-slot-preview" => return state.slot_preview(&args, time),
             "local-slot-grant" | "local-slot-revoke" if actor == "owner" => {

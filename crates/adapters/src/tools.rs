@@ -196,6 +196,9 @@ fn verify_echo(result: &Value) -> Outcome<()> {
     let mut echo = tools.iter().filter(|v| v["name"] == "echo");
     let schema = &echo.next().ok_or("missing_tool")?["inputSchema"];
     if echo.next().is_some()
+        || schema["properties"]
+            .as_object()
+            .is_none_or(|p| p.len() != 1)
         || schema["type"] != "object"
         || schema["properties"]["text"]["type"] != "string"
         || schema["required"] != json!(["text"])
@@ -211,6 +214,20 @@ fn check_echo(result: &Value, text: &str) -> Outcome<String> {
     Ok(text.into())
 }
 
+// Permit ordinary public IPv4 unicast only. The operator must independently
+// vet server ownership, routing, authentication and the allowed data scope.
+fn public_v4(ip: std::net::Ipv4Addr) -> bool {
+    let [a, b, c, _] = ip.octets();
+    !(ip.is_loopback()
+        || ip.is_link_local()
+        || ip.is_private()
+        || ip.is_documentation()
+        || a == 0
+        || a >= 224
+        || a == 100 && (64..=127).contains(&b)
+        || a == 198 && (18..=19).contains(&b)
+        || a == 192 && ((b == 0 && c == 0) || (b == 88 && c == 99)))
+}
 /// Stateless, single-response JSON profile of MCP Streamable HTTP. A trusted
 /// operator pins a TLS endpoint and token for this exact server.
 pub async fn remote_echo(
@@ -218,7 +235,7 @@ pub async fn remote_echo(
     server: &str,
     token: &str,
     text: &str,
-    allow: impl FnOnce(&str, &str) -> bool,
+    allow: impl Future<Output = bool>,
 ) -> Outcome<String> {
     let url = reqwest::Url::parse(endpoint).map_err(|_| "url")?;
     if url.scheme() != "https"
@@ -231,7 +248,31 @@ pub async fn remote_echo(
     {
         return Err("invalid_server".into());
     }
+    let text = bounded(text)?;
+    let domain = url.domain().ok_or("missing domain")?;
+    if url.port().is_some() || url.path() != "/mcp" {
+        return Err("invalid_server".into());
+    }
+    let started = tokio::time::Instant::now();
+    let addresses = tokio::time::timeout(
+        Duration::from_secs(3),
+        tokio::net::lookup_host((domain, 443)),
+    )
+    .await
+    .map_err(|_| "timeout")?
+    .map_err(|_| "dns")?;
+    let ipv4 = addresses.filter(|a| a.is_ipv4()).collect::<Vec<_>>();
+    if ipv4.is_empty()
+        || !ipv4
+            .iter()
+            .all(|a| matches!(a.ip(),std::net::IpAddr::V4(ip) if public_v4(ip)))
+    {
+        return Err("unsupported destination".into());
+    }
     let client = reqwest::Client::builder()
+        .resolve_to_addrs(domain, &ipv4)
+        .https_only(true)
+        .retry(reqwest::retry::never())
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
         .build()
@@ -251,7 +292,14 @@ pub async fn remote_echo(
             if body.get("id").is_none() && reply.status() == 202 {
                 return Ok(Value::Null);
             }
-            if reply.status() != 200 {
+            if reply.status() != 200
+                || reply
+                    .headers()
+                    .get("content-type")
+                    .and_then(|v| v.to_str().ok())
+                    .and_then(|v| v.split(';').next())
+                    .is_none_or(|v| !v.trim().eq_ignore_ascii_case("application/json"))
+            {
                 return Err("server_error".to_string());
             }
             let mut buf = vec![];
@@ -267,12 +315,11 @@ pub async fn remote_echo(
             )
         }
     };
-    let text = bounded(text)?;
-    tokio::time::timeout(Duration::from_secs(15), async {
+    tokio::time::timeout_at(started + Duration::from_secs(15), async {
         ready(&request(init()).await?, server)?;
         request(initialized()).await?;
         verify_echo(&request(list()).await?)?;
-        if !allow(endpoint, &text) {
+        if !allow.await {
             return Err("denied".into());
         }
         check_echo(&request(call(&text)).await?, &text)
@@ -289,6 +336,24 @@ mod tests {
         thread,
         time::Instant,
     };
+    #[test]
+    fn only_public_v4_mcp_targets() {
+        for ip in [
+            "127.0.0.1",
+            "0.1.1.1",
+            "10.0.0.1",
+            "169.254.1.3",
+            "192.0.2.1",
+            "192.168.1.1",
+            "100.64.2.3",
+            "198.18.0.1",
+            "224.2.2.2",
+            "255.255.255.255",
+        ] {
+            assert!(!public_v4(ip.parse().unwrap()))
+        }
+        assert!(public_v4("8.8.8.8".parse().unwrap()));
+    }
     #[test]
     fn stdio_echo_custom_and_cancel_tree() {
         let dir = tempfile::Builder::new()

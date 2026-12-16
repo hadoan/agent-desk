@@ -23,10 +23,12 @@ pub enum Capability {
     Git,
     #[serde(rename = "Supervised drafting")]
     Supervised,
+    #[serde(rename = "MCP echo")]
+    Echo,
 }
 use Capability::*;
-const ALL: [Capability; 9] = [
-    Demo, Manual, Schedule, Shared, Role, Approve, Receipt, Git, Supervised,
+const ALL: [Capability; 10] = [
+    Demo, Manual, Schedule, Shared, Role, Approve, Receipt, Git, Supervised, Echo,
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -139,7 +141,7 @@ impl Company {
                         Manual => run.runtime == "manual",
                         Demo => run.runtime != "manual",
                         Schedule => self.scheduled.contains(&run.id),
-                        Git => false,
+                        Git | Echo => false,
                         Supervised => self.transmissions.contains_key(&run.id),
                         _ => true,
                     };

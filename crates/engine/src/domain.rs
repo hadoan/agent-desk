@@ -27,6 +27,7 @@ pub struct Company {
     pub context_notes: BTreeMap<String, BTreeMap<String, u32>>,
     pub engineering: crate::engineering::Projects,
     pub ledger: crate::spend::Ledger,
+    pub tool_receipts: BTreeMap<String, Value>,
     pub slot_epoch: String,
     pub local_slots: BTreeMap<String, crate::connections::Slot>,
     pub connections: BTreeMap<String, crate::connections::Connection>,
@@ -172,6 +173,7 @@ impl Company {
         v["retention"] = json!(self.retention);
         v["note_versions"] = json!(self.note_versions);
         v["engineering"] = json!(self.engineering);
+        v["toolReceipts"] = json!(self.tool_receipts);
         v["localGrants"] = self.slot_view();
         v["connections"] = json!(self.connections);
         v["transmissions"] = json!(self.transmissions);
