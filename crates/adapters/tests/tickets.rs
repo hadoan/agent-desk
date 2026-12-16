@@ -2,6 +2,10 @@ use adapters::git::{self, DraftRegistry, Ticket};
 use adapters::github::handoff::{Action, Journal, Observation, Pull, Status, Target};
 use std::{cell::RefCell, collections::HashMap, fs, path::Path, process::Command};
 
+#[cfg(test)]
+#[path = "fixtures/github_http.rs"]
+mod github_http;
+
 #[derive(Default)]
 struct LostResponse {
     drafts: HashMap<String, String>,
@@ -53,6 +57,9 @@ impl DraftRegistry for LostResponse {
     }
 }
 fn run(root: &Path, args: &[&str]) {
+    git_output(root, args);
+}
+fn git_output(root: &Path, args: &[&str]) -> Vec<u8> {
     let mut command = Command::new("git");
     for (name, _) in std::env::vars_os() {
         if name
@@ -79,7 +86,8 @@ fn run(root: &Path, args: &[&str]) {
         "{} {:?}",
         String::from_utf8_lossy(&result.stderr),
         args
-    )
+    );
+    result.stdout
 }
 
 #[test]

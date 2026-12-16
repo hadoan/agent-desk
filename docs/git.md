@@ -82,3 +82,7 @@ cargo test --locked -p adapters --test github_handoff
 ```
 
 The test creates synthetic data under a Unicode temporary path with spaces. It preserves a dirty primary checkout, checks exclusive branch ownership, rejects a failed check and stale tree, delivers distinct product and engineering changes to a local bare repository, and simulates a lost response after draft creation. It checks exactly one draft per ticket. The simulated registry does not establish live GitHub readiness.
+
+### Offline draft adapter check
+
+Run `cargo test --locked -p adapters --test tickets github_http` for the HTTP fixture. It binds a temporary loopback listener and compiles a test-only stand-in for gh. Real Git commits and refs drive the fake responses. A lost response requires reconciliation. Never repeat a create from a new session without first consulting durable intent and authoritative evidence. This fixture does not test vendor login, filters or a live deployment.

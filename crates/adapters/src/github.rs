@@ -8,6 +8,7 @@ use crate::{
 };
 use serde_json::{Value, json};
 use std::{
+    collections::BTreeSet,
     io::Write,
     path::{Path, PathBuf},
     process::Command,
@@ -115,14 +116,16 @@ impl Connection {
             return Err("invalid_repository".into());
         }
         self.verify()?;
-        let repo = self.api(
+        let mut repo = self.api(
             &format!("repos/{owner}/{name}"),
             None,
-            "{id:(.id|tostring),full_name,private,default_branch,permissions,archived}",
+            "{id,full_name,private,default_branch,permissions,archived}",
         )?;
-        if repo["full_name"] != format!("{owner}/{name}") || !repo["id"].is_string() {
+        let id = repository_id(&repo).ok_or("missing_id")?;
+        if repo["full_name"] != format!("{owner}/{name}") {
             return Err("target_mismatch".into());
         }
+        repo["id"] = Value::String(id);
         Ok(repo)
     }
 
@@ -207,6 +210,7 @@ impl Connection {
             base: base.to_owned(),
             base_sha: base_sha.into(),
             confirm,
+            attempted: BTreeSet::new(),
         })
     }
 }
@@ -219,6 +223,18 @@ pub struct Drafts<'a, F> {
     base: String,
     base_sha: String,
     confirm: F,
+    // A caller must also persist its intent before submitting. Retain the
+    // session fence even if a later listing temporarily omits the draft.
+    attempted: BTreeSet<String>,
+}
+fn repository_id(repo: &Value) -> Option<String> {
+    repo["id"]
+        .as_u64()
+        .filter(|id| *id > 0)
+        .map(|id| id.to_string())
+}
+fn draft_payload(issue: &str, branch: &str, base: &str) -> Value {
+    json!({"draft":true,"base":base,"head":branch,"title":format!("Review ticket #{issue}"),"body":format!("Refs #{issue}\n\nReview scope, evidence and tests before approval.")})
 }
 impl<F> Drafts<'_, F> {
     fn verify(&self, branch: &str, head: &str) -> Outcome<String> {
@@ -226,7 +242,7 @@ impl<F> Drafts<'_, F> {
             || head == self.base_sha
             || !branch
                 .strip_prefix("desk/ticket-")
-                .is_some_and(|s| s.parse::<u64>().is_ok_and(|n| n > 0))
+                .is_some_and(|s| s.parse::<u64>().is_ok_and(|n| n > 0 && n.to_string() == s))
         {
             return Err("target_denied".into());
         }
@@ -234,6 +250,7 @@ impl<F> Drafts<'_, F> {
         if repo["id"] != self.id
             || repo["default_branch"] != self.base
             || repo["permissions"]["push"] != true
+            || repo["archived"] != false
         {
             return Err("target_changed".into());
         }
@@ -244,21 +261,23 @@ impl<F> Drafts<'_, F> {
         let ticket = self.client.api(
             &format!("{root}/issues/{issue}"),
             None,
-            "{number,state,is_pr:has(\"pull_request\")}",
+            "{number,state,pull_request}",
         )?;
         if ticket["number"].as_u64() != issue.parse().ok()
             || ticket["state"] != "open"
-            || ticket["is_pr"] != false
+            || !ticket["pull_request"].is_null()
         {
             return Err("ticket_changed".into());
         }
         for (reference, expected) in [(&self.base[..], &self.base_sha[..]), (branch, head)] {
-            if self.client.api(
+            let current = self.client.api(
                 &format!("{root}/git/ref/heads/{reference}"),
                 None,
-                "{sha:.object.sha}",
-            )?["sha"]
-                != expected
+                "{ref,object}",
+            )?;
+            if current["ref"] != format!("refs/heads/{reference}")
+                || current["object"]["type"] != "commit"
+                || current["object"]["sha"] != expected
             {
                 return Err("target_changed".into());
             }
@@ -275,17 +294,31 @@ impl<F: FnMut(&Value) -> bool> DraftRegistry for Drafts<'_, F> {
                 self.owner, branch
             ),
             None,
-            "[.[]|{number,head:.head.sha,base:.base.ref,state,draft}]",
+            "[.[]|{number,state,draft,title,body,head:{sha:.head.sha,ref:.head.ref,repo:{id:.head.repo.id}},base:{sha:.base.sha,ref:.base.ref,repo:{id:.base.repo.id}}}]",
         )?;
+        let issue = branch
+            .strip_prefix("desk/ticket-")
+            .ok_or("invalid_ticket")?;
+        let expected = draft_payload(issue, branch, &self.base);
         match rows.as_array().ok_or("invalid_response")?.as_slice() {
+            [] if self.attempted.contains(branch) => Err("reconcile".into()),
             [] => Ok(None),
             [row]
-                if row["head"] == head
-                    && row["base"] == self.base
+                if row["head"]["sha"] == head
+                    && row["head"]["ref"] == branch
+                    && row["base"]["sha"] == self.base_sha
+                    && row["base"]["ref"] == self.base
+                    && repository_id(&row["head"]["repo"]).as_ref() == Some(&self.id)
+                    && repository_id(&row["base"]["repo"]).as_ref() == Some(&self.id)
+                    && row["title"] == expected["title"]
+                    && row["body"] == expected["body"]
                     && row["state"] == "open"
                     && row["draft"] == true =>
             {
-                let number = row["number"].as_u64().ok_or("invalid_response")?;
+                let number = row["number"]
+                    .as_u64()
+                    .filter(|n| *n > 0)
+                    .ok_or("invalid_response")?;
                 Ok(Some(format!(
                     "https://github.com/{}/{}/pull/{number}",
                     self.owner, self.name
@@ -298,12 +331,17 @@ impl<F: FnMut(&Value) -> bool> DraftRegistry for Drafts<'_, F> {
         if branch != format!("desk/ticket-{issue}") || self.find(branch, head)?.is_some() {
             return Err("existing_pr_conflict".into());
         }
-        let body = json!({"draft":true,"base":self.base,"head":branch,"title":format!("Review ticket #{issue}"),"body":format!("Refs #{issue}\n\nReview scope, evidence and tests before approval.")});
+        let body = draft_payload(&issue.to_string(), branch, &self.base);
         let preview = json!({"action":"create_draft","account":self.client.account,"repository":format!("{}/{}",self.owner,self.name),"head":head,"base":self.base_sha,"body":body});
         if !(self.confirm)(&preview) {
             return Err("denied".into());
         }
-        let root = self.verify(branch, head)?;
+        // A person may take time to confirm. Check the listing as well as
+        // the branch tips again after the wait and fence before the POST.
+        if self.find(branch, head)?.is_some() || !self.attempted.insert(branch.to_owned()) {
+            return Err("existing_pr_conflict".into());
+        }
+        let root = format!("repos/{}/{}", self.owner, self.name);
         self.client
             .api(&format!("{root}/pulls"), Some(body), "{number}")
             .map_err(|_| "reconcile")?;
