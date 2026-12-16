@@ -275,3 +275,7 @@ The phase and acceptance matrix above remains partial. Continue migrating the br
 All 103 action names now resolve to Rust commands with generated TypeScript payloads. The 14 nested team operations share their schema across the desktop and authenticated service. IPC, CLI, broker, engine authorization and planning dispatch use typed keys. Version-one strings remain in serialized requests, historical events and existing domain field maps. See [the command guide](../commands.md). Typed replies are a separate concern.
 
 Verified the six contract tests including round trips and malformed fields, 13 planning tests, engine and server tests, live broker rejection and the CLI command_shapes_are_enforced_before_mutation regression. Strict workspace Clippy passed. Type checking, ESLint, 84 frontend tests and Vite build passed. React IPC was mocked. Run cargo test --locked -p contracts and cargo test --locked -p agentdesk-cli --test commands to repeat the focused checks.
+
+## Workspace switch regressions · P2 / AD-04
+
+The first full migration verification passed 108 Rust and 88 frontend tests, including four new app-level switch scenarios. Delayed initial state, history, file, MCP and calendar responses stayed scoped. Search, duplicated entity IDs, unsaved settings and pagination were exercised with synthetic data and mocked IPC. Separate Windows login testing remains open. Repeat with pnpm --dir apps/desktop exec vitest run --environment jsdom src/Isolation.test.tsx.
