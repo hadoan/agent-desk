@@ -1394,4 +1394,47 @@ python -B -u scripts/collection_views.py
 python -B -u scripts/desktop_transitions.py --billing --handoff --shortcut Ctrl+Shift+F11
 ~~~
 
-**Resume here.** Record the release verification totals and checksums. Keep Windows Sandbox deferred.
+**Final local verification.** Code b6998aa and native check a8567a8. The full script passed with 268 standard Rust tests and 206 frontend tests. The three opt-in tests passed for Windows shortcut conflict and release, temporary device enrollment with pinned TLS, and the 90-second offline HTTP deadline. Worker termination, lease expiry, cleanup and no replay passed. The release CLI passed 45 typed reply checks. A small inline Solo desk also returned the member and schedule choices, then the pending review behind the link. The headless three-workspace trial passed. The CLI upgrade from 0.1.19 preserved a pending review and stable receipt.
+
+**Large workspace.** The thirteen previous comparisons and the new [collection benchmark](../desktop.md#measure-collection-views-on-a-large-workspace) passed. Two 0.1.19 copies matched each other. In the 0.1.19 to 0.1.20 comparison all eleven timed cases and three additional visibility probes matched the complete baseline JSON without changing either revision. The archive contained 10,000 runs, 10,000 messages, 11,003 attempts and 40,000 charges. Each column gives median milliseconds over six alternating pairs of cold CLI processes after warmup. These release trials ran on the Windows x64 i7-12700K host while builds and other checks competed for resources. Timings include process startup and vary with host load. They do not measure desktop launch or provider performance.
+
+| Read | 0.1.19 ms | 0.1.20 ms |
+| --- | ---: | ---: |
+| Skills | 1552.2 | 117.3 |
+| Skills filter | 1767.8 | 91.7 |
+| Workflows | 1030.4 | 78.3 |
+| Workflows filter | 1818.5 | 107.0 |
+| Outbox | 1722.5 | 114.3 |
+| Outbox filter | 1873.0 | 105.9 |
+| Memory | 1607.4 | 124.3 |
+| Memory filter | 2034.7 | 103.7 |
+| Settings | 971.5 | 120.3 |
+| Memory second page | 892.4 | 74.5 |
+| Note detail | 919.3 | 78.3 |
+
+**Unsigned release.** Verified the package contents and scanned artifacts. The index review covered 321 entries and 19 fixtures. Offline dependency checks matched 407 Rust and nine frontend packages. The notice collector reported 755 files, 282 different texts and no missing packages. Validated both CycloneDX reports with 416 source components and four artifacts. The NSIS harness and inspection passed without installation. Paths are relative to `target/release`. The desktop inside NSIS includes the bundle marker.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| agentdesk-desktop.exe | `A8873AE6511DAD754187EBF6BC506B671237AB3C517795F09C90E0CB528FE5C6` |
+| bundle/nsis/Agent Desk_0.1.20_x64-setup.exe | `C7000B4DA665CE2BF5271A150967D4BF0A3EC81A40D7D1EFE0D3F6CA15EBB920` |
+| agentdesk.exe | `9A2B3150192156EBA9CF79BD65F6512473ACF470DF3C9E40BE9A9DC343C17148` |
+| agentdesk-team-server.exe | `9C85BB6E42ED6193A5B72FB7D8C873732612AE91B9170F7DB97800F64EBA72B8` |
+| Desktop inside the installer | `42942076A97FB39F0C5A2BBE094889BC7BB5B0318FEE027BF935D7EE791535CD` |
+
+**Reproduction.** Use a fresh PowerShell session in the project root and quit the desktop before packaging. The upgrade trial uses the retained 0.1.19 release.
+
+~~~powershell
+pwsh -NoProfile -File scripts/verify.ps1
+$env:CARGO_ENCODED_RUSTFLAGS = @("--remap-path-prefix=$env:USERPROFILE=/user","--remap-path-prefix=$PWD=/source") -join [char]31
+cargo build --locked --release -p agentdesk-cli -p agentdesk-team-server
+Remove-Item Env:CARGO_ENCODED_RUSTFLAGS
+pwsh -NoProfile -File scripts/package.ps1
+pwsh -NoProfile -File scripts/artifacts.ps1
+pwsh -NoProfile -File scripts/release-test.ps1 -SelfTest
+pwsh -NoProfile -File scripts/release-test.ps1 -Inspect
+pwsh -NoProfile -File scripts/release-test.ps1 -RehearseCli -BaselineRoot target/baseline-0.1.19
+pwsh -NoProfile -File scripts/restricted.ps1 -Native -ForceExit -WaitForLease -Cli .\target\release\agentdesk.exe
+~~~
+
+**Resume here.** The phase and AD tables above distinguish automated, native, simulated and outstanding results. Keep Windows Sandbox and the installed lifecycle deferred. Further Windows validation needs a suitable environment for real OS notifications, screen readers, DPI, system contrast, physical shortcut focus, tray-menu Quit, sign-in, separate logins, sleep, reboot and power interruptions. Do not access business workspaces or enable remote effects by default. Vendor CLI supervision and cloud dispatch remain unavailable. Live loopback inference, external billing feeds, remote team and tool deployment, Git automation and business pilots need authorized environments. Fixtures do not establish secure erasure, universal redaction or model-based assessment quality. Apache-2.0 is proposed. Confirm licensing, redistribution, signing, security contact and website deployment with the owner before distribution. The earlier hosted CI account limit was not retested. No push or live setup was performed.
