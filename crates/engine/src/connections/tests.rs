@@ -144,6 +144,11 @@ async fn revision_disconnect_and_permission_revocation_fence_the_preview() -> An
     let (_dir, d, id) = sample().await?;
     let (mut c, _) = d.load(W).await?.unwrap();
     let a = consent(&c, &id)?;
+    assert!(c.invalidate_codex_previews());
+    assert!(c.authorize_supervised(&a, NOW).is_err());
+    assert_eq!(c.codex_binding("cpo")?.model, "default");
+    assert_eq!(c.agent("cpo")?.runtime, CODEX);
+    let a = consent(&c, &id)?;
     c.bind_codex("cpo", &"b".repeat(64), "other");
     assert!(c.authorize_supervised(&a, NOW).is_err());
     for capability in ["Manual handoff", "Supervised drafting"] {

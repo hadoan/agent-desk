@@ -240,7 +240,13 @@ async fn members_and_untrusted_fields_cannot_select_credentials_or_executables()
         "codex-login",
         json!({"sha256":pin,"confirm":"sign-in"}),
     );
+    let logout = req(
+        "one",
+        "codex-logout",
+        json!({"sha256":pin,"confirm":"sign-out"}),
+    );
     for command in [
+        logout.clone(),
         req("one", "codex-status", json!({})),
         login.clone(),
         connect("default", &pin),
@@ -278,6 +284,17 @@ async fn members_and_untrusted_fields_cannot_select_credentials_or_executables()
         .is_err()
     );
     assert!(d.call(login).await.is_err());
+    assert!(d.call(logout).await.is_err());
+    assert_eq!(
+        d.call(req(
+            "one",
+            "codex-logout",
+            json!({"sha256":pin,"confirm":"sign-in"})
+        ))
+        .await
+        .unwrap_err(),
+        "approval required"
+    );
     for model in ["", "--help", "a b", "a\nb", "../model"] {
         assert!(d.call(connect(model, &pin)).await.is_err());
     }

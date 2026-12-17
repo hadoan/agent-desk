@@ -2,7 +2,7 @@
 
 Local delivery · main · Windows x64 · 2026-12-17. The scope was ALL. This ledger distinguishes working subsets from incomplete acceptance criteria. Application tests use synthetic data without live company integrations or company checkouts. Repository publication is recorded separately below.
 
-See [current build evidence and remaining work](#codex-subscription-runtime) at the end. Older builds are historical.
+See [current build evidence and remaining work](#codex-session-controls) at the end. Older builds are historical.
 
 ## First verified slice
 
@@ -1591,4 +1591,10 @@ pwsh -NoProfile -File scripts/codex-check.ps1
 cargo test --locked -p adapters --lib codex:: -- --include-ignored
 ~~~
 
-**Resume here.** Subscription-only integration is ready for an owner-run live trial. With explicit authorization, sign in through the official Codex window, bind an eligible agent and preview a synthetic task before confirming one send. Check the returned text, review and usage. No account login, external inference, API credentials or publication were used in implementation. The CLI profile is pinned to 0.177.4. Revalidate the flags and authentication before supporting another version. No unattended Codex execution or Claude subscription connector. Keep Windows Sandbox and the installed lifecycle deferred. The other physical Windows, live deployment, business pilot, licensing, redistribution and signing items in the phase table remain open.
+**Historical follow-up.** Subscription-only integration is ready for an owner-run live trial. With explicit authorization, sign in through the official Codex window, bind an eligible agent and preview a synthetic task before confirming one send. Check the returned text, review and usage. No account login, external inference, API credentials or publication were used in implementation. The CLI profile is pinned to 0.177.4. Revalidate the flags and authentication before supporting another version. No unattended Codex execution or Claude subscription connector. Keep Windows Sandbox and the installed lifecycle deferred. The other physical Windows, live deployment, business pilot, licensing, redistribution and signing items in the phase table remain open.
+
+## Codex session controls
+
+**Workspace sign-out.** Added the owner-only `codex-logout` operation with an explicit sign-out confirmation and a verified executable pin. The CLI uses the same workspace home and OS keyring as sign-in. Refuse an in-flight Codex draft, invalidate previously previewed sends and preserve assignments. A synthetic CLI test confirmed that another profile stays signed in and an unsuccessful credential removal is reported. Passed 129 focused Rust tests, strict Clippy and `scripts/codex-check.ps1` on two disposable profiles. No real account sign-out.
+
+**Resume here.** Verify automatic browser return, the visible sign-out controls and the 0.1.24 package.

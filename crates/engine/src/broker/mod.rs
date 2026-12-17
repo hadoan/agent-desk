@@ -137,6 +137,7 @@ fn allowed(action: Action) -> bool {
             | Action::SpendRelease
             | Action::CodexStatus
             | Action::CodexLogin
+            | Action::CodexLogout
             | Action::CodexConnect
             | Action::Connect
             | Action::Disconnect

@@ -430,6 +430,7 @@ replies! {
     ActivityRecover => ActivitySettings,
     CodexStatus => CodexStatus,
     CodexLogin => Ack,
+    CodexLogout => Ack,
     CodexConnect => Ack,
     Connect => Ack,
     Disconnect => Ack,

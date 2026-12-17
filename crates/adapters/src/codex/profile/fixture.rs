@@ -7,7 +7,19 @@ fn main() {
         println!("codex-cli 0.177.4");
         return;
     }
+    let session = std::path::PathBuf::from(env::var_os("CODEX_HOME").unwrap()).join("session.fixture");
+    if args.last().unwrap() == "logout" {
+        assert_eq!(args, ["-c", r#"forced_login_method="chatgpt""#, "-c", r#"cli_auth_credentials_store="keyring""#, "logout"]);
+        if std::fs::read_to_string(&session).unwrap() == "valid" {
+            std::fs::write(&session,"closed").unwrap();
+        }
+        return;
+    }
     if args.last().unwrap() == "status" {
+        if std::fs::read_to_string(&session).is_ok_and(|s|s != "closed") {
+            eprintln!("Logged in using ChatGPT");
+            return;
+        }
         eprintln!("Not logged in");
         exit(1);
     }

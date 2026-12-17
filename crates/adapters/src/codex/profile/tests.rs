@@ -135,6 +135,18 @@ fn offline_process_checks_exit_io_tools_timeout_and_cancellation() {
     );
     assert_eq!(profile.version(&exe).unwrap(), "0.177.4");
     assert!(!profile.authenticated(&exe).unwrap());
+    let other = tempfile::tempdir().unwrap();
+    let another = test_profile(other.path());
+    let marker = dir.path().join("session.fixture");
+    std::fs::write(other.path().join("session.fixture"), "valid").unwrap();
+    std::fs::write(&marker, "still signed in").unwrap();
+    assert!(profile.logout(&exe).is_err());
+    std::fs::write(&marker, "valid").unwrap();
+    assert!(profile.authenticated(&exe).unwrap());
+    profile.logout(&exe).unwrap();
+    assert!(!profile.authenticated(&exe).unwrap());
+    profile.logout(&exe).unwrap();
+    assert!(another.authenticated(&exe).unwrap());
     let flag = AtomicBool::new(false);
     let input = "synthetic Unicode · Tiếng Việt";
     let draft = profile.draft(&exe, "default", input, &flag).unwrap();

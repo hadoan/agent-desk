@@ -37,6 +37,7 @@ try {
         if ((Get-FileHash -LiteralPath $profile.path).Hash -ne $profile.sha256) { throw 'Store identity mismatch' }
         Invoke-SubscriptionCheck $w codex-connect @{agent='cpo';model='default';sha256=$profile.sha256} codex_unavailable
         Invoke-SubscriptionCheck $w codex-login @{sha256=$profile.sha256;confirm='declined'} approval_required
+        Invoke-SubscriptionCheck $w codex-logout @{sha256=$profile.sha256;confirm='declined'} approval_required
         Invoke-SubscriptionCheck $w codex-status @{api_key='unsupported'} invalid_fields
         $state = Invoke-SubscriptionCheck $w state
         if (($state.agents | Where-Object id -eq cpo).runtime -ne 'demo' -or $state.connections.cpo -or

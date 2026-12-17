@@ -91,6 +91,24 @@ pub fn login(home: &Path, pin: &str) -> Result<(), String> {
     windows::launch_login(binary, profile)
 }
 
+/// Hold the verified binary until the owner has fenced prior send approvals.
+pub type Logout = Box<dyn FnOnce() -> Result<(), String> + Send>;
+
+#[cfg(windows)]
+pub fn prepare_logout(home: &Path, pin: &str) -> Result<Logout, String> {
+    let (binary, profile) = checked(home, pin)?;
+    Ok(Box::new(move || {
+        let result = profile.logout(&binary.path);
+        drop(binary);
+        result
+    }))
+}
+
+#[cfg(not(windows))]
+pub fn prepare_logout(_: &Path, _: &str) -> Result<Logout, String> {
+    Err("Codex Store package unavailable".into())
+}
+
 #[cfg(windows)]
 impl Codex {
     pub fn prepare(home: &Path, pin: &str, model: &str) -> Result<Self, String> {

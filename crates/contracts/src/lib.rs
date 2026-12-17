@@ -208,7 +208,9 @@ mod tests {
                 ("confirm".into(), "sign-in".into()),
             ]);
             assert!(DeskCommand::parse(Action::CodexLogin, login.clone()).is_ok());
+            assert!(DeskCommand::parse(Action::CodexLogout, login.clone()).is_ok());
             login.extend(fields.clone());
+            assert!(DeskCommand::parse(Action::CodexLogout, login.clone()).is_err());
             assert!(DeskCommand::parse(Action::CodexLogin, login).is_err());
             let mut other = binding.clone();
             other.extend(fields.clone());

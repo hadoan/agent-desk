@@ -87,6 +87,50 @@ impl Desk {
         Ok(json!({"ok":true}))
     }
 
+    pub(crate) async fn codex_logout(
+        &self,
+        w: &str,
+        mut state: Company,
+        version: i64,
+        a: &Args,
+    ) -> Answer {
+        let pin = required(a, "sha256")?.to_owned();
+        if get(a, "confirm") != "sign-out" || !valid_pin(&pin) {
+            return Err("approval required".into());
+        }
+        if state
+            .data
+            .runs
+            .iter()
+            .any(|r| r.runtime == CODEX && r.status == "supervising")
+        {
+            return Err("worker already running".into());
+        }
+        let home = self.codex_home(w)?;
+        let logout = tokio::task::spawn_blocking(move || codex::prepare_logout(&home, &pin))
+            .await
+            .map_err(err)?
+            .map_err(|_| "codex unavailable")?;
+        // Expire existing send decisions before changing the credential. Even
+        // if logout is interrupted an old preview must not survive an account switch.
+        if state.invalidate_codex_previews() {
+            self.save(
+                w,
+                version,
+                &mut state,
+                "codex-signout-requested",
+                "owner",
+                (self.clock)(),
+            )
+            .await?;
+        }
+        tokio::task::spawn_blocking(logout)
+            .await
+            .map_err(err)?
+            .map_err(|_| "codex unavailable")?;
+        Ok(json!({"ok":true}))
+    }
+
     pub(super) async fn prepare_codex(&self, w: &str, pin: &str, model: &str) -> Answer<Codex> {
         if !valid_pin(pin) || !codex::valid_model(model) || memory::contains_credential(model) {
             return Err("invalid Codex settings".into());
@@ -153,6 +197,19 @@ impl Desk {
 }
 
 impl Company {
+    pub(super) fn invalidate_codex_previews(&mut self) -> bool {
+        let mut changed = false;
+        for binding in self
+            .connections
+            .values_mut()
+            .filter(|c| c.provider == CODEX)
+        {
+            binding.revision = uid();
+            changed = true;
+        }
+        changed
+    }
+
     pub(crate) fn check_switch(&self, id: &str) -> Answer<()> {
         if self.data.runs.iter().any(|r| r.agent == id && live(r))
             || self

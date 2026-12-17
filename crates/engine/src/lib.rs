@@ -168,6 +168,7 @@ impl Desk {
                 a,
                 Action::CodexStatus
                     | Action::CodexLogin
+                    | Action::CodexLogout
                     | Action::CodexConnect
                     | Action::Connect
                     | Action::Disconnect
@@ -450,6 +451,7 @@ impl Desk {
             Action::SpendView => return Ok(state.ledger.view(time)),
             Action::CodexStatus => return self.codex_status(&w).await,
             Action::CodexLogin => return self.codex_login(&w, &args).await,
+            Action::CodexLogout => return self.codex_logout(&w, state, v, &args).await,
             Action::Agent | Action::CodexConnect => {
                 self.codex_registration(&mut state, a, &args).await?;
                 if a == Action::CodexConnect {

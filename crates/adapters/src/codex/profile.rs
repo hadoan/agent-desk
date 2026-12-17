@@ -156,6 +156,26 @@ impl Profile {
         Ok(cmd)
     }
 
+    pub fn logout(&self, exe: &Path) -> Result<(), String> {
+        // Keep the same home and credential store used by login and dispatch.
+        // Another client might have signed out since the last status check.
+        if !self.authenticated(exe)? {
+            return Ok(());
+        }
+        exchange(
+            self.command(exe)?.args(AUTH).arg("logout"),
+            &AtomicBool::new(false),
+            |stdin, stdout| {
+                drop(stdin);
+                read_limited(stdout).map(|_| ())
+            },
+        )?;
+        if self.authenticated(exe)? {
+            return Err("Codex session still active".into());
+        }
+        Ok(())
+    }
+
     pub fn authenticated(&self, exe: &Path) -> Result<bool, String> {
         let result = exchange_for(
             self.command(exe)?.args(AUTH).args(["login", "status"]),
