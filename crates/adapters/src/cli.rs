@@ -1,8 +1,11 @@
-//! CLI profiles and bounded structured output decoding. Desktop builds only
-//! expose manual handoff until a restricted execution host can be verified.
+//! CLI profiles and bounded structured output decoding. The supervised
+//! Microsoft Store profile is implemented separately in `codex`.
 use crate::runtime::{Draft, Error, import};
 use serde_json::Value;
-use std::path::Path;
+use std::{
+    io::{BufRead, BufReader, Read},
+    path::Path,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Cli {
@@ -69,66 +72,115 @@ impl Cli {
         if stdout.len() > 262144 {
             return Err(Error::TooLarge);
         }
+        if self == Self::Codex {
+            return codex_output(stdout, false);
+        }
         let raw = std::str::from_utf8(stdout).map_err(|_| Error::Invalid)?;
         let mut result = Draft::default();
-        if self == Self::Codex {
-            let mut complete = false;
-            for line in raw.lines() {
-                if complete || line.len() > 65536 {
-                    return Err(Error::Invalid);
-                }
-                let event: Value = serde_json::from_str(line).map_err(|_| Error::Invalid)?;
-                match event["type"].as_str() {
-                    Some("thread.started" | "turn.started") => (),
-                    Some("item.completed" | "item.started") => match event["item"]["type"].as_str()
-                    {
-                        Some("agent_message") if event["type"] == "item.completed" => {
-                            result.text =
-                                event["item"]["text"].as_str().ok_or(Error::Invalid)?.into()
-                        }
-                        Some("reasoning" | "agent_message") => (),
-                        _ => return Err(Error::ToolDenied),
-                    },
-                    Some("turn.completed") => {
-                        result.input_tokens = event["usage"]["input_tokens"].as_u64();
-                        result.output_tokens = event["usage"]["output_tokens"].as_u64();
-                        complete = true;
-                    }
-                    Some("error" | "turn.failed") => return Err(Error::Unavailable),
-                    _ => return Err(Error::Invalid),
-                }
-            }
-            if !complete {
+        let v: Value = serde_json::from_str(raw).map_err(|_| Error::Invalid)?;
+        if !v["error"].is_null() || v["is_error"] == true {
+            return Err(Error::Unavailable);
+        }
+        if v["stats"]["tools"]["totalCalls"]
+            .as_u64()
+            .unwrap_or_default()
+            > 0
+            || v["stop_reason"] == "tool_use"
+        {
+            return Err(Error::ToolDenied);
+        }
+        let field = if self == Self::Claude {
+            if v["type"] != "result" || v["subtype"] != "success" {
                 return Err(Error::Incomplete);
             }
+            "result"
         } else {
-            let v: Value = serde_json::from_str(raw).map_err(|_| Error::Invalid)?;
-            if !v["error"].is_null() || v["is_error"] == true {
-                return Err(Error::Unavailable);
-            }
-            if v["stats"]["tools"]["totalCalls"]
-                .as_u64()
-                .unwrap_or_default()
-                > 0
-                || v["stop_reason"] == "tool_use"
-            {
-                return Err(Error::ToolDenied);
-            }
-            let field = if self == Self::Claude {
-                if v["type"] != "result" || v["subtype"] != "success" {
-                    return Err(Error::Incomplete);
-                }
-                "result"
-            } else {
-                "response"
-            };
-            result.text = v[field].as_str().ok_or(Error::Invalid)?.into();
-            result.input_tokens = v["usage"]["input_tokens"].as_u64();
-            result.output_tokens = v["usage"]["output_tokens"].as_u64();
-        }
+            "response"
+        };
+        result.text = v[field].as_str().ok_or(Error::Invalid)?.into();
+        result.input_tokens = v["usage"]["input_tokens"].as_u64();
+        result.output_tokens = v["usage"]["output_tokens"].as_u64();
         import(&result.text).map_err(|_| Error::Invalid)?;
         Ok(result)
     }
+}
+
+#[derive(serde::Deserialize)]
+struct Event {
+    #[serde(rename = "type")]
+    kind: String,
+    item: Option<Item>,
+    usage: Option<Usage>,
+}
+
+#[derive(serde::Deserialize)]
+struct Item {
+    #[serde(rename = "type")]
+    kind: String,
+    text: Option<String>,
+}
+
+#[derive(serde::Deserialize)]
+struct Usage {
+    input_tokens: Option<u64>,
+    output_tokens: Option<u64>,
+}
+
+// The live stream requires a full single turn. Older saved CLI excerpts
+// can omit the two preamble lines. Tool events fail as soon as they arrive.
+pub(crate) fn codex_output(input: impl Read, live: bool) -> Result<Draft, Error> {
+    let mut reader = BufReader::new(input.take(262145));
+    let mut bytes = 0;
+    let mut result = Draft::default();
+    let (mut thread, mut started, mut complete) = (false, false, false);
+    let mut line = String::new();
+    loop {
+        line.clear();
+        let n = reader.read_line(&mut line).map_err(|_| Error::Invalid)?;
+        if n == 0 {
+            break;
+        }
+        bytes += n;
+        if bytes > 262144 || line.trim_end_matches(['\r', '\n']).len() > 65536 {
+            return Err(Error::TooLarge);
+        }
+        if complete {
+            return Err(Error::Invalid);
+        }
+        let event: Event = serde_json::from_str(&line).map_err(|_| Error::Invalid)?;
+        if event.item.is_some() != matches!(event.kind.as_str(), "item.started" | "item.completed")
+        {
+            return Err(Error::Invalid);
+        }
+        match event.kind.as_str() {
+            "thread.started" if !thread && !started => thread = true,
+            "turn.started" if !started && (thread || !live) => started = true,
+            "item.completed" | "item.started" if started || !live => {
+                let item = event.item.ok_or(Error::Invalid)?;
+                match item.kind.as_str() {
+                    "agent_message" if event.kind == "item.completed" => {
+                        result.text = item.text.ok_or(Error::Invalid)?
+                    }
+                    "reasoning" | "agent_message" => (),
+                    _ => return Err(Error::ToolDenied),
+                }
+            }
+            "turn.completed" if started || !live => {
+                if let Some(usage) = event.usage {
+                    result.input_tokens = usage.input_tokens;
+                    result.output_tokens = usage.output_tokens;
+                }
+                complete = true;
+            }
+            "error" | "turn.failed" => return Err(Error::Unavailable),
+            _ => return Err(Error::Invalid),
+        }
+    }
+    if !complete {
+        return Err(Error::Incomplete);
+    }
+    import(&result.text).map_err(|_| Error::Invalid)?;
+    Ok(result)
 }
 
 #[cfg(test)]

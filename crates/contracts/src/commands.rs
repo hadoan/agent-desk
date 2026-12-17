@@ -206,6 +206,7 @@ commands! {
     ActivityExport "activity-export" [confirm, version] [];
     ActivityRecover "activity-recover" [confirm, version] [];
     CodexStatus "codex-status" [] [];
+    CodexLogin "codex-login" [sha256, confirm] [];
     CodexConnect "codex-connect" [agent, model, sha256] [];
     Connect "connect" [agent, provider, model, confirm] [];
     Disconnect "disconnect" [agent] [];

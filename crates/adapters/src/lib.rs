@@ -1,4 +1,5 @@
 pub mod cli;
+pub mod codex;
 pub mod git;
 pub mod github;
 #[cfg(windows)]

@@ -203,6 +203,13 @@ mod tests {
             "path", "api_key", "endpoint", "command", "args", "home", "login", "billing",
         ] {
             let fields = BTreeMap::from([(key.into(), "untrusted".into())]);
+            let mut login = BTreeMap::from([
+                ("sha256".into(), "a".repeat(64)),
+                ("confirm".into(), "sign-in".into()),
+            ]);
+            assert!(DeskCommand::parse(Action::CodexLogin, login.clone()).is_ok());
+            login.extend(fields.clone());
+            assert!(DeskCommand::parse(Action::CodexLogin, login).is_err());
             let mut other = binding.clone();
             other.extend(fields.clone());
             assert!(DeskCommand::parse(Action::CodexStatus, fields).is_err());

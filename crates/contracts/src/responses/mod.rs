@@ -429,6 +429,7 @@ replies! {
     ActivityExport => Backup,
     ActivityRecover => ActivitySettings,
     CodexStatus => CodexStatus,
+    CodexLogin => Ack,
     CodexConnect => Ack,
     Connect => Ack,
     Disconnect => Ack,
