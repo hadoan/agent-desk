@@ -1,3 +1,5 @@
+mod help;
+mod surface;
 use clap::{Parser, Subcommand};
 use contracts::responses::{Reply, Tick};
 use contracts::{Action as Key, CommandRequest, Fault};
@@ -11,14 +13,19 @@ use serde_json::json;
     name = "agentdesk",
     about = concat!("Agent Desk by Corely\n", env!("CARGO_PKG_DESCRIPTION")),
     after_help = concat!(
-        "All successful responses are JSON.\n\n",
+        "All successful responses are JSON. Start with agentdesk guide or agentdesk commands.\n",
+        "Automation: agentdesk --json --envelope request < request.json\n\n",
         "Website  ", env!("CARGO_PKG_HOMEPAGE"), "\n",
         "GitHub   ", env!("CARGO_PKG_REPOSITORY"), "\n",
         "License  Apache-2.0 (proposed)"
     )
 )]
 struct Cli {
-    #[arg(long, global = true)]
+    #[arg(
+        long,
+        global = true,
+        help = "Workspace slug. For request this must match the JSON workspace"
+    )]
     workspace: Option<String>,
     #[arg(long, global = true, help = "Compact JSON (default is pretty JSON)")]
     json: bool,
@@ -33,34 +40,63 @@ struct Cli {
 }
 #[derive(Subcommand)]
 enum Command {
+    /// Read the bundled CLI and agent guide as a JSON string
+    Guide,
+    /// Print JSON Schema for request input, optionally for one action
+    Schema { name: Option<String> },
+    /// Read one JSON request from stdin with workspace, action and args (128 KiB maximum)
+    Request,
+    /// Check local storage and native recovery
     Doctor,
+    /// List local workspace slugs
     Workspaces,
+    /// Read a workspace briefing
     Brief,
+    /// Pause dispatch in this workspace
     PauseAll,
+    /// Resume dispatch after reviewing paused work
     Resume,
+    /// Pause dispatch and cancel active work
     Emergency,
+    /// Back up the selected workspace
     Backup,
+    /// Read recent workspace activity
     Logs,
+    /// Create an offline demo workspace
     #[command(subcommand)]
     Demo(Demo),
+    /// List or configure agents and human participants
     #[command(subcommand)]
     Agent(List),
+    /// List or import workspace skills
     #[command(subcommand)]
     Skill(List),
+    /// Read messages and pending reviews
     #[command(subcommand)]
     Inbox(List),
+    /// Preview or configure schedules
     #[command(subcommand)]
     Schedule(Schedule),
+    /// Preview, start or cancel a run
     #[command(subcommand)]
     Run(Run),
+    /// Manage a foreground worker or process one tick
     #[command(subcommand)]
     Worker(Worker),
-    /// Invoke a documented local business action with string fields, optionally read JSON from stdin
+    /// List all action names and accepted fields as JSON, or describe one action
+    #[command(alias = "actions")]
+    Commands { name: Option<String> },
+    /// Check whether the CLI and the active workspace host support the same contract
+    Host,
+    /// Control a running Windows desktop in the same data directory
+    Desktop,
+    /// Run a contract action. Use action NAME --help for its fields
     Action {
+        #[arg(skip)]
         action: String,
-        #[arg(long)]
+        #[arg(skip)]
         stdin: bool,
-        #[arg(value_name = "FIELD=VALUE")]
+        #[arg(skip)]
         fields: Vec<String>,
     },
 }
@@ -84,19 +120,25 @@ enum Schedule {
 }
 #[derive(Subcommand)]
 enum Worker {
+    /// Run in the foreground until stopped
     Start,
+    /// Check the headless worker
     Status,
+    /// Stop the headless worker
     Stop,
+    /// Dispatch one tick, then exit
     Once,
 }
 #[derive(Subcommand)]
 enum Run {
+    /// Inspect input and obtain a plan before starting
     Preview {
         #[arg(long)]
         agent: String,
         #[arg(long)]
         task: String,
     },
+    /// Queue a run with a stable key. Preserve the same fields for replay
     Start {
         #[arg(long)]
         agent: String,
@@ -106,7 +148,11 @@ enum Run {
         runtime: String,
         #[arg(long)]
         key: String,
+        /// Refuse to start if the preview context has changed
+        #[arg(long)]
+        plan: Option<String>,
     },
+    /// Cancel an existing run
     Cancel {
         #[arg(long)]
         id: String,
@@ -116,6 +162,10 @@ enum Run {
 #[serde(untagged)]
 enum Output {
     Command(Reply),
+    Commands(serde_json::Value),
+    Schema(serde_json::Value),
+    Guide(&'static str),
+    Host(serde_json::Value),
     Agents(Vec<contracts::Agent>),
     Skills(Vec<contracts::Skill>),
     Logs(Vec<contracts::responses::ActivityRow>),
@@ -132,17 +182,49 @@ enum WorkerExit {
     Stopped,
 }
 
+fn read_json<T: serde::de::DeserializeOwned>() -> Result<T, Fault> {
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    std::io::stdin()
+        .take(131073)
+        .read_to_end(&mut bytes)
+        .map_err(|_| "stdin unavailable")?;
+    if bytes.len() > 131072 {
+        return Err("request too large".into());
+    }
+    // Serde also accepts positional arrays for structs. The CLI wire
+    // format requires a named object, just like the generated schema.
+    if !bytes.trim_ascii_start().starts_with(b"{") {
+        return Err(Fault::new(contracts::FaultCode::InvalidBody));
+    }
+    serde_json::from_slice(&bytes).map_err(|_| Fault::new(contracts::FaultCode::InvalidBody))
+}
+
 async fn execute(c: Cli) -> Result<Output, Fault> {
     use Command::*;
-    let d = if matches!(c.command, Worker(self::Worker::Start)) {
-        Local::open().await?
-    } else {
-        Local::client().await?
-    };
-    let w = c.workspace.unwrap_or_default();
+    let mut w = c.workspace.clone().unwrap_or_default();
     let mut fields = Args::new();
     let mut projection = "";
     let a = match c.command {
+        Commands { name } => return surface::describe(name.as_deref()).map(Output::Commands),
+        Schema { name } => return surface::schema(name.as_deref()).map(Output::Schema),
+        Guide => return Ok(Output::Guide(include_str!("../../../docs/cli.md"))),
+        Request => {
+            let raw: contracts::Request = read_json()?;
+            if c.workspace.is_some() && w != raw.workspace {
+                return Err(Fault::new(contracts::FaultCode::InvalidFields));
+            }
+            w = raw.workspace;
+            fields = raw.args;
+            raw.action.parse()?
+        }
+        Desktop => return Err("unsupported CLI action".into()),
+        Host => {
+            #[cfg(windows)]
+            return Ok(Output::Host(Local::client().await?.host_status().await?));
+            #[cfg(not(windows))]
+            return Ok(Output::Host(json!({"mode":"embedded","compatible":true})));
+        }
         Doctor => Key::Doctor,
         Workspaces => Key::Workspaces,
         Brief => Key::Brief,
@@ -183,6 +265,7 @@ async fn execute(c: Cli) -> Result<Output, Fault> {
             task,
             runtime,
             key,
+            plan,
         }) => {
             fields.extend([
                 ("agent".into(), agent),
@@ -190,6 +273,9 @@ async fn execute(c: Cli) -> Result<Output, Fault> {
                 ("runtime".into(), runtime),
                 ("key".into(), key),
             ]);
+            if let Some(plan) = plan {
+                fields.insert("plan".into(), plan);
+            }
             Key::Start
         }
         Run(self::Run::Cancel { id }) => {
@@ -197,12 +283,12 @@ async fn execute(c: Cli) -> Result<Output, Fault> {
             Key::Cancel
         }
         Worker(self::Worker::Once) => {
-            return serde_json::from_value(d.tick(&w).await?)
+            return serde_json::from_value(Local::client().await?.tick(&w).await?)
                 .map(Output::Tick)
                 .map_err(|_| Fault::new(contracts::FaultCode::InvalidResponse));
         }
         Worker(self::Worker::Start) => {
-            return serde_json::from_value(d.worker(&w).await?)
+            return serde_json::from_value(Local::open().await?.worker(&w).await?)
                 .map(Output::Worker)
                 .map_err(|_| Fault::new(contracts::FaultCode::InvalidResponse));
         }
@@ -213,30 +299,9 @@ async fn execute(c: Cli) -> Result<Output, Fault> {
             stdin,
             fields: input,
         } => {
-            let action = action.parse()?;
-            if matches!(
-                action,
-                Key::WorkerStart
-                    | Key::Quit
-                    | Key::DesktopSettings
-                    | Key::DesktopStartup
-                    | Key::DesktopShortcut
-            ) {
-                return Err("unsupported CLI action".into());
-            }
+            let action: Key = action.parse()?;
             if stdin {
-                use std::io::Read;
-                let mut bytes = Vec::new();
-                std::io::stdin()
-                    .take(131073)
-                    .read_to_end(&mut bytes)
-                    .map_err(|_| "stdin unavailable")?;
-                if bytes.len() > 131072 {
-                    return Err("request too large".into());
-                }
-                fields = serde_json::from_slice::<contracts::CommandFields>(&bytes)
-                    .map_err(|_| "expected distinct JSON string fields")?
-                    .0;
+                fields = read_json::<contracts::CommandFields>()?.0;
             }
             for item in input {
                 let (k, v) = item.split_once('=').ok_or("expected FIELD=VALUE")?;
@@ -247,7 +312,16 @@ async fn execute(c: Cli) -> Result<Output, Fault> {
             action
         }
     };
-    let v = d.submit(CommandRequest::parse(w, a, fields)?).await?;
+    if a == Key::WorkerStart || (a.desktop_only() && !w.is_empty()) {
+        return Err("unsupported CLI action".into());
+    }
+    let request = CommandRequest::parse(w, a, fields)?;
+    let d = Local::client().await?;
+    #[cfg(windows)]
+    if a.desktop_only() {
+        return d.desktop(request).await.map(Output::Command);
+    }
+    let v = d.submit(request).await?;
     Ok(match (projection, v) {
         ("", reply) => Output::Command(reply),
         ("agents", Reply::State(s)) => Output::Agents(s.agents),
@@ -266,7 +340,7 @@ async fn execute(c: Cli) -> Result<Output, Fault> {
 }
 #[tokio::main]
 async fn main() {
-    let cli = match Cli::try_parse() {
+    let cli = match surface::parse() {
         Ok(cli) => cli,
         Err(e) if !e.use_stderr() => e.exit(),
         Err(_) => {
@@ -280,6 +354,10 @@ async fn main() {
         Ok(v) => {
             let v = if envelope {
                 let name = match &v {
+                    Output::Commands(_) => "commands",
+                    Output::Schema(_) => "schema",
+                    Output::Guide(_) => "guide",
+                    Output::Host(_) => "host",
                     Output::Command(reply) => reply.action().name(),
                     Output::Agents(_) => "agent-list",
                     Output::Skills(_) => "skill-list",

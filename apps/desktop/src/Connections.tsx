@@ -9,16 +9,29 @@ import type { Run, Schedule } from "./generated";
 type Props = { s: Snapshot; workspace: string; save: Save };
 import { costFor } from "./usage";
 
-const providers = ["wasm-v1", "native-v1", "ollama", "lm-studio"] as const;
+const providers = [
+  "anthropic",
+  "wasm-v1",
+  "native-v1",
+  "ollama",
+  "lm-studio",
+  "llama-cpp",
+  "vllm",
+] as const;
 const labels: Record<string, string> = {
   codex: "Codex CLI · ChatGPT",
+  anthropic: "Claude API · Anthropic",
   "native-v1": "Windows AppContainer · stdio v1",
   "wasm-v1": "Restricted local module · WebAssembly v1",
   ollama: "Ollama · 127.0.0.1:11434",
+  "llama-cpp": "llama.cpp · 127.0.0.1:8080",
+  vllm: "vLLM · 127.0.0.1:8000",
   "lm-studio": "LM Studio · 127.0.0.1:1234",
 };
 const billWarning =
   "A local service may relay requests remotely. Processing location and billing are unknown.";
+const apiWarning =
+  "Anthropic receives the full input and bills your API account separately. Up to 1024 output tokens. The final cost is unknown.";
 function Guidance({ provider }: { provider: string }) {
   const t = useText();
   if (provider === "native-v1")
@@ -63,6 +76,7 @@ function Configure({
 }: Props & { provider: string }) {
   const t = useText();
   const native = provider === "native-v1";
+  const api = provider === "anthropic";
   const isolated = native || provider === "wasm-v1";
   const [agent, select] = useState("");
   const [model, change] = useState("");
@@ -76,7 +90,7 @@ function Configure({
   const selected = agents.some((a) => a.id === agent) ? agent : "";
   const validPin = /^[0-9a-f]{64}$/.test(model);
   async function discover() {
-    if (isolated || busy) return;
+    if (isolated || api || busy) return;
     wait(true);
     fail(undefined);
     set(undefined);
@@ -94,12 +108,29 @@ function Configure({
   }
   return (
     <>
-      <Guidance provider={provider} />
+      {api ? (
+        <>
+          <p className="warn">{t(apiWarning)}</p>
+          <p>
+            {t(
+              "In Windows Credential Manager, add a generic credential with this address and your Anthropic API key as the password.",
+            )}
+          </p>
+          <code>{`AgentDesk/anthropic/${workspace}`}</code>
+          <p>
+            {t(
+              "Use a Manual agent. Confirm only after setting a spending limit in the Anthropic Console.",
+            )}
+          </p>
+        </>
+      ) : (
+        <Guidance provider={provider} />
+      )}
       {!agents.length ? (
         <p>{t("Create or activate a Manual agent to connect a provider.")}</p>
       ) : (
         <>
-          {!isolated && (
+          {!isolated && !api && (
             <>
               <button type="button" disabled={busy} onClick={discover}>
                 {t(busy ? "Loading…" : "List models")}
@@ -123,11 +154,13 @@ function Configure({
               {
                 ...pick("agent", "model"),
                 provider,
-                confirm: native
-                  ? "pin-native"
-                  : isolated
-                    ? "pin-local"
-                    : "unknown-destination",
+                confirm: api
+                  ? "paid-api-limit"
+                  : native
+                    ? "pin-native"
+                    : isolated
+                      ? "pin-local"
+                      : "unknown-destination",
               },
             ]}
             confirm
@@ -167,7 +200,7 @@ function Configure({
                 value={model}
                 pattern={isolated ? "[0-9a-f]{64}" : undefined}
                 aria-invalid={isolated && !!model && !validPin}
-                list={isolated ? undefined : "local-model-ids"}
+                list={isolated || api ? undefined : "local-model-ids"}
                 onChange={(e) => change(e.target.value)}
                 required
                 aria-describedby="provider-hint"
@@ -755,7 +788,9 @@ function Approval({
               )}
             </p>
           ) : (
-            <p className="warn">{t(billWarning)}</p>
+            <p className="warn">
+              {t(provider === "anthropic" ? apiWarning : billWarning)}
+            </p>
           )}
           {wasm ? (
             <ModulePicker key={preview.fingerprint} pin={preview.model}>

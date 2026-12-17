@@ -10,6 +10,7 @@ mod execution;
 mod knowledge;
 mod mcp;
 mod memory;
+mod objectives;
 mod pages;
 mod publishers;
 mod selection;
@@ -18,6 +19,7 @@ mod spend;
 mod store;
 mod team_access;
 pub mod team_client;
+mod usage;
 mod worker;
 #[cfg(windows)]
 pub use broker::Local;
@@ -167,6 +169,11 @@ impl Desk {
             && matches!(
                 a,
                 Action::CodexStatus
+                    | Action::UsageReport
+                    | Action::Objectives
+                    | Action::ObjectivePreview
+                    | Action::ObjectiveLaunch
+                    | Action::ObjectiveUpdate
                     | Action::CodexLogin
                     | Action::CodexLogout
                     | Action::CodexConnect
@@ -202,7 +209,8 @@ impl Desk {
             if matches!(
                 a,
                 Action::Task | Action::Claim | Action::Complete | Action::Release | Action::Handoff
-            ) && let Some(result) = self.update_task(&w, a, &args).await?
+            ) && !(a == Action::Complete && get(&args, "task").starts_with("obj-"))
+                && let Some(result) = self.update_task(&w, a, &args).await?
             {
                 return Ok(result);
             }
@@ -269,6 +277,7 @@ impl Desk {
             Action::FlowCreate | Action::FlowAdvance | Action::FlowCancel if actor == "owner" => {
                 Some(store::RunRead::Flow(&args))
             }
+            Action::Complete if get(&args, "task").starts_with("obj-") => None,
             Action::Task | Action::Claim | Action::Complete | Action::Release | Action::Handoff
                 if actor == "owner" =>
             {
@@ -449,6 +458,14 @@ impl Desk {
             }
             Action::SpendEntry => return state.ledger.entry(required(&args, "run")?),
             Action::SpendView => return Ok(state.ledger.view(time)),
+            Action::UsageReport => return usage::report(&state, &args, time),
+            Action::Objectives => return state.objective_board(time),
+            Action::ObjectivePreview => return state.objective_preview(&args, time),
+            Action::ObjectiveLaunch | Action::ObjectiveUpdate => {
+                state.change_objective(a, &args, time)?;
+                self.save(&w, v, &mut state, a.name(), actor, time).await?;
+                return Ok(json!({"ok":true}));
+            }
             Action::CodexStatus => return self.codex_status(&w).await,
             Action::CodexLogin => return self.codex_login(&w, &args).await,
             Action::CodexLogout => return self.codex_logout(&w, state, v, &args).await,
@@ -571,6 +588,9 @@ impl Desk {
             _ => {}
         }
         let result = state.apply(a, &args, time, actor)?;
+        if a == Action::Complete {
+            state.objective_completed(get(&args, "task"), time)?;
+        }
         if a != Action::Preview {
             self.save(&w, v, &mut state, a.name(), actor, time).await?;
         }

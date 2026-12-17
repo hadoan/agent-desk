@@ -5,6 +5,14 @@ use super::{BTreeMap, Deserialize, Request, Serialize, TS};
 use crate::team::TeamOperation;
 type Fields = BTreeMap<String, String>;
 
+/// Read-only command metadata. The typed parser remains the final authority.
+#[derive(Debug, Serialize)]
+pub struct CommandSpec {
+    pub name: &'static str,
+    pub required: &'static [&'static str],
+    pub optional: &'static [&'static str],
+}
+
 // Every entry defines required fields followed by optional fields. Derive
 // both the tagged payload and the routing key from the same declaration.
 macro_rules! commands {
@@ -15,6 +23,13 @@ macro_rules! commands {
             $(#[serde(rename = $wire)] $variant,)*
         }
         impl Action {
+            pub const SPECS: &'static [CommandSpec] = &[
+                CommandSpec {name:"team-call",required:&["device","operation"],optional:&[]},
+                $(CommandSpec {name:$wire, required:&[$(stringify!($key)),*], optional:&[$(stringify!($opt)),*]},)*
+            ];
+            pub const fn desktop_only(self) -> bool {
+                matches!(self, Self::Quit | Self::DesktopSettings | Self::DesktopStartup | Self::DesktopShortcut)
+            }
             pub const fn name(self) -> &'static str {
                 match self { Self::TeamCall => "team-call", $(Self::$variant => $wire,)* }
             }
@@ -136,7 +151,7 @@ commands! {
     Cancel "cancel" [id] [];
     Edit "edit" [id, destination, text] [fingerprint];
     DraftHistory "draft-history" [id, fingerprint] [];
-    Result "result" [id, text] [];
+    Result "result" [id, text] [format];
     Receipt "receipt" [id, fingerprint, text] [];
     Quit "quit" [] [];
     DesktopSettings "desktop-settings" [] [];
@@ -193,6 +208,11 @@ commands! {
     GitHandoff "git-handoff" [task, head, version, phase] [account, repository, repository_id, project, project_id, observation, fingerprint];
     SpendEntry "spend-entry" [run] [];
     SpendView "spend-view" [] [];
+    UsageReport "usage-report" [] [group, days];
+    Objectives "objectives" [] [];
+    ObjectivePreview "objective-preview" [title, metric, target, lead, due, limit, supervised] [base, context];
+    ObjectiveLaunch "objective-launch" [title, metric, target, lead, due, limit, supervised, fingerprint, confirm] [base, context];
+    ObjectiveUpdate "objective-update" [id, fingerprint, operation] [channel, count, sample, evidence, confirm, task];
     SpendPreview "spend-preview" [statement] [];
     SpendReconcile "spend-reconcile" [statement, fingerprint, confirm] [];
     SpendConfig "spend-config" [currency, monthly, per_run] [alert_percent, agent];

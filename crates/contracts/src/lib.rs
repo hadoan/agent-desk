@@ -150,7 +150,7 @@ mod commands;
 mod fields;
 pub use fields::{CommandFields, DistinctFields};
 pub mod team;
-pub use commands::{Action, CommandRequest, DeskCommand};
+pub use commands::{Action, CommandRequest, CommandSpec, DeskCommand};
 pub fn bindings() -> String {
     [
         format!("export {}\n", Agent::decl()),

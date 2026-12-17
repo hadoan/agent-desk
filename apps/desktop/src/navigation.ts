@@ -24,6 +24,7 @@ export type Panel =
 export type Open = (panel: Panel) => void;
 export type Page =
   | "Today"
+  | "Objectives"
   | "Work"
   | "Inbox"
   | "Organization"

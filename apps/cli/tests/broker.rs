@@ -24,6 +24,9 @@ fn live_broker_exclusive_and_restart() {
         serde_json::from_slice::<Value>(&out.stdout).unwrap()
     };
     call(&["demo", "init"]);
+    let direct = call(&["host"]);
+    assert_eq!(direct["mode"], "standalone");
+    assert_eq!(direct["compatible"], true);
     let mut host = cmd().args(["worker", "start"]).spawn().unwrap();
     let deadline = Instant::now() + Duration::from_secs(20);
     loop {
@@ -42,6 +45,18 @@ fn live_broker_exclusive_and_restart() {
         }
         sleep(Duration::from_millis(100));
     }
+    let hosted = call(&["host"]);
+    assert_eq!(hosted["compatible"], true);
+    assert_eq!(hosted["host"]["pid"], host.id());
+    assert_eq!(hosted["host"]["contract"], direct["cli_contract"]);
+    assert_eq!(
+        call(&["objective", "list"]),
+        call(&["action", "objectives"])
+    );
+    assert_eq!(
+        call(&["usage-report", "--group", "model"]),
+        call(&["action", "usage-report", "group=model"])
+    );
     assert!(
         !cmd()
             .args(["worker", "start"])

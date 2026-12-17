@@ -37,6 +37,9 @@ macro_rules! operations {
         }
 
         impl TeamOperation{
+            pub const SPECS: &'static [crate::CommandSpec] = &[
+                $(crate::CommandSpec {name:$wire,required:&[$(stringify!($key)),*],optional:&[$(stringify!($opt)),*]},)*
+            ];
             pub fn into_args(self)->Fields{
                 let mut fields=Fields::from([("operation".into(),self.name().into())]);
                 match self{

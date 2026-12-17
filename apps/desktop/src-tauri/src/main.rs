@@ -63,6 +63,29 @@ fn main() {
             app.manage(service.clone());
             #[cfg(windows)]
             windows::initialize(app.handle());
+            #[cfg(windows)]
+            {
+                let device = service.clone();
+                let handle = app.handle().clone();
+                let exit = handle.clone();
+                tauri::async_runtime::spawn(async move {
+                    if device
+                        .serve_desktop(
+                            move |command| {
+                                let window = handle
+                                    .get_webview_window("main")
+                                    .ok_or_else(|| Fault::new(FaultCode::DesktopUnavailable))?;
+                                windows::handle(&window, &command)
+                            },
+                            move || exit.exit(0),
+                        )
+                        .await
+                        .is_err()
+                    {
+                        eprintln!("Desktop controls unavailable to CLI clients");
+                    }
+                });
+            }
             tauri::async_runtime::spawn(async move {
                 loop {
                     service.tick_all().await;

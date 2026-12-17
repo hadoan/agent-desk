@@ -1620,3 +1620,9 @@ The rebuilt desktop retained the signed-in workspace. After one initial **Check 
 | Desktop inside the installer | `3FFE4E8E47E7F26002E4B7DC6CDC700164A4D9AEFF8DDEF1FE06258A75472622` |
 
 **Resume here.** The local drawer fix takes effect after Quit and relaunch. The running editor was left open to preserve work. A live sign-in and sign-out round trip still requires an authorized test account. Keep Windows Sandbox and the installed lifecycle trial deferred. Live inference remains owner-approved only.
+
+## CLI-first workspace control
+
+The [CLI and agent guide](../cli.md) is bundled as `agentdesk guide`. The current Rust contract exposes 120 actions, including a team call with 14 operations. Use `commands` for descriptions and fields and `schema` for single-request JSON input. The foreground worker owns registration. Desktop preferences and quit use a separate same-user channel. The [offline walkthrough](../../scripts/cli-walkthrough.ps1) checks preview, replay, dispatch, pending review and zero provider requests. Release tests also check optimized command parsing.
+
+The local release CLI and debug desktop were built separately. This change does not replace the running release desktop or its installer. Check `agentdesk host` before using existing data. An older host can report an unverified contract even at the same package version. Keep clients aligned before writing objective or usage data. Device channel tests use a synthetic handler. Live provider requests, Windows startup changes and external delivery were excluded.

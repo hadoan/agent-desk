@@ -8,6 +8,16 @@ use adapters::restricted::Restricted;
 use adapters::runtime::Draft;
 use subscription::CODEX;
 const NATIVE: &str = "native-v1";
+const ANTHROPIC: &str = "anthropic";
+fn claude_model(model: &str) -> bool {
+    model.starts_with("claude-")
+        && model.len() > 7
+        && model.len() <= 128
+        && model
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'-' | b'.'))
+        && !memory::contains_credential(model)
+}
 const ISOLATED: &str = "wasm-v1";
 static SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
 use adapters::{
@@ -26,8 +36,11 @@ pub struct Connection {
 fn provider(name: &str) -> Answer<Provider> {
     match name {
         "ollama" => Ok(Provider::Ollama),
+        "llama-cpp" => Ok(Provider::LlamaCpp),
+        "vllm" => Ok(Provider::Vllm),
         "lm-studio" => Ok(Provider::LmStudio),
-        _ => Err("only explicit loopback connections supported".into()),
+        ANTHROPIC if cfg!(windows) => Ok(Provider::Anthropic),
+        _ => Err("unsupported provider".into()),
     }
 }
 fn destination(name: &str) -> Answer<&'static str> {
@@ -40,11 +53,7 @@ fn destination(name: &str) -> Answer<&'static str> {
     if name == ISOLATED {
         return Ok("local / WebAssembly draft v1 / no host imports");
     }
-    match provider(name)? {
-        Provider::Ollama => Ok("http://127.0.0.1:11434/api/chat"),
-        Provider::LmStudio => Ok("http://127.0.0.1:1234/v1/chat/completions"),
-        _ => Err("unsupported destination".into()),
-    }
+    Ok(provider(name)?.generation_url())
 }
 pub async fn discover(a: &Args) -> Answer {
     let name = required(a, "provider")?;
@@ -102,7 +111,10 @@ impl Company {
         } else {
             provider(name)?;
         }
-        if (!isolated && get(a, "confirm") != "unknown-destination")
+        if name == ANTHROPIC && (!claude_model(model) || get(a, "confirm") != "paid-api-limit") {
+            return Err("confirm Anthropic API spending limit and Claude model".into());
+        }
+        if (!isolated && name != ANTHROPIC && get(a, "confirm") != "unknown-destination")
             || model.len() > 128
             || model.chars().any(char::is_control)
         {
@@ -128,7 +140,7 @@ impl Company {
         );
         Ok(())
     }
-    fn proposal(&self, id: &str) -> Answer<Value> {
+    fn proposal(&self, id: &str, time: i64) -> Answer<Value> {
         let r = self
             .data
             .runs
@@ -168,6 +180,7 @@ impl Company {
             .get(&r.agent)
             .ok_or("register a connection first")?;
         let subscription = r.runtime == CODEX;
+        self.objective_send(&r.task, time)?;
         if subscription != (connection.provider == CODEX) {
             return Err("runtime mismatch".into());
         }
@@ -191,7 +204,16 @@ impl Company {
             ])
             .to_string(),
         );
-        let (processing, cost, isolation) = if subscription {
+        let (processing, cost, isolation) = if connection.provider == ANTHROPIC {
+            if !claude_model(&connection.model) || memory::contains_credential(&r.input) {
+                return Err("invalid Claude model or sensitive input".into());
+            }
+            (
+                "remote",
+                "Anthropic API billing. Up to 1024 output tokens.",
+                "Messages API, no tools",
+            )
+        } else if subscription {
             (
                 "remote",
                 "ChatGPT plan usage. Limits or credits may apply.",
@@ -225,7 +247,7 @@ impl Company {
         if !self.context_valid(id, time) {
             return Err("context expired, request a new run".into());
         }
-        let mut plan = self.proposal(id)?;
+        let mut plan = self.proposal(id, time)?;
         if plan["provider"] != ISOLATED && self.ledger.view(time)["configured"] != false {
             return Err("unknown provider cost cannot satisfy a hard budget".into());
         }
@@ -299,9 +321,6 @@ impl Desk {
             state.authorize_supervised(a, (self.clock)())?;
             Some(guest)
         } else {
-            provider(&connection.provider)?
-                .authorize(&connection.model, None, Destination::RemoteAllowed)
-                .map_err(|_| "invalid session")?;
             None
         };
         self.dispatch_draft(
@@ -359,6 +378,24 @@ impl Desk {
         {
             return Err("invalid local dispatch".into());
         }
+        let key = if connection.provider == ANTHROPIC {
+            let key = team_access::credential(&format!("AgentDesk/anthropic/{w}"), false)?;
+            if !key.starts_with("sk-ant-api") {
+                return Err("Anthropic API key required".into());
+            }
+            Some(key)
+        } else {
+            None
+        };
+        if guest.is_none() {
+            provider(&connection.provider)?
+                .authorize(
+                    &connection.model,
+                    key.as_ref().map(|k| k.as_str()),
+                    Destination::RemoteAllowed,
+                )
+                .map_err(|_| "invalid session")?;
+        }
         r.status = "supervising".into();
         r.attempt += 1;
         let number = r.attempt;
@@ -406,6 +443,7 @@ impl Desk {
                                 text,
                                 input_tokens: None,
                                 output_tokens: None,
+                                ..Draft::default()
                             })
                         })
                         .await
@@ -418,16 +456,24 @@ impl Desk {
                         return Ok::<Draft, String>(output);
                     }
                     let session = provider(&connection.provider)?
-                        .authorize(&connection.model, None, Destination::RemoteAllowed)
+                        .authorize(
+                            &connection.model,
+                            key.as_ref().map(|k| k.as_str()),
+                            Destination::RemoteAllowed,
+                        )
                         .map_err(|_| "invalid session")?;
-                    session
+                    let output = session
                         .generate(&input, rx, |progress| {
                             if let Progress::Received(n) = progress {
                                 received = n
                             }
                         })
                         .await
-                        .map_err(|_| "provider interrupted".to_string())
+                        .map_err(|_| "provider interrupted".to_string())?;
+                    if key.is_some() && memory::contains_credential(&output.text) {
+                        return Err("invalid draft".into());
+                    }
+                    Ok(output)
                 };
                 tokio::pin!(work);
                 loop {
@@ -464,10 +510,21 @@ impl Desk {
                 else {
                     return;
                 };
+                if let Ok(output) = &result {
+                    attempt.record_usage(output.input_tokens, output.output_tokens);
+                    attempt.cache_write = output.cache_write;
+                    attempt.cache_read = output.cache_read;
+                    for count in [output.cache_write, output.cache_read]
+                        .into_iter()
+                        .flatten()
+                    {
+                        attempt.tokens = attempt.tokens.and_then(|total| total.checked_add(count));
+                    }
+                }
                 match &result {
                     Ok(output) if valid && now < time + 105 => {
                         draft(w, r, output.text.clone(), now);
-                        attempt.record_usage(output.input_tokens, output.output_tokens);
+
                         let _ = attempt.finish(now, execution::Outcome::Succeeded);
                         state.transmissions.get_mut(&id).unwrap()["outcome"] = json!("draft");
                     }

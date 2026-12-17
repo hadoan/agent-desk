@@ -96,6 +96,10 @@ pub struct Attempt {
     pub input_tokens: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub output_tokens: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_write: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_read: Option<u64>,
     pub cost: Option<String>,
 }
 impl Attempt {
@@ -111,6 +115,8 @@ impl Attempt {
             tokens: None,
             input_tokens: None,
             output_tokens: None,
+            cache_write: None,
+            cache_read: None,
             cost: None,
         }
     }

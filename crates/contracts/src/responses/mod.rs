@@ -30,6 +30,66 @@ mod tools;
 pub use snapshot::*;
 pub use tools::*;
 
+#[derive(Debug, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct ObjectiveBoard {
+    pub leads: Vec<String>,
+    pub today: String,
+    pub sunday: String,
+    pub objectives: Vec<ObjectiveView>,
+}
+#[derive(Debug, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct ObjectiveView {
+    pub base: String,
+    pub days_left: u32,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub daily_target: Option<u32>,
+    pub id: String,
+    pub title: String,
+    pub metric: String,
+    pub target: u32,
+    pub lead: String,
+    pub due: String,
+    pub limit: u32,
+    pub supervised: bool,
+    pub status: String,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub progress: Option<u32>,
+    pub sample: u32,
+    pub used: u32,
+    pub fingerprint: String,
+    pub steps: Vec<ObjectiveStep>,
+    pub observations: Vec<Observation>,
+    pub advice: String,
+    pub proposed: Vec<Task>,
+    pub can_delegate: bool,
+    pub invalid_plan: bool,
+    pub usage: UsageRow,
+}
+#[derive(Debug, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct ObjectiveStep {
+    pub assigned: String,
+    pub planning: bool,
+    pub report: String,
+    pub task: Task,
+    pub runtime: String,
+    pub stage: String,
+    pub run_id: String,
+    pub decision: String,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct Observation {
+    pub channel: String,
+    pub count: u32,
+    pub sample: u32,
+    pub evidence: String,
+    #[ts(type = "number")]
+    pub at: i64,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
 pub struct DraftDecision {
@@ -416,6 +476,11 @@ replies! {
     GitHandoff => Option<GitHandoff>,
     SpendEntry => SpendEntry,
     SpendView => SpendView,
+    UsageReport => UsageReport,
+    Objectives => ObjectiveBoard,
+    ObjectivePreview => ObjectiveView,
+    ObjectiveLaunch => Ack,
+    ObjectiveUpdate => Ack,
     SpendPreview => BillingReview,
     SpendReconcile => BillingReview,
     SpendConfig => SpendView,
@@ -453,6 +518,10 @@ pub(super) fn declarations() -> String {
         PublisherKeys::decl(),
         BillingMatch::decl(),
         BillingReview::decl(),
+        ObjectiveBoard::decl(),
+        ObjectiveView::decl(),
+        ObjectiveStep::decl(),
+        Observation::decl(),
         DraftHistory::decl(),
         DraftDecision::decl(),
         DraftRevision::decl(),

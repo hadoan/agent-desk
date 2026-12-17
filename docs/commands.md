@@ -1,6 +1,8 @@
 # Version 1 command contract
 
-The [command declarations](../crates/contracts/src/commands.rs) are the source for 103 flat commands plus the nested team call. The first bracket lists required fields and the second lists optional fields. The [team contract](../crates/contracts/src/team.rs) enumerates 14 operations. All wire values inside args are strings. Existing hyphenated and underscored action spellings remain stable.
+Start with the [CLI and agent guide](cli.md). Use `agentdesk commands` for the installed build's action list and `agentdesk schema` for its JSON request schema. The [command declarations](../crates/contracts/src/commands.rs) supply the field lists. The first bracket lists required fields and the second lists optional fields. The [team contract](../crates/contracts/src/team.rs) supplies the nested operations. All wire values inside args are strings. Existing hyphenated and underscored action spellings remain stable.
+
+Send one object in this form to `agentdesk --workspace sample --json --envelope request`. The workspace in the request must match any supplied workspace flag.
 
 ```json
 {"workspace":"sample","action":"claim","args":{"agent":"cpo","task":"DEMO-1"}}
@@ -10,7 +12,7 @@ The unique action tag selects a closed payload. The CLI accepts the same fields 
 
 The Tauri bridge accepts a typed action and fields from the main window. React receives generated discriminated unions. The broker reads a typed CommandRequest inside the versioned frame. The raw Rust Request remains available to string-map clients and is validated before routing. The engine converts validated payloads into a routing enum and legacy field maps for existing domain validation and stable replay fingerprints. Historical event names and saved JSON remain strings. Each action has a generated response type. Internal projections are checked before leaving the engine.
 
-Authorization is separate. Only the desktop handles Quit and desktop preferences. An authenticated worker must register through the worker path. The broker explicitly allows supported actions. Team identity and workspace come from enrollment. A recognized action grants no permission, and valid field names do not establish that a value, transition, budget, revision or consent is valid.
+Authorization is separate. The CLI forwards Quit and desktop preferences to the running Windows desktop over the [device channel](broker.md). An authenticated worker must register through `worker start`, which is excluded from the request schema. The broker explicitly allows supported actions. Team identity and workspace come from enrollment. A recognized action grants no permission, and valid field names do not establish that a value, transition, budget, revision or consent is valid.
 
 ## Results and errors
 

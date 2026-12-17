@@ -1,6 +1,6 @@
 # Runtimes and tools
 
-The desktop and CLI have an offline default. A run produces draft text for human review. The adapters crate also has opt-in integration code. Loopback HTTP supports explicit one-shot drafting. Windows supports one-time Codex CLI drafts with ChatGPT sign-in. Direct cloud HTTP, Claude Code and Gemini CLI automation remain disabled. An import-free module host supports local transformations. Optional MCP echo requires a private administrator profile. This separation prevents a renderer, imported skill or schedule from authorizing a connection. No account, model download, automatic fallback, login or API request is needed to start.
+The desktop and CLI have an offline default. A run produces draft text for human review. The adapters crate also has opt-in integration code. Loopback HTTP supports explicit one-shot drafting. Windows supports one-time Codex CLI drafts with ChatGPT sign-in. Windows also supports supervised Claude API drafts. Direct OpenAI API, Claude Code and Gemini CLI automation remain disabled. An import-free module host supports local transformations. Optional MCP echo requires a private administrator profile. This separation prevents a renderer, imported skill or schedule from authorizing a connection. No account, model download, automatic fallback, login or API request is needed to start.
 
 | Runtime | Application | Library and evidence | Remaining gate |
 |---|---|---|---|
@@ -11,8 +11,10 @@ The desktop and CLI have an offline default. A run produces draft text for human
 | Gemini CLI | Human handoff | Noninteractive JSON profile and response decoding with fixtures | Installed version, tool isolation and authorized account unverified |
 | Ollama | Supervised, live unverified | Local model listing and streaming chat on loopback port 11434 | A local endpoint may relay a remote model. Processing location unknown |
 | LM Studio | Supervised, live unverified | OpenAI-compatible model listing and streaming completions on loopback port 1234 | Same destination limitation. No model loads requested by the listing operation |
+| llama.cpp | Supervised, live unverified | OpenAI-compatible server on loopback port 8080 | No API key sent. Processing location unknown |
+| vLLM | Supervised, live unverified | OpenAI-compatible server on loopback port 8000 | No API key sent. Processing location unknown |
 | OpenAI API | Disabled | Responses API using SSE and a separate bearer credential | Remote billing, user-selected model, explicit grant and spending limit required |
-| Anthropic API | Disabled | Messages API using SSE and an API key | Remote billing, user-selected model, explicit grant and spending limit required |
+| Claude API (Anthropic) | Supervised on Windows | Messages API with streamed text and a workspace credential | Separate API billing. Live usage unverified |
 | [Restricted WebAssembly v1](restricted.md) | Local supervised or one scheduled occurrence | Digest validation, empty imports, metered execution, revocation and restart tested | Small text-only modules, no native clients or tools |
 | [Windows stdio v1](native.md) | Supervised on Windows | Pinned example in a locked-down AppContainer, tested denial of file access, socket setup and child processes | Self-contained native executable provisioned by the operator. No scheduled execution |
 | [MCP echo](mcp.md) | Optional owner registration | Tested local stdio loopback echo tool and unverified remote HTTPS echo client | See below |
@@ -36,6 +38,18 @@ Use this for one text draft at a time. Codex contacts OpenAI when you sign in or
 **Execution boundary.** The adapter verifies the installed package, executable digest and local authentication before dispatch. It uses [ephemeral structured execution](https://developers.openai.com/codex/noninteractive/) in a temporary directory, removes inherited secrets, suppresses user configuration and disables shell tools, hooks, plugins, computer use, web search and subagents. It accepts a single completed text turn. Tool activity, malformed output, unsuccessful exit, timeout or excessive output fail the run. The profile trusts the official CLI and the operating system. The CLI itself must access its credential store and OpenAI. The local AppContainer provider has a separate execution boundary. No ticket checkout, GitHub token or arbitrary tool is granted to Codex.
 
 **Offline verification.** Run `pwsh -NoProfile -File scripts/codex-check.ps1` from the repository root with the Store CLI and the release build installed locally. This starts a disposable broker and checks two signed-out workspaces. It never requests a login or generation. Run `cargo test --locked -p adapters --lib codex:: -- --include-ignored` for the installed flag check and synthetic process cases. The engine tests substitute a fixture at the provider boundary. Live authentication and inference require the workspace owner's explicit interaction.
+
+## Claude API on Windows
+
+1. Use a dedicated Anthropic API account or workspace with an approved spending limit. Check prices and set the limit in the Anthropic Console before connecting. Agent Desk cannot verify the external limit or guarantee a price. A configured Agent Desk hard budget blocks this provider.
+2. In **Settings → Connections**, select **Claude API · Anthropic**. Copy the address shown for this workspace, for example `AgentDesk/anthropic/one`. In **Windows Credential Manager → Windows Credentials → Add a generic credential**, use that exact address, a descriptive username and your Anthropic API key as the password. Use a standard `sk-ant-api…` key. Never paste the key into Agent Desk. The address uses the workspace slug under your current Windows login. Data folders with the same slug share the credential.
+3. Choose an active Manual agent, enter the exact Claude model ID authorized for your API account, review and confirm. CLI equivalent is `action connect agent=ID provider=anthropic model=MODEL confirm=paid-api-limit`. Setup does not contact Anthropic.
+4. Open an unscheduled Manual run in Activity. Under **Supervised drafting**, preview the complete input and model. **Send once** and confirm within five minutes to send to `https://api.anthropic.com/v1/messages` with no tools and a maximum of 1024 output tokens. Review the draft separately. An interrupted request may incur charges.
+5. Disconnect the agent to stop using this provider. Remove the Windows credential separately and revoke the key in Anthropic Console if required. The credential is read at dispatch, so check which account owns the current key before confirming.
+
+## Claude Code in your terminal
+
+For a Manual run, review the input and provide only authorized content to Claude Code in your own trusted terminal. Use `claude -p --output-format json` with input on stdin. Check the exit status and returned content. In Activity open **Import Claude Code JSON**, paste one successful result object and choose **Import draft**. The CLI result command accepts `format=claude-json` with the JSON in `text`. The draft contains only the result text. Imported metadata cannot establish identity, usage, billing or tool isolation. Plain text still uses **Submit result**.
 
 ## Manual review
 
@@ -75,6 +89,8 @@ HTTP references include [Ollama chat](https://docs.ollama.com/api/chat), [LM Stu
 
 
 ### Supervised local endpoints
+
+For **llama.cpp** or **vLLM**, start your server separately with a chat model. Bind it to `127.0.0.1` on port `8080` for llama.cpp or `8000` for vLLM. Agent Desk expects `GET /v1/models` and streaming `POST /v1/chat/completions` without authentication. Select **List models** and use the exact ID returned by the server. For the CLI examples below, replace every occurrence of `ollama` with `llama-cpp` or `vllm`, including the discovery confirmation.
 
 Choose an active Manual agent, then Settings and Connections. Listing models makes an explicit discovery request to the selected loopback port. Saving the provider and model leaves all schedules offline. On an unscheduled Manual handoff, open Supervised drafting and inspect the exact text, endpoint, model, tools and cost warning. Only proceed if the processing destination and any provider charges are acceptable. Confirm Send once within five minutes. Any change to the selected model invalidates the preview. The app supplies no authentication credentials to loopback services. A hard monetary limit blocks these requests because no reliable cost ceiling is available. See [spending](spend.md).
 

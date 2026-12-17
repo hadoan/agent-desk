@@ -6,7 +6,7 @@ pub(crate) fn credential(target: &str, team: bool) -> Answer<zeroize::Zeroizing<
     let target = format!("{target}\0").encode_utf16().collect::<Vec<_>>();
     let mut entry = std::ptr::null_mut();
     // SAFETY: target is terminated and the result belongs to CredFree. Read
-    // only an internal team UUID or a bounded UTF-16 MCP bearer credential.
+    // only an internal team UUID or a bounded UTF-16 service credential.
     unsafe {
         if CredReadW(target.as_ptr(), CRED_TYPE_GENERIC, 0, &mut entry) == 0 {
             return Err("device credential unavailable".into());

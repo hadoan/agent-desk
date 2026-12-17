@@ -24,8 +24,10 @@ pub fn catalog() -> Value {
         ("gemini","Gemini CLI","handoff","Use your own terminal. Tool isolation is unverified."),
         ("ollama","Ollama","supervised","Manual agent only. Confirm each send. Processing location unknown."),
         ("lm-studio","LM Studio","supervised","Manual agent only. Confirm each send. Processing location unknown."),
+        ("llama-cpp","llama.cpp","supervised","Manual agent only. Confirm each send. Processing location unknown."),
+        ("vllm","vLLM","supervised","Manual agent only. Confirm each send. Processing location unknown."),
         ("openai","OpenAI API","disabled","Separate billing. Requires approved API account and cost bound."),
-        ("anthropic","Anthropic API","disabled","Separate billing. Requires approved API account and cost bound."),
+        ("anthropic","Claude API · Anthropic",if cfg!(windows){"supervised"}else{"disabled"},"Windows Credential Manager. Separate API billing. Confirm each send."),
         ("wasm-v1","Restricted local module","supervised","Manual agent only. Digest pinned. No filesystem, network, tools or processes."),
         ("native-v1","Windows stdio v1",if cfg!(windows){"supervised"}else{"disabled"},"Administrator-provisioned binary. Windows LPAC required. Confirm each run."),
     ].map(|(id,label,mode,detail)|json!({ "id":id,"label":label,"mode":mode,"detail":detail })).to_vec())
@@ -67,6 +69,8 @@ pub fn demo(runtime: &str, input: &str) -> Result<String, String> {
 pub enum Provider {
     Ollama,
     LmStudio,
+    LlamaCpp,
+    Vllm,
     OpenAi,
     Anthropic,
 }
@@ -93,6 +97,8 @@ pub struct Draft {
     pub text: String,
     pub input_tokens: Option<u64>,
     pub output_tokens: Option<u64>,
+    pub cache_write: Option<u64>,
+    pub cache_read: Option<u64>,
 }
 #[derive(Clone, Copy, Debug)]
 pub enum Progress {
@@ -108,6 +114,10 @@ pub struct Session<'a> {
     client: reqwest::Client,
 }
 impl Provider {
+    pub fn generation_url(self) -> &'static str {
+        self.endpoints().0
+    }
+
     fn endpoints(self) -> (&'static str, Option<&'static str>) {
         match self {
             Self::Ollama => (
@@ -117,6 +127,14 @@ impl Provider {
             Self::LmStudio => (
                 "http://127.0.0.1:1234/v1/chat/completions",
                 Some("http://127.0.0.1:1234/v1/models"),
+            ),
+            Self::LlamaCpp => (
+                "http://127.0.0.1:8080/v1/chat/completions",
+                Some("http://127.0.0.1:8080/v1/models"),
+            ),
+            Self::Vllm => (
+                "http://127.0.0.1:8000/v1/chat/completions",
+                Some("http://127.0.0.1:8000/v1/models"),
             ),
             Self::OpenAi => ("https://api.openai.com/v1/responses", None),
             Self::Anthropic => ("https://api.anthropic.com/v1/messages", None),
@@ -230,7 +248,7 @@ impl Session<'_> {
             Provider::Ollama => {
                 json!({"model":self.model,"messages":message,"options":{"num_predict":1024},"stream":true})
             }
-            Provider::LmStudio => {
+            Provider::LmStudio | Provider::LlamaCpp | Provider::Vllm => {
                 json!({"model":self.model,"messages":message,"max_tokens":1024,"stream":true,"stream_options":{"include_usage":true}})
             }
             Provider::Anthropic => {
@@ -384,7 +402,11 @@ impl Stream {
         if self.provider != Provider::Ollama {
             row = row.strip_prefix("data:").ok_or(Error::Invalid)?.trim()
         }
-        if self.provider == Provider::LmStudio && row == "[DONE]" {
+        if matches!(
+            self.provider,
+            Provider::LmStudio | Provider::LlamaCpp | Provider::Vllm
+        ) && row == "[DONE]"
+        {
             self.done = true;
             return Ok(());
         }
@@ -406,7 +428,9 @@ impl Stream {
                 self.done = v["done"] == true;
                 (&v["message"]["content"], &v)
             }
-            Provider::LmStudio => (&v["choices"][0]["delta"]["content"], &v["usage"]),
+            Provider::LmStudio | Provider::LlamaCpp | Provider::Vllm => {
+                (&v["choices"][0]["delta"]["content"], &v["usage"])
+            }
             Provider::OpenAi => {
                 self.done = kind == "response.completed";
                 (
@@ -443,6 +467,10 @@ impl Stream {
                 return Err(Error::TooLarge);
             }
             self.draft.text.push_str(t)
+        }
+        if self.provider == Provider::Anthropic && kind == "message_start" {
+            self.draft.cache_write = usage["cache_creation_input_tokens"].as_u64();
+            self.draft.cache_read = usage["cache_read_input_tokens"].as_u64();
         }
         for (fields, slot) in [
             (

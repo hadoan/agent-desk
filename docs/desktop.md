@@ -1,5 +1,7 @@
 # Desktop settings and Windows controls
 
+From the [CLI](cli.md), use `agentdesk desktop settings` to inspect startup and shortcut status. Run `agentdesk desktop shortcut --help` for accepted keys and `agentdesk desktop startup --help` for sign-in settings. Enabling startup still requires interactive confirmation. Use `agentdesk desktop quit` to exit the matching desktop after reviewing active work. All four commands require a running updated desktop under the same Windows account and data directory. Omit the workspace flag. Display preferences and notifications are managed in the window.
+
 Open **Settings → About Agent Desk** to find the project website, source repository, CLI name and proposed license. The addresses are selectable text. The desktop does not contact the sites to display them.
 
 Open **Settings** and use the navigation buttons above the cards to move keyboard focus to a section. **Device** contains light, dark, system and high-contrast modes, plus text sizes from 100% to 200%. Choose English, German or Vietnamese in the top bar. The desktop retains these choices on this device. Workspace content, provider identifiers, filenames and technical evidence keep their original values.

@@ -409,6 +409,12 @@ impl Desk {
         w: &str,
         mode: RunRead<'_>,
     ) -> Answer<Option<(Company, RunVersion)>> {
+        // Objective caps and prior evidence require the complete run history.
+        if let RunRead::Start(args, _) = mode
+            && get(args, "task").starts_with("obj-")
+        {
+            return Ok(None);
+        }
         let mut tx = self.pool.begin().await.map_err(err)?;
         let head: Option<(String, String, i64, bool)> = sqlx::query_as(
             "SELECT snapshot,counts,version,task_safe FROM spaces

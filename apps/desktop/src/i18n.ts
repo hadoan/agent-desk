@@ -36,6 +36,59 @@ export function useText() {
 const dictionary: Record<string, string[]> = Object.fromEntries(
   `
 Today|Heute|Hôm nay
+The active host did not confirm CLI compatibility. Check agentdesk host and inspect state before retrying. Quit the old desktop or stop the old worker, then use matching builds.|Der aktive Host hat die CLI-Kompatibilität nicht bestätigt. Prüfen Sie agentdesk host und den aktuellen Stand. Beenden Sie die alte App oder den alten Worker und verwenden Sie passende Versionen.|Máy chủ chưa xác nhận tương thích CLI. Kiểm tra agentdesk host và trạng thái trước khi thử lại. Thoát ứng dụng hoặc dừng tiến trình cũ và dùng các bản tương thích.
+Open the matching Windows desktop with the same data directory before using desktop controls.|Öffnen Sie die passende Windows-App mit demselben Datenverzeichnis, bevor Sie die Desktopsteuerung verwenden.|Mở ứng dụng Windows tương thích với cùng thư mục dữ liệu trước khi dùng điều khiển máy tính.
+Start agentdesk worker start in a second terminal for this workspace, or open the matching desktop before sending.|Führen Sie agentdesk worker start in einem zweiten Terminal für diesen Arbeitsbereich aus oder öffnen Sie die passende Desktop-App vor dem Senden.|Chạy agentdesk worker start trong terminal thứ hai cho không gian này hoặc mở ứng dụng tương thích trước khi gửi.
+Objectives|Ziele|Mục tiêu
+Comparison metric (optional)|Vergleichsgröße (optional)|Chỉ số so sánh (tùy chọn)
+Context, constraints and open questions|Kontext, Einschränkungen und offene Fragen|Bối cảnh, giới hạn và câu hỏi còn mở
+The lead assesses the objective first. Only active team members using Manual or authorized Codex and human teammates can receive assignments.|Die Leitung bewertet zuerst das Ziel. Nur aktive manuelle Agenten, zugelassene Codex-Agenten und menschliche Teammitglieder erhalten Aufgaben.|Tác nhân phụ trách đánh giá mục tiêu trước. Chỉ thành viên đang hoạt động là con người hoặc tác nhân thủ công hay Codex đã được phép mới có thể nhận nhiệm vụ.
+Preview brief|Auftrag prüfen|Xem trước yêu cầu
+Only the lead gets this brief. Open the task to send it for review or import a response. Nobody else starts until you approve and delegate.|Nur die Leitung erhält diesen Auftrag. Öffnen Sie die Aufgabe zum Senden oder Importieren einer Antwort. Weitere Aufgaben starten erst nach Freigabe und Delegation.|Chỉ tác nhân phụ trách nhận yêu cầu này. Mở nhiệm vụ để gửi hoặc nhập phản hồi. Các thành viên khác chỉ bắt đầu sau khi bạn duyệt và giao việc.
+Prepare lead assessment|Bewertung vorbereiten|Chuẩn bị đánh giá
+Set an active agent to Manual or Codex in Agents. Demo responses cannot plan objectives.|Stellen Sie unter Agenten einen aktiven Agenten auf Manuell oder Codex. Demoantworten können keine Ziele planen.|Trong mục Tác nhân, đặt một tác nhân đang hoạt động sang Thủ công hoặc Codex. Phản hồi demo không dùng để lập kế hoạch.
+Open lead assessment|Bewertung öffnen|Mở đánh giá
+The response cannot be delegated. Check the decision format, eligible team and dependencies, or request another assessment.|Die Antwort ist nicht delegierbar. Prüfen Sie Format, Team und Abhängigkeiten oder fordern Sie eine neue Bewertung an.|Không thể giao việc từ phản hồi này. Kiểm tra định dạng, nhóm và quan hệ phụ thuộc hoặc yêu cầu đánh giá lại.
+Lead recommendation|Empfehlung der Leitung|Đề xuất của tác nhân phụ trách
+Proposed assignments|Vorgeschlagene Aufgaben|Phân công đề xuất
+Delegate reviewed work|Geprüfte Aufgaben delegieren|Giao việc đã duyệt
+Approve the lead draft before delegating. Check the run limit, permissions and expiry.|Geben Sie den Entwurf vor der Delegation frei. Prüfen Sie Ausführungslimit, Berechtigungen und Ablaufdatum.|Duyệt bản nháp trước khi giao việc. Kiểm tra giới hạn lượt chạy, quyền và thời hạn.
+Ask the lead to reassess|Neue Bewertung anfordern|Yêu cầu đánh giá lại
+New information or answer|Neue Information oder Antwort|Thông tin mới hoặc câu trả lời
+Replace the current assessment|Aktuelle Bewertung ersetzen|Thay thế đánh giá hiện tại
+Share an outcome and complete a task|Ergebnis teilen und Aufgabe abschließen|Chia sẻ kết quả và hoàn thành nhiệm vụ
+Only share approved information. The lead and dependent tasks receive this summary.|Teilen Sie nur freigegebene Informationen. Die Leitung und abhängige Aufgaben erhalten diese Zusammenfassung.|Chỉ chia sẻ thông tin đã duyệt. Tác nhân phụ trách và nhiệm vụ phụ thuộc sẽ nhận bản tóm tắt.
+Shared outcome|Geteiltes Ergebnis|Kết quả được chia sẻ
+Share and complete|Teilen und abschließen|Chia sẻ và hoàn thành
+Assessment|Bewertung|Đánh giá
+Open task|Aufgabe öffnen|Mở nhiệm vụ
+New objective|Neues Ziel|Mục tiêu mới
+Metric|Kennzahl|Chỉ số
+Target count|Zielwert|Số lượng mục tiêu
+Lead agent|Leitender Agent|Tác nhân phụ trách
+Deadline (UTC)|Frist (UTC)|Hạn chót (UTC)
+Allow supervised provider requests. Each send requires separate approval and may incur charges.|Beaufsichtigte Anfragen an Anbieter zulassen. Jede Übermittlung benötigt eine eigene Freigabe und kann Kosten verursachen.|Cho phép yêu cầu có giám sát đến nhà cung cấp. Mỗi lần gửi cần được duyệt riêng và có thể phát sinh chi phí.
+Assignments|Zuweisungen|Phân công
+Tasks complete|Erledigte Aufgaben|Nhiệm vụ đã hoàn thành
+Remaining|Noch erforderlich|Còn lại
+Days left|Verbleibende Tage|Số ngày còn lại
+Needed per day|Pro Tag erforderlich|Cần mỗi ngày
+Results by channel|Ergebnisse nach Kanal|Kết quả theo kênh
+Record progress|Fortschritt erfassen|Ghi nhận tiến độ
+Enter cumulative totals for this channel. A new entry replaces its earlier counts. Count each result once across all channels.|Geben Sie die Gesamtwerte für diesen Kanal ein. Neue Werte ersetzen die vorherigen. Zählen Sie jedes Ergebnis kanalübergreifend nur einmal.|Nhập tổng tích lũy của kênh này. Bản ghi mới thay thế số liệu trước đó. Chỉ tính mỗi kết quả một lần trên tất cả các kênh.
+Channel|Kanal|Kênh
+Verified total|Bestätigte Gesamtzahl|Tổng đã xác minh
+Evidence reference|Belegverweis|Tham chiếu bằng chứng
+Save progress|Fortschritt speichern|Lưu tiến độ
+Open a task to review its run. Mark it complete to prepare dependent work.|Öffnen Sie eine Aufgabe, um den Durchlauf zu prüfen. Schließen Sie die Aufgabe ab, um abhängige Arbeiten vorzubereiten.|Mở nhiệm vụ để xem lượt chạy. Đánh dấu hoàn thành để chuẩn bị các nhiệm vụ phụ thuộc.
+Prepare ready tasks|Startbereite Aufgaben vorbereiten|Chuẩn bị nhiệm vụ sẵn sàng
+Cancel objective|Ziel abbrechen|Hủy mục tiêu
+No objectives yet|Noch keine Ziele|Chưa có mục tiêu
+changed|Geändert|Đã thay đổi
+achieved|Erreicht|Đạt mục tiêu
+expired|Abgelaufen|Hết hạn
+objective-launch|Ziel gestartet|Đã bắt đầu mục tiêu
+objective-update|Ziel aktualisiert|Đã cập nhật mục tiêu
 The comparison is incomplete.|Der Vergleich ist unvollständig.|Việc đối chiếu chưa hoàn tất.
 Write access or issue status has changed.|Schreibzugriff oder Ticketstatus hat sich geändert.|Quyền ghi hoặc trạng thái phiếu đã thay đổi.
 The observations differ from the pinned target.|Die Angaben weichen vom festgelegten Ziel ab.|Thông tin quan sát được khác với đích đã ghim.
@@ -158,6 +211,7 @@ No active notes in this scope|Keine aktiven Notizen in diesem Bereich|Không có
 Local Git|Lokales Git|Git cục bộ
 MCP echo|MCP-Echotest|Kiểm tra phản hồi MCP
 Connections|Verbindungen|Kết nối
+Configure Claude API and local providers · Ollama, LM Studio, llama.cpp, vLLM|Claude API und lokale Anbieter einrichten · Ollama, LM Studio, llama.cpp, vLLM|Thiết lập Claude API và nhà cung cấp cục bộ · Ollama, LM Studio, llama.cpp, vLLM
 AI Providers|KI-Anbieter|Nhà cung cấp AI
 Codex CLI · ChatGPT|Codex CLI · ChatGPT|Codex CLI · ChatGPT
 Codex CLI / ChatGPT|Codex CLI / ChatGPT|Codex CLI / ChatGPT
@@ -219,6 +273,31 @@ Preview Codex request|Vorschau der Codex-Anfrage|Xem trước yêu cầu Codex
 Processing|Verarbeitung|Xử lý
 Isolation|Isolation|Cách ly
 Usage|Nutzung|Mức sử dụng
+AI usage and costs|KI-Nutzung und Kosten|Mức sử dụng và chi phí AI
+Show report|Bericht anzeigen|Hiện báo cáo
+Hide report|Bericht ausblenden|Ẩn báo cáo
+Period (UTC)|Zeitraum (UTC)|Khoảng thời gian (UTC)
+Last 7 days|Letzte 7 Tage|7 ngày qua
+Last 30 days|Letzte 30 Tage|30 ngày qua
+Last 90 days|Letzte 90 Tage|90 ngày qua
+All time|Gesamter Zeitraum|Toàn bộ thời gian
+Group by|Gruppieren nach|Nhóm theo
+Provider|Anbieter|Nhà cung cấp
+Day|Tag|Ngày
+Week|Woche|Tuần
+Month|Monat|Tháng
+Refresh report|Bericht aktualisieren|Làm mới báo cáo
+No provider requests in this period.|Keine Anfragen an Anbieter in diesem Zeitraum.|Không có yêu cầu nào đến nhà cung cấp trong khoảng thời gian này.
+Requests|Anfragen|Yêu cầu
+Reported tokens|Gemeldete Token|Token đã báo cáo
+Estimated API cost (USD)|Geschätzte API-Kosten (USD)|Chi phí API ước tính (USD)
+Priced requests|Anfragen mit Kostenschätzung|Yêu cầu có ước tính chi phí
+Only supported Claude API requests with complete counts are priced. Confirmed charges appear under Spending limits.|Nur unterstützte Claude-API-Anfragen mit vollständigen Zählerständen erhalten eine Kostenschätzung. Bestätigte Kosten stehen unter Ausgabenlimits.|Chỉ ước tính chi phí cho các yêu cầu Claude API được hỗ trợ có đủ số liệu. Xem phí đã xác nhận trong giới hạn chi tiêu.
+Requests with missing counts|Anfragen mit fehlenden Zählerständen|Yêu cầu thiếu số liệu
+Group|Gruppe|Nhóm
+Cache writes|In den Cache geschriebene Token|Token ghi vào bộ nhớ đệm
+Cache reads|Aus dem Cache gelesene Token|Token đọc từ bộ nhớ đệm
+Additional groups included in totals|Weitere Gruppen in den Summen|Nhóm khác đã tính vào tổng
 Sending shares this input with Codex for one draft. No agent tools are granted. Review the result separately.|Beim Senden erhält Codex diese Eingabe für einen Entwurf. Es werden keine Agentenwerkzeuge freigegeben. Prüfen Sie das Ergebnis separat.|Khi gửi, Codex nhận nội dung này để tạo một bản nháp. Không cấp công cụ cho tác nhân. Kiểm tra kết quả riêng.
 Codex is not connected. Reconnect in Settings → AI Providers and prepare a new run.|Codex ist nicht verbunden. Stellen Sie die Verbindung unter Einstellungen → KI-Anbieter wieder her und bereiten Sie einen neuen Lauf vor.|Codex chưa kết nối. Kết nối lại trong Cài đặt → Nhà cung cấp AI và chuẩn bị lần chạy mới.
 Resume this workspace before sending a Codex request.|Setzen Sie den Arbeitsbereich fort, bevor Sie eine Codex-Anfrage senden.|Tiếp tục hoạt động của không gian làm việc trước khi gửi yêu cầu Codex.
@@ -837,9 +916,19 @@ manual · daily · weekdays · weekly:Mon · custom:Mon,Tue · interval:60:17435
 owner|Inhaber|Chủ sở hữu
 codex|Codex CLI|Codex CLI
 claude|Claude Code|Claude Code
+anthropic|Claude API · Anthropic|Claude API · Anthropic
+Import Claude Code JSON|Claude Code-JSON importieren|Nhập JSON từ Claude Code
+Claude Code JSON|Claude Code-JSON|JSON từ Claude Code
+Import draft|Entwurf importieren|Nhập bản nháp
+Run Claude Code in your terminal with -p --output-format json. Paste one successful result below. Only draft text goes to review.|Führen Sie Claude Code im Terminal mit -p --output-format json aus. Fügen Sie unten ein erfolgreiches Ergebnis ein. Nur der Entwurfstext geht zur Prüfung.|Chạy Claude Code trong terminal với -p --output-format json. Dán một kết quả thành công bên dưới. Chỉ văn bản nháp được gửi để xét duyệt.
+Anthropic receives the full input and bills your API account separately. Up to 1024 output tokens. The final cost is unknown.|Anthropic erhält die gesamte Eingabe und rechnet über Ihr API-Konto separat ab. Bis zu 1024 Ausgabetokens. Die endgültigen Kosten sind unbekannt.|Anthropic nhận toàn bộ dữ liệu đầu vào và tính phí riêng cho tài khoản API. Tối đa 1024 token đầu ra. Chưa biết chi phí cuối cùng.
+In Windows Credential Manager, add a generic credential with this address and your Anthropic API key as the password.|Fügen Sie in der Windows-Anmeldeinformationsverwaltung eine generische Anmeldeinformation mit dieser Adresse und Ihrem Anthropic-API-Schlüssel als Kennwort hinzu.|Trong Windows Credential Manager, thêm thông tin xác thực chung với địa chỉ này và dùng khóa API Anthropic làm mật khẩu.
+Use a Manual agent. Confirm only after setting a spending limit in the Anthropic Console.|Wählen Sie einen manuellen Agenten. Bestätigen Sie erst, nachdem Sie in der Anthropic Console ein Ausgabenlimit festgelegt haben.|Sử dụng tác nhân thủ công. Chỉ xác nhận sau khi đặt giới hạn chi tiêu trong Anthropic Console.
 gemini|Gemini CLI|Gemini CLI
 ollama|Ollama|Ollama
 lm-studio|LM Studio|LM Studio
+llama-cpp|llama.cpp|llama.cpp
+vllm|vLLM|vLLM
 markdown|Markdown-Datei|Tệp Markdown
 json|JSON-Datei|Tệp JSON
 invalid module size or encoding|Ungültige Modulgröße oder Kodierung|Kích thước hoặc mã hóa mô-đun không hợp lệ

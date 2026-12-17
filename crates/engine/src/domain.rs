@@ -25,6 +25,8 @@ fn check(ok: bool, msg: &str) -> Answer<()> {
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Company {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub objectives: Vec<crate::objectives::Goal>,
     pub review_dates: Args,
     pub retention: BTreeMap<String, crate::memory::Retention>,
     pub note_versions: BTreeMap<String, u32>,
@@ -341,6 +343,7 @@ impl Company {
         self.data.paused = true;
         self.worker = None;
         self.board.freeze();
+        self.freeze_objectives();
         self.engineering.freeze();
         self.grants.clear();
         self.connections.clear();
@@ -393,6 +396,7 @@ impl Company {
         )?;
         let skill = self.revision(&agent.skill)?;
         let scheduled = get(a, "key").starts_with("schedule:");
+        self.objective_start(task, time, scheduled)?;
         self.policy
             .require(&agent.id, &task.id, &agent.skill, runtime, scheduled)?;
         let mut selected = self
@@ -449,6 +453,7 @@ impl Company {
         );
         input.push('\n');
         input.push_str(&planning::manager_evidence(&self.data, &agent.id, time));
+        input.push_str(&self.objective_context(task));
         check(input.len() <= 60000, "context exceeds limit")?;
         let plan = if runtime == "codex" {
             let binding = self.codex_binding(&agent.id)?;
@@ -857,7 +862,14 @@ impl Company {
                             },
                             "not editable",
                         )?;
-                        let text = adapters::runtime::import(required(a, "text")?)?;
+                        let raw = required(a, "text")?;
+                        let text = match a.get("format").map(String::as_str) {
+                            None => adapters::runtime::import(raw)?,
+                            Some("claude-json") if action == Action::Result => {
+                                adapters::cli::import_claude_json(raw)?
+                            }
+                            _ => return Err("unsupported draft format".into()),
+                        };
                         if action == Action::Edit {
                             check(
                                 a.get("fingerprint").is_none_or(|x| *x == r.fingerprint),

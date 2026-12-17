@@ -2,6 +2,16 @@
 
 The local owner can record one monetary ledger per workspace. This is separate from the monthly run-count budget. No command in this ledger contacts a provider, charges an account or authorizes a model call. Demo and manual runs do not generate bills automatically. A run reference here is an accounting key supplied by the operator. It does not create an execution record.
 
+## AI usage and costs
+
+Open **Settings → AI usage and costs → Show report**. The report refreshes every minute while open. Use **Refresh report** after a run finishes. Select a provider, model, agent or task breakdown, or group by UTC day, ISO week or month. The bars compare reported token totals. The report includes the current UTC day in each rolling window.
+
+The equivalent owner CLI query is `agentdesk --workspace trial action usage-report group=model days=30`. Choose `provider`, `model`, `agent`, `task`, `day`, `week` or `month` and `7`, `30`, `90` or `all`. The CLI defaults to all time by provider. Totals include every matching attempt even when the response shows only the 100 largest groups or latest calendar periods.
+
+Each supervised model attempt counts once by start time. Interrupted and in-progress attempts can lack usage. The totals sum only reported counters. A zero subtotal with missing counts cannot establish zero usage. Demo, manual imports and local modules are excluded. Claude cache writes and reads are counted separately from ordinary input. Older records without cache counters remain unpriced.
+
+The estimated USD subtotal covers only requests with all four counters and a recognized Claude API model. The engine multiplies each category by its [standard Anthropic price](https://platform.claude.com/docs/en/about-claude/pricing) per million tokens, including the five-minute write rate. Rates are bundled in `crates/engine/src/usage.rs` and applied at report time. Historical estimates can change after updates. Discounts, special service tiers and taxes are excluded. Codex subscription and local endpoint usage contribute tokens only. No account data is fetched. Estimates never change holds, budget alerts, approvals or confirmed charges. Use the statement workflow below for reconciliation.
+
 ## Set limits
 
 Configure the workspace before setting limits for a role. Choose a single currency for the life of the ledger. USD, EUR and GBP use cents or pence. VND uses whole đồng. Enter nonnegative integer minor units with no decimals, grouping or signs. Monetary amounts in responses are decimal strings.

@@ -4,6 +4,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { invoke } from "@tauri-apps/api/core";
 import { Connections, Supervise } from "./Connections";
+import { Editor } from "./Editor";
 import type { Snapshot } from "./api";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
@@ -60,6 +61,68 @@ function slotFixture() {
   const update = (extra: Partial<Snapshot>) => mounted.rerender(setup(extra));
   return { user, save, update };
 }
+it("configures paid Claude API without passing a key or discovering models", async () => {
+  const { user, save } = slotFixture();
+  await user.selectOptions(screen.getByLabelText("Runtime"), "anthropic");
+  expect(screen.getByText("AgentDesk/anthropic/one")).toBeTruthy();
+  expect(screen.queryByText("List models")).toBeNull();
+  await user.selectOptions(screen.getByLabelText(/^Agent/), "editor");
+  await user.type(screen.getByLabelText(/^Model/), "claude-fixture");
+  await user.click(screen.getByText("Review connection"));
+  expect(save).not.toHaveBeenCalled();
+  await user.click(screen.getByText("Confirm"));
+  expect(save).toHaveBeenCalledExactlyOnceWith("connect", {
+    agent: "editor",
+    model: "claude-fixture",
+    provider: "anthropic",
+    confirm: "paid-api-limit",
+  });
+  expect(invoke).not.toHaveBeenCalled();
+});
+it("imports Claude Code output only through the explicit JSON form", async () => {
+  const user = userEvent.setup();
+  const save = vi.fn();
+  const record = manualRun("editor");
+  render(
+    <Editor
+      workspace="one"
+      open={vi.fn()}
+      save={save}
+      s={{ ...s, runs: [record] }}
+      panel={{ kind: "run", record }}
+    />,
+  );
+  await user.click(screen.getByText("Import Claude Code JSON"));
+  await user.click(screen.getByLabelText(/^Claude Code JSON/));
+  const text = JSON.stringify({
+    type: "result",
+    subtype: "success",
+    result: "Draft",
+  });
+  await user.paste(text);
+  await user.click(screen.getByText("Import draft"));
+  expect(save).toHaveBeenCalledExactlyOnceWith("result", {
+    id: record.id,
+    format: "claude-json",
+    text,
+  });
+});
+it.each([
+  ["llama-cpp", "llama.cpp · 127.0.0.1:8080"],
+  ["vllm", "vLLM · 127.0.0.1:8000"],
+])("lists models only on explicit request for %s", async (provider, label) => {
+  const { user } = slotFixture();
+  vi.mocked(invoke).mockResolvedValueOnce({ models: ["fixture"] });
+  await user.selectOptions(screen.getByLabelText("Runtime"), label);
+  expect(invoke).not.toHaveBeenCalled();
+  await user.click(screen.getByText("List models"));
+  expect(invoke).toHaveBeenCalledWith("desk", {
+    workspace: "one",
+    action: "provider-models",
+    args: { provider, confirm: provider },
+  });
+  expect(await screen.findByText("Models found · 1")).toBeTruthy();
+});
 it("offers only enabled explicit-task schedules bound to a Manual agent and restricted module", () => {
   const { update } = slotFixture();
   expect(screen.getByText("Preview next start")).toBeTruthy();
@@ -213,6 +276,45 @@ it("requires a matching module and separate confirmation after preview", async (
   });
 });
 
+it("shows the remote Claude destination and billing warning before a single send", async () => {
+  const user = userEvent.setup();
+  const save = vi.fn();
+  const editor = {
+    revision: "1",
+    provider: "anthropic",
+    model: "claude-fixture",
+  };
+  const destination = "https://api.anthropic.com/v1/messages";
+  vi.mocked(invoke).mockResolvedValueOnce({
+    ...editor,
+    destination,
+    input: "Approved input",
+    tools: [],
+    fingerprint: "api-proof",
+    expires: slot.expires,
+  });
+  render(
+    <Supervise
+      save={save}
+      workspace="one"
+      s={{ ...s, connections: { editor } }}
+      r={manualRun("editor")}
+    />,
+  );
+  await user.click(screen.getByText("Supervised drafting"));
+  await user.click(screen.getByText("Preview"));
+  expect(await screen.findByText(destination)).toBeTruthy();
+  expect(screen.getByText(/bills your API account/)).toBeTruthy();
+  await user.click(screen.getByText("Send once"));
+  expect(save).not.toHaveBeenCalled();
+  await user.click(screen.getByText("Confirm"));
+  expect(save).toHaveBeenCalledExactlyOnceWith("supervise", {
+    id: "r",
+    confirm: "send-once",
+    expires: slot.expires,
+    fingerprint: "api-proof",
+  });
+});
 it("requires a separate decision for an administrator-provisioned native draft", async () => {
   const user = userEvent.setup(),
     save = vi.fn();

@@ -335,6 +335,14 @@ describe("desktop actions", () => {
       await user.click(links.getByRole("button", { name }));
       expect(document.activeElement).toBe(screen.getByRole("group", { name }));
     }
+    await user.click(
+      screen.getByRole("button", {
+        name: /Configure Claude API and local providers/,
+      }),
+    );
+    expect(document.activeElement).toBe(
+      screen.getByRole("group", { name: "Connections" }),
+    );
     expect(
       requests.some((r) =>
         ["provider-models", "supervise", "mcp-echo", "team-call"].includes(

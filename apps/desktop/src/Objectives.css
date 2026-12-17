@@ -1,0 +1,121 @@
+.objective-page {
+  display: grid;
+  gap: 16px;
+}
+.objective-page .objective {
+  display: grid;
+  gap: 14px;
+  margin: 0;
+}
+.objective .objective-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
+  gap: 14px;
+  align-items: end;
+  border: 0;
+  padding: 0;
+  margin: 0 0 12px;
+}
+.objective .stretch {
+  grid-column: span 2;
+}
+.objective .check {
+  grid-column: 1/-1;
+  align-items: center;
+}
+.objective-grid label:not(.check) {
+  display: grid;
+  gap: 5px;
+}
+.objective-grid :where(input:not([type="checkbox"]), select) {
+  width: 100%;
+}
+.objective .objective-grid button {
+  margin: 0;
+}
+.objective-progress {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  flex-wrap: wrap;
+  font-size: 1.15rem;
+  color: var(--ink);
+}
+.objective progress {
+  accent-color: var(--teal);
+  height: 16px;
+  flex: 1;
+  min-width: 100px;
+}
+.objective-numbers {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(130px, 100%), 1fr));
+  gap: 10px;
+}
+.objective-numbers div {
+  border-left: 2px solid var(--line);
+  padding-left: 12px;
+  color: var(--muted);
+}
+.objective-numbers b {
+  display: block;
+  color: var(--ink);
+  font-size: 1.2rem;
+  font-variant-numeric: tabular-nums;
+}
+.objective-brief {
+  background: var(--pale);
+  border-radius: var(--radius);
+  padding: 16px;
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+}
+.objective details > p,
+.objective details > form {
+  margin-top: 10px;
+}
+.objective .assignment {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 11px 0;
+  border-top: 1px solid var(--line);
+  flex-wrap: wrap;
+}
+.assignment > div:first-child,
+.assignment > strong {
+  flex: 0 1 105px;
+}
+.assignment .grow {
+  flex: 1 1 200px;
+}
+.assignment small {
+  display: block;
+}
+.objective .assignment summary {
+  font-weight: 550;
+}
+@media (max-width: 560px) {
+  .objective .stretch {
+    grid-column: 1/-1;
+  }
+  .objective .objective-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.objective-advice {
+  white-space: pre-wrap;
+}
+.objective-proposal {
+  background: var(--surface);
+  padding: 12px;
+  width: 100%;
+  border-radius: var(--radius);
+}
+.objective-proposal p {
+  white-space: pre-wrap;
+}
+.objective-brief details {
+  width: 100%;
+}

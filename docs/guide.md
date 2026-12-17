@@ -46,6 +46,8 @@ An active run follows worker updates until its result is ready. The review panel
 
 ## CLI
 
+See the [CLI and agent guide](cli.md) for machine-readable command discovery, JSON Schema, workspace pinning, objective delegation, usage reports and automated recovery checks. Run `agentdesk host` before using an existing workspace.
+
 Use a fresh shell and isolated root. Stop on any error. All actions accept --json. The CLI returns 0 on success, 1 for an application error and 2 for usage errors. Read the JSON message before retrying.
 
 ```powershell

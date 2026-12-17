@@ -30,6 +30,7 @@ import {
   Send,
   Settings,
   Sun,
+  Target,
   Workflow,
   X,
   type LucideIcon,
@@ -48,6 +49,7 @@ const navigation: [string, [Page, LucideIcon][]][] = [
     "Overview",
     [
       ["Today", Sun],
+      ["Objectives", Target],
       ["Work", FolderKanban],
       ["Inbox", Inbox],
       ["Outbox", Send],

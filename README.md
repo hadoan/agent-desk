@@ -4,23 +4,39 @@ An open-source platform for managing humans and AI agents.
 
 [agentdesk.corely.one](https://agentdesk.corely.one) · [github.com/hadoan/agent-desk](https://github.com/hadoan/agent-desk)
 
-Agent Desk brings people and AI agents into one local Windows workspace. Assign tasks, schedule work and review drafts before delivery. The `agentdesk` CLI and desktop use the same local data and permission checks.
+Agent Desk is CLI-first. Start with the [CLI and agent guide](docs/cli.md) to control a workspace from a terminal or a trusted agent. Assign tasks, coordinate objectives, run a worker, monitor usage and review drafts. The optional Windows desktop shares the CLI's engine, local data and permission checks.
 
 **Independent architecture.** Agent Desk builds and runs without Corely code, accounts, services or infrastructure. It works offline without a model key. Demo provides a deterministic workflow. Manual lets you prepare input and bring back a draft for review. Schedules start disabled.
 
 **Proposed license** · [Apache-2.0](LICENSE.candidate). This local candidate awaits owner approval and redistribution review.
 
-**ChatGPT subscription.** Open Settings and select AI Providers to [connect Codex CLI](docs/providers.md#codex-with-chatgpt-sign-in) on Windows. Choose an agent and review the exact input before each send. No API key is required.
+**Providers.** Use `agentdesk provider list` to discover integrations. See [Codex with ChatGPT sign-in](docs/providers.md#codex-with-chatgpt-sign-in), [Claude API](docs/providers.md#claude-api-on-windows) and [usage and spending](docs/spend.md). Review the exact input before each send.
 
 Upgrading to 0.1.24? Follow the [schema 12 upgrade steps](docs/guide.md#upgrade-an-existing-desk-to-0124) before opening existing data.
 
-## Start
+## Start with the CLI
+
+On Windows x64, install stable Rust MSVC, Visual Studio C++ tools, a Windows SDK and PowerShell 7. From the repository root, build the binary and run the [offline walkthrough](scripts/cli-walkthrough.ps1) in a disposable workspace.
+
+```powershell
+cargo build --locked --release -p agentdesk-cli
+$desk = '.\target\release\agentdesk.exe'
+& $desk --help
+& $desk commands
+& $desk schema start
+pwsh -NoProfile -File scripts/cli-walkthrough.ps1 -Cli $desk
+```
+
+To install the local build on your Cargo PATH, use `cargo install --locked --path apps/cli`. For existing data, run `& $desk host` first. If compatible, run `& $desk workspaces` and use the exact slug with `--workspace SLUG brief`. Keep all clients on matching builds.
+
+**Agent integration.** Pipe a single JSON object into `agentdesk --json --envelope request`. Pin the workspace in the argument vector. Use `commands NAME` to discover fields and `schema NAME` to validate input shape. The [agent guide](docs/cli.md#connect-a-controlling-agent) includes Python and PowerShell examples, approval boundaries, replay rules and error handling. Read it offline with `& $desk guide | ConvertFrom-Json`.
+
+## Optional Windows desktop
 
 Use Windows x64, stable Rust MSVC, Visual Studio C++ tools, a Windows SDK, WebView2, Node 22 LTS, pnpm 10.26 and PowerShell 7. See [Windows prerequisites](https://v2.tauri.app/start/prerequisites/). Dependency installation and first builds need internet or cached packages. Runtime works offline.
 
 ```powershell
 pnpm install --frozen-lockfile
-cargo run --locked -p agentdesk-cli -- doctor --json
 pnpm --dir apps/desktop exec tauri dev
 ```
 

@@ -1,5 +1,26 @@
 //! Success payloads returned from workspace queries and the team protocol.
 use super::*;
+#[derive(Debug, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct UsageRow {
+    pub label: String,
+    pub requests: u32,
+    pub incomplete: u32,
+    pub input: String,
+    pub output: String,
+    pub cache_write: String,
+    pub cache_read: String,
+    pub tokens: String,
+    pub priced: u32,
+    pub estimated_usd: Option<String>,
+}
+#[derive(Debug, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct UsageReport {
+    pub total: UsageRow,
+    pub rows: Vec<UsageRow>,
+    pub omitted: u32,
+}
 
 #[derive(Debug, Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
@@ -233,6 +254,22 @@ pub struct Attempt {
     )]
     #[ts(optional, type = "number | string")]
     pub output_tokens: Option<u64>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "serialize_tokens",
+        deserialize_with = "deserialize_tokens"
+    )]
+    #[ts(optional, type = "number | string")]
+    pub cache_write: Option<u64>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "serialize_tokens",
+        deserialize_with = "deserialize_tokens"
+    )]
+    #[ts(optional, type = "number | string")]
+    pub cache_read: Option<u64>,
     #[serde(deserialize_with = "Option::deserialize")]
     pub cost: Option<String>,
 }
@@ -969,6 +1006,8 @@ pub(super) fn declarations() -> String {
         format!("export {}\n", TeamPost::decl()),
         format!("export {}\n", PermissionCapability::decl()),
         format!("export {}\n", SpendView::decl()),
+        format!("export {}\n", UsageRow::decl()),
+        format!("export {}\n", UsageReport::decl()),
         format!("export {}\n", TeamResponses::decl()),
         format!("export {}\n", TeamResult::decl()),
     ]

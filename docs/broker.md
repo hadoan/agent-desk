@@ -1,5 +1,9 @@
 # Local worker protocol v1
 
+Run `agentdesk host` before unattended work. The v1 information request compares the contract digest of the installed CLI with that of the active host. Version strings alone can match across different local builds. A standalone check requires no workspace. An older host may close the connection without a reply, which yields `unverified`. Stop writes until the builds match. The CLI never automatically replays a failed operation. See the [recovery table](cli.md#recovery).
+
+The Windows desktop owns a separate same-user named pipe with the data root's endpoint name and a `-desktop` suffix. Its only accepted commands are `desktop-settings`, `desktop-shortcut`, `desktop-startup` and `quit`, with an empty workspace. The desktop retains its native checks and acknowledges quit before exit. A headless worker cannot handle these requests.
+
 The Windows CLI and desktop use engine::Local. The first persistent host takes an OS file lock in its private data root, binds a local named pipe and owns the SQLite engine. A one-shot CLI can use the engine directly under that lock when no host exists. Another process waits for the lock or authenticates to the host. A failed identity check or occupied endpoint never triggers direct fallback. A second headless process cannot own the same workspace. Each scheduler tick holds a second workspace lock. A companion host can take over on its next call after a crash. A stop request ends the headless loop, leaving desktop scheduling independent.
 
 The trust boundary is the Windows user account. Keep the data root on a local disk protected by that user's ACL. Processes running as the same Windows user have personal owner authority. Do not share that account with agents or run untrusted code under it. The team service separately authenticates enrolled devices and owns its own data directory.

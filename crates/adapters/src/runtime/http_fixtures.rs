@@ -17,9 +17,11 @@ pub(super) fn endpoint(url: &str) -> String {
     format!("http://127.0.0.1:{port}{}", path.path())
 }
 
-const PROVIDERS: [Provider; 4] = [
+const PROVIDERS: [Provider; 6] = [
     Provider::Ollama,
     Provider::LmStudio,
+    Provider::LlamaCpp,
+    Provider::Vllm,
     Provider::OpenAi,
     Provider::Anthropic,
 ];
@@ -79,7 +81,7 @@ fn credential(provider: Provider) -> Option<&'static str> {
 fn check_request(provider: Provider, headers: &str, body: &Value) {
     let path = match provider {
         Provider::Ollama => "/api/chat",
-        Provider::LmStudio => "/v1/chat/completions",
+        Provider::LmStudio | Provider::LlamaCpp | Provider::Vllm => "/v1/chat/completions",
         Provider::OpenAi => "/v1/responses",
         Provider::Anthropic => "/v1/messages",
     };
@@ -112,7 +114,10 @@ fn check_request(provider: Provider, headers: &str, body: &Value) {
         assert_eq!(body["input"], INPUT);
     } else {
         assert_eq!(body["messages"], json!([{"role":"user","content":INPUT}]));
-        if provider == Provider::LmStudio {
+        if matches!(
+            provider,
+            Provider::LmStudio | Provider::LlamaCpp | Provider::Vllm
+        ) {
             assert_eq!(body["stream_options"]["include_usage"], true);
         }
         if provider == Provider::Anthropic {
@@ -135,14 +140,14 @@ fn fragments(provider: Provider, case: Case) -> (String, String) {
     if provider == Provider::Anthropic && include_usage {
         prefix += &frame(
             provider,
-            json!({"type":"message_start","message":{"usage":{"input_tokens":7,"output_tokens":1}}}),
+            json!({"type":"message_start","message":{"usage":{"input_tokens":7,"output_tokens":1,"cache_creation_input_tokens":4,"cache_read_input_tokens":11}}}),
         );
     }
     let long = matches!(case, Case::Long | Case::LongBroken);
     let text = if long { DELTA } else { OUTPUT };
     let mut delta = match provider {
         Provider::Ollama => json!({"done":false,"message":{"role":"assistant","content":text}}),
-        Provider::LmStudio => {
+        Provider::LmStudio | Provider::LlamaCpp | Provider::Vllm => {
             json!({"choices":[{"index":0,"delta":{"content":text},"finish_reason":null}]})
         }
         Provider::OpenAi => json!({"type":"response.output_text.delta","delta":text}),
@@ -164,10 +169,12 @@ fn fragments(provider: Provider, case: Case) -> (String, String) {
                 json!({"message":{"tool_calls":[{"function":{"name":"denied"}}]}})
             }
             (Provider::Ollama, true) => json!({"done":true,"done_reason":"tool_calls"}),
-            (Provider::LmStudio, false) => {
+            (Provider::LmStudio | Provider::LlamaCpp | Provider::Vllm, false) => {
                 json!({"choices":[{"delta":{"tool_calls":[{"index":0}]}}]})
             }
-            (Provider::LmStudio, true) => json!({"choices":[{"finish_reason":"tool_calls"}]}),
+            (Provider::LmStudio | Provider::LlamaCpp | Provider::Vllm, true) => {
+                json!({"choices":[{"finish_reason":"tool_calls"}]})
+            }
             (Provider::OpenAi, false) => {
                 json!({"type":"response.output_item.added","item":{"type":"function_call"}})
             }
@@ -198,7 +205,7 @@ fn fragments(provider: Provider, case: Case) -> (String, String) {
             }
             suffix += &frame(provider, last)
         }
-        Provider::LmStudio => {
+        Provider::LmStudio | Provider::LlamaCpp | Provider::Vllm => {
             suffix += &frame(
                 provider,
                 json!({"choices":[{"delta":{},"finish_reason":"stop"}]}),
@@ -352,6 +359,9 @@ async fn fragmented_streams_usage_and_isolated_credentials() {
             (draft.input_tokens, draft.output_tokens),
             (Some(7), Some(3))
         );
+        if provider == Provider::Anthropic {
+            assert_eq!((draft.cache_write, draft.cache_read), (Some(4), Some(11)));
+        }
         let unknown = run(provider, Case::NoUsage).await.unwrap();
         assert_eq!((unknown.input_tokens, unknown.output_tokens), (None, None));
         let bad = if credential(provider).is_some() {
@@ -518,7 +528,12 @@ fn nested_tools_and_multiple_choices_are_rejected() {
 }
 #[tokio::test]
 async fn discovery_has_no_credentials_and_never_starts_inference() {
-    for provider in [Provider::Ollama, Provider::LmStudio] {
+    for provider in [
+        Provider::Ollama,
+        Provider::LmStudio,
+        Provider::LlamaCpp,
+        Provider::Vllm,
+    ] {
         timeout(DEADLINE, async {
             let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
             let port = listener.local_addr().unwrap().port();
@@ -557,7 +572,7 @@ async fn discovery_has_no_credentials_and_never_starts_inference() {
 // Run separately from fast CI. Keep traffic flowing well beyond the
 // connection timeout to check the total deadline across body reads.
 #[tokio::test]
-#[ignore = "uses the production 90-second deadline on four local sockets"]
+#[ignore = "uses the production 90-second deadline on local sockets"]
 async fn ongoing_progress_does_not_extend_the_request_deadline() {
     let mut tasks = tokio::task::JoinSet::new();
     for provider in PROVIDERS {

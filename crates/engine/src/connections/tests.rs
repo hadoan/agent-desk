@@ -109,6 +109,13 @@ async fn one_confirmed_send_records_usage_and_reopens_for_exact_review() -> Answ
     assert!(saved.authorize_supervised(&a, NOW).is_err());
     drop(d);
     let d = Desk::at(dir.path().into(), || NOW + 1).await?;
+    let report = d
+        .call(request("usage-report", json!({"group":"agent","days":"7"})))
+        .await?;
+    assert_eq!(report["rows"][0]["label"], "cpo");
+    assert_eq!(report["total"]["tokens"], "132");
+    assert_eq!(report["total"]["priced"], 0);
+    assert!(report["total"]["estimated_usd"].is_null());
     let state = d
         .call(request("state", json!({"view":"run","record":id})))
         .await?;
@@ -124,6 +131,45 @@ async fn one_confirmed_send_records_usage_and_reopens_for_exact_review() -> Answ
     Ok(())
 }
 
+#[tokio::test]
+async fn usage_keeps_cache_rates_unknowns_and_time_windows_separate() -> Answer<()> {
+    let (_dir, d, _id) = sample().await?;
+    assert!(
+        d.as_member(request("usage-report", json!({})), "member")
+            .await
+            .is_err()
+    );
+    let (mut c, _) = d.load(W).await?.unwrap();
+    for (model, time) in [
+        ("claude-sonnet-4-6", NOW),
+        ("claude-unknown", NOW),
+        ("claude-sonnet-4-6", NOW - 7 * 86400),
+    ] {
+        let mut a = execution::Attempt::start(&c.data.runs[0], time, String::new());
+        a.runtime = format!("anthropic / {model}");
+        a.record_usage(Some(100), Some(20));
+        a.cache_write = Some(4);
+        a.cache_read = Some(11);
+        c.attempts.push(a);
+    }
+    let mut legacy = execution::Attempt::start(&c.data.runs[0], NOW, String::new());
+    legacy.runtime = "anthropic / claude-sonnet-4-6".into();
+    legacy.record_usage(Some(u64::MAX), None);
+    c.attempts.push(legacy);
+    let report = usage::report(&c, &fields(json!({"days":"7","group":"task"})), NOW)?;
+    assert_eq!(report["rows"][0]["label"], "DEMO-1");
+    let t = &report["total"];
+    assert_eq!(t["requests"], 3);
+    assert_eq!(t["priced"], 1);
+    assert_eq!(t["incomplete"], 1);
+    assert_eq!(t["tokens"], (u128::from(u64::MAX) + 270).to_string());
+    assert_eq!(t["estimated_usd"], "0.00061830");
+    let all = usage::report(&c, &fields(json!({"group":"day"})), NOW)?;
+    assert_eq!(all["rows"].as_array().unwrap().len(), 2);
+    assert_eq!(all["total"]["estimated_usd"], "0.00123660");
+    assert!(usage::report(&c, &fields(json!({"group":"input"})), NOW).is_err());
+    Ok(())
+}
 #[tokio::test]
 async fn failed_subscription_does_not_retry_or_fall_back() -> Answer<()> {
     let (_dir, d, id) = sample().await?;

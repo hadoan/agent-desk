@@ -1,4 +1,16 @@
 use super::*;
+#[test]
+fn all_workspace_contracts_have_a_broker_route() {
+    for spec in Action::SPECS {
+        let a = spec.name.parse::<Action>().unwrap();
+        assert_eq!(
+            allowed(a),
+            !a.desktop_only() && a != Action::WorkerStart,
+            "{}",
+            spec.name
+        );
+    }
+}
 #[tokio::test]
 async fn reject_bad_frames_and_unknown_actions() {
     for bytes in [

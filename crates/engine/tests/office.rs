@@ -83,6 +83,41 @@ async fn bounded_backoff_reuses_receipt() -> Answer<()> {
     Ok(())
 }
 #[tokio::test]
+async fn claude_handoff_imports_only_completed_text_for_review() -> Answer<()> {
+    let (_tmp, d) = office().await;
+    let v = call(&d, "state", json!({})).await?;
+    let mut role = v["agents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["id"] == "cpo")
+        .unwrap()
+        .clone();
+    role["runtime"] = json!("manual");
+    call(&d, "agent", role).await?;
+    let mut cmd = plan();
+    cmd["runtime"] = json!("manual");
+    let id = call(&d, "start", cmd).await?;
+    d.tick("one").await?;
+    let mut output =
+        json!({"type":"result","subtype":"success","result":"Draft ✓","session_id":"discard-me"});
+    for stop in ["tool_use", "max_tokens", "end_turn"] {
+        output["stop_reason"] = json!(stop);
+        let args = json!({"id":id["id"],"format":"claude-json","text":output.to_string()});
+        let result = call(&d, "result", args).await;
+        if stop == "end_turn" {
+            result?;
+        } else {
+            assert!(result.is_err());
+        }
+    }
+    let state = call(&d, "state", json!({})).await?;
+    assert_eq!(state["runs"][0]["text"], "Draft ✓");
+    assert_eq!(state["runs"][0]["decision"], "pending");
+    assert!(!state.to_string().contains("discard-me"));
+    Ok(())
+}
+#[tokio::test]
 async fn no_supervised_send_without_exact_context() -> Answer<()> {
     let (_tmp, d) = office().await;
     let v = call(&d, "state", json!({})).await?;
@@ -101,6 +136,39 @@ async fn no_supervised_send_without_exact_context() -> Answer<()> {
     d.tick("one").await?;
     assert!(call(&d, "supervised-preview", id.clone()).await.is_err());
     let mut connection = json!({"agent":"cpo","provider":"ollama","model":"offline-fixture","confirm":"unknown-destination"});
+    #[cfg(windows)]
+    {
+        let mut api = json!({"agent":"cpo","provider":"anthropic","model":"claude-fixture","confirm":"unknown-destination"});
+        assert!(call(&d, "connect", api.clone()).await.is_err());
+        api["confirm"] = json!("paid-api-limit");
+        call(&d, "connect", api.clone()).await?;
+        let plan = call(&d, "supervised-preview", id.clone()).await?;
+        assert_eq!(plan["destination"], "https://api.anthropic.com/v1/messages");
+        assert_eq!(plan["processing"], "remote");
+        assert_eq!(plan["model"], "claude-fixture");
+        api["model"] = json!("https://example.invalid");
+        assert!(call(&d, "connect", api).await.is_err());
+        assert!(
+            call(
+                &d,
+                "provider-models",
+                json!({"provider":"anthropic","confirm":"anthropic"})
+            )
+            .await
+            .is_err()
+        );
+    }
+    for (name, port) in [("llama-cpp", 8080), ("vllm", 8000)] {
+        let mut local = connection.clone();
+        local["provider"] = json!(name);
+        call(&d, "connect", local).await?;
+        let preview = call(&d, "supervised-preview", id.clone()).await?;
+        assert_eq!(
+            preview["destination"],
+            format!("http://127.0.0.1:{port}/v1/chat/completions")
+        );
+        assert_eq!(preview["provider"], name);
+    }
     call(&d, "connect", connection.clone()).await?;
     let p = call(&d, "supervised-preview", id.clone()).await?;
     let approve = json!({"id":id["id"],"fingerprint":p["fingerprint"],"expires":p["expires"],"confirm":"send-once"});

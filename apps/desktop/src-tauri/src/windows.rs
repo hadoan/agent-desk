@@ -1,5 +1,5 @@
-//! Device preferences are local to the interactive desktop. No broker, worker
-//! or external client receives an operation for either Windows integration.
+//! Device preferences run in the interactive desktop. Its window and
+//! same-user CLI share the checks and the native startup confirmation.
 mod shortcut;
 mod startup;
 

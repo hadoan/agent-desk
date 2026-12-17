@@ -611,6 +611,26 @@ function Result({
           <Field name="text" label="Result" kind="area" required />
         </Submit>
       )}
+      {r.status === "manual" && r.runtime === "manual" && (
+        <details>
+          <summary>{t("Import Claude Code JSON")}</summary>
+          <p>
+            {t(
+              "Run Claude Code in your terminal with -p --output-format json. Paste one successful result below. Only draft text goes to review.",
+            )}
+          </p>
+          <Submit
+            command={(pick) => [
+              "result",
+              { id, format: "claude-json", ...pick("text") },
+            ]}
+            save={save}
+            label="Import draft"
+          >
+            <Field name="text" label="Claude Code JSON" kind="area" required />
+          </Submit>
+        </details>
+      )}
       {r.text && (
         <>
           <h3>{t("Result")}</h3>
@@ -1224,6 +1244,10 @@ export function Editor({ panel: p, s, workspace, open, save }: Props) {
                   " " +
                   (x.output_tokens ?? t("Unknown"))
                 : null}
+              {x.cache_write != null &&
+                " · " + t("Cache writes") + " " + x.cache_write}
+              {x.cache_read != null &&
+                " · " + t("Cache reads") + " " + x.cache_read}
               {x.tokens != null &&
                 (typeof x.tokens === "string"
                   ? /^[0-9]{1,20}$/.test(x.tokens)

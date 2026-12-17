@@ -1,0 +1,63 @@
+.usage-report {
+  margin-block: 16px;
+}
+.usage-report .actions {
+  align-items: end;
+  flex-wrap: wrap;
+}
+.usage-report label {
+  display: grid;
+  gap: 4px;
+}
+.usage-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
+  gap: 8px;
+}
+.usage-metrics div {
+  background: var(--pale);
+  border-radius: 8px;
+  padding: 12px;
+}
+.usage-metrics dd {
+  margin: 4px 0 0;
+  color: var(--ink);
+  font-size: 1.3rem;
+  font-weight: 650;
+}
+.usage-scroll {
+  overflow: auto;
+  max-height: 28rem;
+  margin-top: 12px;
+}
+.usage-scroll table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.usage-scroll :is(th, td) {
+  text-align: right;
+  padding: 10px;
+  border-bottom: 1px solid var(--line);
+}
+.usage-scroll th:first-child {
+  text-align: left;
+  min-width: 9rem;
+}
+.usage-scroll thead th {
+  position: sticky;
+  top: 0;
+  background: var(--surface);
+  z-index: 1;
+}
+.usage-scroll tbody tr:first-child {
+  background: var(--pale);
+  font-weight: 650;
+}
+.usage-scroll progress {
+  display: block;
+  accent-color: var(--teal);
+  height: 7px;
+  width: 100%;
+  min-width: 6rem;
+}

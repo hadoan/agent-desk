@@ -1,5 +1,6 @@
 //! Pure recurrence, workflow and template rules. All timestamps are UTC seconds.
 mod marketing;
+pub mod objective;
 mod recurrence;
 mod template;
 mod workflow;

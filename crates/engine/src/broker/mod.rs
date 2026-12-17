@@ -1,3 +1,4 @@
+mod desktop;
 mod identity;
 use super::*;
 use serde::{Deserialize, Serialize};
@@ -19,6 +20,7 @@ struct Frame<T> {
 }
 #[derive(Serialize, Deserialize)]
 enum Operation {
+    Info,
     Call(Box<CommandRequest>),
     Tick(String),
     TickAll,
@@ -129,6 +131,11 @@ fn allowed(action: Action) -> bool {
             | Action::GitHandoff
             | Action::SpendEntry
             | Action::SpendView
+            | Action::UsageReport
+            | Action::Objectives
+            | Action::ObjectivePreview
+            | Action::ObjectiveLaunch
+            | Action::ObjectiveUpdate
             | Action::SpendPreview
             | Action::SpendReconcile
             | Action::SpendConfig
@@ -185,6 +192,7 @@ fn lock(root: &std::path::Path, name: &str) -> Answer<Option<File>> {
 #[derive(Serialize)]
 #[serde(untagged)]
 enum Completion {
+    Info(HostInfo),
     Command(Reply),
     Tick(responses::Tick),
     Drained,
@@ -192,6 +200,7 @@ enum Completion {
 
 #[derive(Clone, Copy)]
 enum Pending {
+    Info,
     Command(Expected),
     Tick,
     Drained,
@@ -199,6 +208,7 @@ enum Pending {
 impl Pending {
     fn for_operation(op: &Operation) -> Self {
         match op {
+            Operation::Info => Self::Info,
             Operation::Call(q) => Self::Command(Expected::for_command(&q.command)),
             Operation::Register(_, _) => {
                 Self::Command(Expected::for_command(&DeskCommand::WorkerStart {
@@ -224,6 +234,9 @@ impl Pending {
     }
     fn decode(self, value: Value) -> Result<Completion, Fault> {
         match self {
+            Self::Info => serde_json::from_value(value)
+                .map(Completion::Info)
+                .map_err(|_| Fault::new(FaultCode::InvalidResponse)),
             Self::Command(expected) => expected.decode(value).map(Completion::Command),
             Self::Tick => serde_json::from_value(value)
                 .map(Completion::Tick)
@@ -233,8 +246,23 @@ impl Pending {
         }
     }
 }
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HostInfo {
+    pid: u32,
+    version: String,
+    contract: String,
+}
+fn info() -> HostInfo {
+    HostInfo {
+        pid: std::process::id(),
+        version: env!("CARGO_PKG_VERSION").into(),
+        contract: digest(contracts::bindings()),
+    }
+}
 async fn dispatch(d: &Desk, op: Operation) -> Result<Completion, Fault> {
     match op {
+        Operation::Info => Ok(Completion::Info(info())),
         Operation::Call(q) if allowed(q.command.action()) => {
             let w = q.workspace.clone();
             let mut result = d.submit(*q).await?;
@@ -358,10 +386,11 @@ impl Local {
                 && let Some(file) = lock(&self.root, "broker.local")?
             {
                 if !self.persistent {
+                    if matches!(op, Operation::Info) {
+                        return Ok(Completion::Info(info()));
+                    }
                     if matches!(&op,Operation::Call(q) if q.command.action()==Action::Supervise) {
-                        return Err(
-                            "open desktop or start worker before supervised dispatch".into()
-                        );
+                        return Err(Fault::new(FaultCode::WorkerRequired));
                     }
                     let service = Desk::at(self.root.clone(), now).await?;
                     return dispatch(&service, op).await;
@@ -416,13 +445,52 @@ impl Local {
         }
         Err("broker unavailable".into())
     }
+    /// Probe only. An older host may close the connection on an unknown frame.
+    /// Never replay a command or acquire a second writer in response.
+    pub async fn host_status(&self) -> Result<Value, Fault> {
+        let current = info();
+        let mut report =
+            json!({"protocol":1,"cli_version":current.version,"cli_contract":current.contract});
+        match self.route(Operation::Info).await {
+            Ok(Completion::Info(host)) => {
+                report["mode"] = json!(if host.pid == current.pid {
+                    "standalone"
+                } else {
+                    "broker"
+                });
+                report["compatible"] = json!(current.contract == host.contract);
+                report["host"] = json!(host);
+            }
+            Err(e) if e.code == FaultCode::InvalidResponse => {
+                report["mode"] = json!("unverified");
+                report["compatible"] = json!(false);
+            }
+            Err(e) => return Err(e),
+            _ => return Err(Fault::new(FaultCode::InvalidResponse)),
+        }
+        if report["compatible"] != true {
+            report["notice"] = json!(FaultCode::HostMismatch.message());
+        }
+        Ok(report)
+    }
     pub async fn call(&self, q: Request) -> Answer {
         let reply = self.submit(q.try_into()?).await.map_err(|e| e.message)?;
         serde_json::to_value(reply).map_err(err)
     }
     pub async fn submit(&self, q: CommandRequest) -> Result<Reply, Fault> {
-        match self.route(Operation::Call(Box::new(q))).await? {
-            Completion::Command(reply) => Ok(reply),
+        match self.route(Operation::Call(Box::new(q))).await {
+            Ok(Completion::Command(reply)) => Ok(reply),
+            Err(e)
+                if !self.persistent
+                    && e.code == FaultCode::InvalidResponse
+                    && self
+                        .host_status()
+                        .await
+                        .is_ok_and(|s| s["compatible"] == false) =>
+            {
+                Err(Fault::new(FaultCode::HostMismatch))
+            }
+            Err(e) => Err(e),
             _ => Err(Fault::new(FaultCode::InvalidResponse)),
         }
     }

@@ -10,6 +10,7 @@ import { Permissions } from "./Permissions";
 import { Connections } from "./Connections";
 import { CodexProvider } from "./CodexProvider";
 import { Spending } from "./Spending";
+import { UsageReport } from "./UsageReport";
 import { Engineering } from "./Engineering";
 import { Team } from "./Team";
 
@@ -125,8 +126,14 @@ export default function Settings({
   const t = useText();
   const health = useRead(workspace, ["doctor", {}]);
   const catalog = useRead(workspace, ["catalog", {}]);
+  function jumpTo(key: string) {
+    const el = document.getElementById("settings-" + key);
+    el?.focus({ preventScroll: true });
+    el?.scrollIntoView?.({ block: "start" });
+  }
   const sections = [
     ["ai", "AI Providers"],
+    ["usage", "AI usage and costs"],
     ["device", "Device"],
     ["team", "Team"],
     ["access", "Access and limits"],
@@ -143,11 +150,7 @@ export default function Settings({
           <button
             key={key}
             aria-controls={"settings-" + key}
-            onClick={() => {
-              const el = document.getElementById("settings-" + key);
-              el?.focus({ preventScroll: true });
-              el?.scrollIntoView?.({ block: "start" });
-            }}
+            onClick={() => jumpTo(key)}
           >
             {t(label)}
           </button>
@@ -161,7 +164,13 @@ export default function Settings({
         aria-label={t("AI Providers")}
       >
         <CodexProvider key={workspace} {...{ workspace, s, save }} />
+        <button type="button" onClick={() => jumpTo("providers")}>
+          {t(
+            "Configure Claude API and local providers · Ollama, LM Studio, llama.cpp, vLLM",
+          )}
+        </button>
       </div>
+      <UsageReport workspace={workspace} key={workspace} />
       <div className="columns settings">
         <div>
           <div

@@ -31,6 +31,35 @@ if ($LASTEXITCODE) { throw 'Import failed' }
 & $cli --workspace sample action export-template
 ```
 
+## Objectives and delegation
+
+An objective starts with a question for an active agent. The lead makes a recommendation using the actual roster and workload, role goals, permitted context, deadline, remaining runs and observations. Agent Desk supplies no business plan or fixed list of departments. A model can recommend doing nothing, ask for more evidence, propose parallel investigations or sequence a smaller set of tasks. A human can also supply the assessment.
+
+1. In **Agents**, configure the lead and relevant assistants for Manual or Codex with a reviewed skill. For a Manual agent, use a [supervised connection](providers.md) or work in your own terminal. A demo agent cannot propose or receive objective work. Active human reports can receive tasks.
+2. In **Objectives**, enter a title, metric, target, lead, UTC deadline and run limit. Optionally add a comparison metric and constraints. For example, to track five new accounts, define what counts, specify the audience, describe existing traffic, and state whether advertising is authorized. The deadline defaults to the current Sunday. The run cap includes assessments, manual starts and cancelled runs. It cannot grant funds. Existing [spending and approval rules](spend.md) apply. Enable supervised requests only if desired.
+3. **Preview brief** then **Prepare lead assessment**. This creates a task for the lead only. Keep the desktop or headless worker running. Open the assessment and select its run. Review before each provider request or import a manual response. A provider never runs automatically. The brief and task criteria are workspace records. Keep private details and credentials out.
+4. Read the recommendation. If the lead needs information, **Ask the lead to reassess** with your answer. If the plan is acceptable, approve the exact draft in its run. Return to Objectives and confirm **Delegate reviewed work** after inspecting the assignees, titles, dependencies and criteria. Approval alone never assigns work. A different team, changed response or expired approval can invalidate the plan.
+5. The engine creates tasks and handoffs together. It prepares eligible runs without sending them. **Prepare ready tasks** checks again after limits, pauses or capacity conflicts. Changed assignments need manual review. Finish or cancel a live run before completing its task. Use **Share an outcome and complete a task** to pass an approved summary to downstream work and the lead. Ordinary completion shares status and result references without sharing full drafts. Once the delegated work is finished, Agent Desk prepares a new assessment when the target is still open and capacity remains.
+6. **Record progress** from verified measurements. Name a source and enter its cumulative count with an evidence reference. A new measurement replaces that source's prior count. Use consistent source names and deduplicate across sources. The optional comparison count supplies a denominator for a percentage. No external analytics account is read. Completed tasks never increase progress. The daily brief shows remaining pace in UTC. The owner can request a new assessment when evidence changes.
+7. Reaching the target or cancelling stops outstanding runs. Interrupted sends can still incur charges. The deadline blocks further starts and sends. Tasks and drafts remain for review. Correct totals before the deadline if necessary. Restoring a backup disables saved objectives.
+
+### Lead decision protocol
+
+The response must be one JSON object. Its `advice` field is a nonempty string with the decision or questions. The optional `work` array contains only proposed assignments. Each item must have a unique string `id`, an eligible roster ID in `agent`, a `title` and `criteria`. Optional `after` lists earlier IDs in the proposal. This ordering prevents cycles. Unknown fields, unavailable staff, stale decisions and malformed responses cannot trigger delegation. The owner may revise the draft and review again. A response never supplies a tool, credential, permission or destination. Each objective supports 32 tasks including assessments and 128 observations. A workspace can store 64 objectives.
+
+### CLI
+
+Read `action objectives` for current objectives, leads and dates. Supply `title`, `metric`, `target`, `lead`, `due` (YYYY-MM-DD), `limit` and `supervised` (true or false), with optional `context` and `base`, to `action objective-preview`. Repeat the fields with its `fingerprint` and `confirm=delegate` for `action objective-launch`. For `action objective-update`, use the current objective ID and fingerprint with one of the following operations.
+
+| Operation | Additional fields |
+|---|---|
+| record | channel, count, evidence, optional sample |
+| delegate | confirm=delegate, after draft approval |
+| report | task, evidence, confirm=complete |
+| reassess | evidence, confirm=prepare |
+| advance | confirm=prepare |
+| cancel | confirm=cancel |
+
 ## Copy a workspace definition
 
 1. Open Settings in the source workspace. Select **Include workflow drafts** or **Include portable restrictions** if needed, then choose **Export template**. With both options off you get the original version 1 format. Either option selects version 2.

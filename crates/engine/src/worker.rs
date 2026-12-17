@@ -223,6 +223,7 @@ impl Desk {
         let r = &c.data.runs[i];
         let args = Args::from([("agent".into(), r.agent.clone())]);
         let valid = c.context_valid(&r.id, time)
+            && c.objective_current(&r.task, time)
             && c.verify_source(&args).is_ok()
             && c.agent(&r.agent).is_ok_and(|a| {
                 a.runtime == r.runtime

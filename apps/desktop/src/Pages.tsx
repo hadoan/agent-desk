@@ -30,6 +30,7 @@ import { useWindowRows, type RowScope } from "./workspace";
 import { Pagination, combine, rows, type RowSource } from "./Pagination";
 
 const Settings = lazy(() => import("./Settings"));
+const Objectives = lazy(() => import("./Objectives"));
 
 function Next({
   workspace,
@@ -145,6 +146,17 @@ export function Pages(props: PageProps) {
   const [alternate, view] = useState(false);
   const [filter, search] = useState("");
   const reset = JSON.stringify([workspace, page, query, filter, alternate]);
+  if (!query && page === "Objectives")
+    return (
+      <Suspense fallback={<p role="status">{t("Loading…")}</p>}>
+        <Objectives
+          key={workspace}
+          workspace={workspace}
+          open={props.open}
+          paused={s.paused}
+        />
+      </Suspense>
+    );
   const scope = query
     ? "search"
     : page === "Work"

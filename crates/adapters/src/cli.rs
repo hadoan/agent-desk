@@ -69,6 +69,10 @@ impl Cli {
         if !successful_exit {
             return Err(Error::Unavailable);
         }
+        self.decode_output(stdout)
+    }
+
+    fn decode_output(self, stdout: &[u8]) -> Result<Draft, Error> {
         if stdout.len() > 262144 {
             return Err(Error::TooLarge);
         }
@@ -90,7 +94,12 @@ impl Cli {
             return Err(Error::ToolDenied);
         }
         let field = if self == Self::Claude {
-            if v["type"] != "result" || v["subtype"] != "success" {
+            if v["type"] != "result"
+                || v["subtype"] != "success"
+                || !matches!(v.get("is_error"), None | Some(Value::Bool(false)))
+                || !matches!(v.get("stop_reason"), None | Some(Value::Null))
+                    && v["stop_reason"] != "end_turn"
+            {
                 return Err(Error::Incomplete);
             }
             "result"
@@ -103,6 +112,14 @@ impl Cli {
         import(&result.text).map_err(|_| Error::Invalid)?;
         Ok(result)
     }
+}
+
+/// User-supplied output has no trusted process status or usage evidence.
+pub fn import_claude_json(raw: &str) -> Result<String, String> {
+    Cli::Claude
+        .decode_output(raw.as_bytes())
+        .map(|draft| draft.text)
+        .map_err(|_| "expected a completed Claude Code JSON result".into())
 }
 
 #[derive(serde::Deserialize)]
