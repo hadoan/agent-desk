@@ -96,6 +96,8 @@ impl Policy {
         scheduled: bool,
     ) -> Answer<()> {
         let mode = match runtime {
+            "codex" if !scheduled && self.allows(agent, task, skill, Supervised) => Manual,
+            "codex" => return Err("run permission denied".into()),
             "manual" => Manual,
             "demo" | "demo-local" | "demo-cli" | "demo-failure" | "demo-malformed"
             | "demo-timeout" | "demo-partial" | "demo-tool" => Demo,
@@ -176,11 +178,13 @@ impl Company {
                         continue;
                     }
                     let affected = match capability {
-                        Manual => run.runtime == "manual",
-                        Demo => run.runtime != "manual",
+                        Manual => matches!(run.runtime.as_str(), "manual" | "codex"),
+                        Demo => run.runtime.starts_with("demo"),
                         Schedule => self.scheduled.contains(&run.id),
                         Git | Echo => false,
-                        Supervised => self.transmissions.contains_key(&run.id),
+                        Supervised => {
+                            run.runtime == "codex" || self.transmissions.contains_key(&run.id)
+                        }
                         _ => true,
                     };
                     if !affected {

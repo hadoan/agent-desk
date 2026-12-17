@@ -344,6 +344,11 @@ impl Company {
         self.engineering.freeze();
         self.grants.clear();
         self.connections.clear();
+        for agent in &mut self.data.agents {
+            if agent.runtime == "codex" {
+                agent.runtime = "manual".into();
+            }
+        }
         self.local_slots.clear();
         for r in &mut self.data.runs {
             if live(r) {
@@ -445,7 +450,18 @@ impl Company {
         input.push('\n');
         input.push_str(&planning::manager_evidence(&self.data, &agent.id, time));
         check(input.len() <= 60000, "context exceeds limit")?;
-        let plan = digest(json!([self.workspace, agent, task, skill.digest, input]).to_string());
+        let plan = if runtime == "codex" {
+            let binding = self.codex_binding(&agent.id)?;
+            if self.ledger.view(time)["configured"] != false {
+                return Err("unknown provider cost cannot satisfy a hard budget".into());
+            }
+            if memory::contains_credential(&input) {
+                return Err("credential detected in Codex input".into());
+            }
+            digest(json!([self.workspace, agent, task, skill.digest, input, binding]).to_string())
+        } else {
+            digest(json!([self.workspace, agent, task, skill.digest, input]).to_string())
+        };
         if preview {
             return Ok(json!({"input":input,"runtime":runtime,"plan":plan}));
         }
@@ -478,8 +494,20 @@ impl Company {
             task: task.id.clone(),
             input,
             runtime: runtime.clone(),
-            status: "queued".into(),
-            destination: "Manual handoff".into(),
+            // The first Codex attempt is the explicitly authorized send.
+            // A timer must never start it or produce a synthetic answer.
+            status: if runtime == "codex" {
+                "manual"
+            } else {
+                "queued"
+            }
+            .into(),
+            destination: if runtime == "codex" {
+                "Local review"
+            } else {
+                "Manual handoff"
+            }
+            .into(),
             created: time,
             ..Default::default()
         };
@@ -515,8 +543,18 @@ impl Company {
             Action::Disconnect => {
                 self.clear_slots(who);
                 self.connections.remove(required(a, "agent")?);
+                if let Some(agent) = self
+                    .data
+                    .agents
+                    .iter_mut()
+                    .find(|x| x.id == who && x.runtime == "codex")
+                {
+                    agent.runtime = "manual".into();
+                }
                 for r in &mut self.data.runs {
-                    if r.agent == who && r.status == "supervising" {
+                    if r.agent == who
+                        && (r.status == "supervising" || r.runtime == "codex" && live(r))
+                    {
                         r.status = "cancelled".into()
                     }
                 }
@@ -571,6 +609,23 @@ impl Company {
                         && matches!(get(a, "status"), "active" | "paused" | "archived"),
                     "invalid member",
                 )?;
+                if get(a, "status") == "active" && get(a, "runtime") == "codex" {
+                    self.codex_binding(id)?;
+                }
+                if get(a, "status") == "active"
+                    && self
+                        .data
+                        .agents
+                        .iter()
+                        .any(|x| x.id == id && x.runtime != get(a, "runtime"))
+                    && get(a, "runtime") != "codex"
+                {
+                    if self.connections.contains_key(id) {
+                        self.check_switch(id)?;
+                    }
+                    self.clear_slots(id);
+                    self.connections.remove(id);
+                }
                 if get(a, "status") != "active" {
                     self.board.revoke(id);
                     self.invalidate_reviewer(id);
@@ -593,6 +648,7 @@ impl Company {
                         || matches!(
                             get(a, "runtime"),
                             "manual"
+                                | "codex"
                                 | "demo"
                                 | "demo-local"
                                 | "demo-cli"
@@ -612,7 +668,9 @@ impl Company {
                     name: required(a, "name")?.into(),
                     manager: f("manager"),
                     kind: f("kind"),
-                    runtime: if get(a, "kind") == "human" {
+                    runtime: if get(a, "kind") == "human"
+                        || get(a, "runtime") == "codex" && get(a, "status") != "active"
+                    {
                         "manual".into()
                     } else {
                         f("runtime")
@@ -745,7 +803,9 @@ impl Company {
                     }
                 }
                 if action == Action::Schedule {
-                    self.agent(who)?;
+                    if self.agent(who)?.runtime == "codex" && get(a, "enabled") == "true" {
+                        return Err("run permission denied".into());
+                    }
                     let s = Schedule {
                         id: id.into(),
                         agent: who.into(),
@@ -791,7 +851,7 @@ impl Company {
                     Action::Edit | Action::Result => {
                         check(
                             if action == Action::Result {
-                                r.status == "manual"
+                                r.status == "manual" && r.runtime == "manual"
                             } else {
                                 r.status == "succeeded" && r.receipt.is_empty()
                             },

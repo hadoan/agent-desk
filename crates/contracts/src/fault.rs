@@ -173,6 +173,7 @@ impl From<&str> for Fault {
             | "only a local owner may request a run" => Denied,
             "Team credential rejected"
             | "credential detected in skill export"
+            | "credential detected in Codex input"
             | "device credential unavailable"
             | "invalid bearer credential" => InvalidCredential,
             "invalid publisher proof" => InvalidPublisher,

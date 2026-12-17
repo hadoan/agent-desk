@@ -19,7 +19,7 @@ pub fn catalog() -> Value {
         ("demo-partial","Demo partial","offline","Interrupted fixture stream."),
         ("demo-malformed","Demo malformed","offline","Invalid response fixture."),
         ("demo-tool","Demo tool","offline","Denied tool fixture."),
-        ("codex","Codex CLI","handoff","Use your own signed-in terminal. Automated execution requires a verified sandbox."),
+        ("codex","Codex CLI / ChatGPT",if cfg!(windows){"supervised"}else{"disabled"},"Windows Store Codex. Sign in with ChatGPT per workspace and approve each draft. Plan limits apply. No API keys."),
         ("claude","Claude Code","handoff","Use your own terminal. Hooks and session isolation are unverified."),
         ("gemini","Gemini CLI","handoff","Use your own terminal. Tool isolation is unverified."),
         ("ollama","Ollama","supervised","Manual agent only. Confirm each send. Processing location unknown."),

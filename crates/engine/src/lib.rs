@@ -166,7 +166,10 @@ impl Desk {
         if actor != "owner"
             && matches!(
                 a,
-                Action::Connect
+                Action::CodexStatus
+                    | Action::CodexLogin
+                    | Action::CodexConnect
+                    | Action::Connect
                     | Action::Disconnect
                     | Action::ProviderModels
                     | Action::IdentifyCli
@@ -445,6 +448,15 @@ impl Desk {
             }
             Action::SpendEntry => return state.ledger.entry(required(&args, "run")?),
             Action::SpendView => return Ok(state.ledger.view(time)),
+            Action::CodexStatus => return self.codex_status(&w).await,
+            Action::CodexLogin => return self.codex_login(&w, &args).await,
+            Action::Agent | Action::CodexConnect => {
+                self.codex_registration(&mut state, a, &args).await?;
+                if a == Action::CodexConnect {
+                    self.save(&w, v, &mut state, a.name(), actor, time).await?;
+                    return Ok(json!({"ok":true}));
+                }
+            }
             Action::ProviderModels => return connections::discover(&args).await,
             Action::IdentifyCli => {
                 return tokio::task::spawn_blocking(move || connections::identify(&args))

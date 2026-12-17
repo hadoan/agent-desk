@@ -297,6 +297,20 @@ async fn fill(
         }
     }
     if let RunRead::Start(args, _) = mode {
+        // The plan covers the current agent's provider registration. Load
+        // just that binding for a subscription run in normalized storage.
+        let agent = get(args, "agent");
+        if root["data"]["agents"].as_array().is_some_and(|rows| {
+            rows.iter()
+                .any(|a| a["id"] == agent && a["runtime"] == "codex")
+        }) {
+            let raw: Option<String> = sqlx::query_scalar(
+                "SELECT payload FROM workspace_fields WHERE slug=? AND kind='connections' AND field=?",
+            ).bind(w).bind(agent).fetch_optional(&mut *db).await.map_err(err)?;
+            if let Some(raw) = raw {
+                root["connections"][agent] = serde_json::from_str(&raw).map_err(err)?;
+            }
+        }
         let key = get(args, "key");
         let prior: Option<String> = sqlx::query_scalar(
             "SELECT payload FROM workspace_fields WHERE slug=? AND kind='keys' AND field=?",

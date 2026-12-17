@@ -1,8 +1,12 @@
 //! A supervised draft is a separate operation on a manual handoff. The
 //! scheduler has no route to this use case. Unknown outcomes are never retried.
+mod subscription;
+#[cfg(test)]
+mod tests;
 use super::*;
 use adapters::restricted::Restricted;
 use adapters::runtime::Draft;
+use subscription::CODEX;
 const NATIVE: &str = "native-v1";
 const ISOLATED: &str = "wasm-v1";
 static SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
@@ -16,6 +20,8 @@ pub struct Connection {
     provider: String,
     model: String,
     revision: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    sha256: Option<String>,
 }
 fn provider(name: &str) -> Answer<Provider> {
     match name {
@@ -25,6 +31,9 @@ fn provider(name: &str) -> Answer<Provider> {
     }
 }
 fn destination(name: &str) -> Answer<&'static str> {
+    if name == CODEX {
+        return Ok(subscription::DESTINATION);
+    }
     if name == NATIVE && cfg!(windows) {
         return Ok("local / Windows LPAC / pinned stdio v1");
     }
@@ -114,6 +123,7 @@ impl Company {
                 provider: name.into(),
                 model: model.into(),
                 revision: uid(),
+                sha256: None,
             },
         );
         Ok(())
@@ -127,7 +137,8 @@ impl Company {
             .ok_or("manual handoff required")?;
         if self.data.paused
             || self.scheduled.contains(id)
-            || self.agent(&r.agent)?.runtime != "manual"
+            || !matches!(r.runtime.as_str(), "manual" | "codex")
+            || self.agent(&r.agent)?.runtime != r.runtime
             || !self
                 .data
                 .tasks
@@ -156,6 +167,16 @@ impl Company {
             .connections
             .get(&r.agent)
             .ok_or("register a connection first")?;
+        let subscription = r.runtime == CODEX;
+        if subscription != (connection.provider == CODEX) {
+            return Err("runtime mismatch".into());
+        }
+        if subscription {
+            self.codex_binding(&r.agent)?;
+            if memory::contains_credential(&r.input) {
+                return Err("credential detected in Codex input".into());
+            }
+        }
         let endpoint = destination(&connection.provider)?;
         let local = connection.provider == ISOLATED;
         let native = connection.provider == NATIVE;
@@ -170,9 +191,32 @@ impl Company {
             ])
             .to_string(),
         );
-        Ok(
-            json!({"fingerprint":fingerprint,"input":r.input,"destination":endpoint,"provider":connection.provider,"model":connection.model,"processing":if local||native{"local only"}else{"unknown"},"cost":if local{"no provider fee"}else{"unknown"},"tools":[],"isolation":if local{"no filesystem, network, processes or environment"}else if native{"Windows LPAC. No network capabilities or child processes. OS resources and private package storage may be available."}else{"external endpoint"}}),
-        )
+        let (processing, cost, isolation) = if subscription {
+            (
+                "remote",
+                "ChatGPT plan usage. Limits or credits may apply.",
+                "Codex CLI with ChatGPT sign-in. Ephemeral read-only draft, no enabled agent tools. No API key fallback.",
+            )
+        } else if local {
+            (
+                "local only",
+                "no provider fee",
+                "no filesystem, network, processes or environment",
+            )
+        } else if native {
+            (
+                "local only",
+                "unknown",
+                "Windows LPAC. No network capabilities or child processes. OS resources and private package storage may be available.",
+            )
+        } else {
+            ("unknown", "unknown", "external endpoint")
+        };
+        Ok(json!({
+            "fingerprint":fingerprint, "input":r.input, "destination":endpoint,
+            "provider":connection.provider, "model":connection.model,
+            "processing":processing, "cost":cost, "tools":[], "isolation":isolation
+        }))
     }
     pub fn preview_supervised(&self, id: &str, time: i64) -> Answer {
         self.preview_until(id, time, time + 300)
@@ -229,7 +273,13 @@ impl Desk {
         // Acquire capacity before accepting the decision. Verify the actual bytes
         // without executing any guest code before committing the attempt.
         let local = connection.provider == ISOLATED;
-        let guest = if cfg!(windows) && connection.provider == NATIVE {
+        let guest = if connection.provider == CODEX {
+            let permit = SLOTS.try_acquire().map_err(|_| "restricted host busy")?;
+            let pin = connection.sha256.as_deref().ok_or("codex unavailable")?;
+            let codex = self.prepare_codex(w, pin, &connection.model).await?;
+            state.authorize_supervised(a, (self.clock)())?;
+            Some((permit, Runner::Codex(codex)))
+        } else if cfg!(windows) && connection.provider == NATIVE {
             let permit = SLOTS.try_acquire().map_err(|_| "restricted host busy")?;
             let pin = connection.model.clone();
             if pin.len() != 64 || !pin.bytes().all(|b| b.is_ascii_hexdigit()) {
@@ -282,7 +332,17 @@ impl Desk {
             guest,
             scheduled,
         } = dispatch;
-        let local = guest.is_some();
+        // A local CLI can make a remote request. Preserve uncertainty if
+        // interrupted, even if the operating system killed its process.
+        let local = matches!(&guest, Some((_, Runner::Native(_) | Runner::Portable(_))));
+        if !scheduled
+            && preview["expires"]
+                .as_str()
+                .and_then(|s| s.parse::<i64>().ok())
+                .is_none_or(|expires| expires <= (self.clock)())
+        {
+            return Err("expired or unconfirmed".into());
+        }
         let r = state
             .data
             .runs
@@ -332,22 +392,30 @@ impl Desk {
             let result = {
                 let work = async {
                     if let Some((permit, host)) = guest {
-                        let text = tokio::task::spawn_blocking(move || {
+                        let output = tokio::task::spawn_blocking(move || {
                             let _permit = permit;
-                            match host {
+                            let text = match host {
+                                Runner::Codex(cli) => return cli.draft(&input, &stop),
+                                #[cfg(test)]
+                                Runner::Fixture(f) => return f(&input, &stop),
                                 Runner::Portable(module) => module
                                     .draft(&input, || *rx.borrow() || rx.has_changed().is_err()),
                                 Runner::Native(program) => program.draft(&input, &stop),
-                            }
+                            }?;
+                            Ok(Draft {
+                                text,
+                                input_tokens: None,
+                                output_tokens: None,
+                            })
                         })
                         .await
                         .map_err(|_| "restricted host stopped".to_string())??;
-                        received = text.len();
-                        return Ok::<Draft, String>(Draft {
-                            text,
-                            input_tokens: None,
-                            output_tokens: None,
-                        });
+                        received = output.text.len();
+                        if connection.provider == CODEX && memory::contains_credential(&output.text)
+                        {
+                            return Err("invalid draft".into());
+                        }
+                        return Ok::<Draft, String>(output);
                     }
                     let session = provider(&connection.provider)?
                         .authorize(&connection.model, None, Destination::RemoteAllowed)
@@ -372,49 +440,62 @@ impl Desk {
                     }
                 }
             };
-            let Ok(Some((mut state, v))) = service.load(w).await else {
-                return;
-            };
-            let now = (service.clock)();
-            let valid = state.context_valid(&id, now);
-            let Some(r) = state
-                .data
-                .runs
-                .iter_mut()
-                .find(|x| x.id == id && x.status == "supervising" && x.attempt == number)
-            else {
-                return;
-            };
+            // The provider ran exactly once. Retry only the local result save
+            // against a fresh snapshot after an unrelated concurrent edit.
+            for _ in 0..4 {
+                let Ok(Some((mut state, v))) = service.load(w).await else {
+                    return;
+                };
+                let now = (service.clock)();
+                let valid = state.context_valid(&id, now);
+                let Some(r) = state
+                    .data
+                    .runs
+                    .iter_mut()
+                    .find(|x| x.id == id && x.status == "supervising" && x.attempt == number)
+                else {
+                    return;
+                };
 
-            let Some(attempt) = state
-                .attempts
-                .iter_mut()
-                .find(|x| x.run.0 == id && x.number == number)
-            else {
-                return;
-            };
-            match result {
-                Ok(output) if valid && now < time + 105 => {
-                    draft(w, r, output.text, now);
-                    attempt.record_usage(output.input_tokens, output.output_tokens);
-                    let _ = attempt.finish(now, execution::Outcome::Succeeded);
-                    state.transmissions.get_mut(&id).unwrap()["outcome"] = json!("draft");
+                let Some(attempt) = state
+                    .attempts
+                    .iter_mut()
+                    .find(|x| x.run.0 == id && x.number == number)
+                else {
+                    return;
+                };
+                match &result {
+                    Ok(output) if valid && now < time + 105 => {
+                        draft(w, r, output.text.clone(), now);
+                        attempt.record_usage(output.input_tokens, output.output_tokens);
+                        let _ = attempt.finish(now, execution::Outcome::Succeeded);
+                        state.transmissions.get_mut(&id).unwrap()["outcome"] = json!("draft");
+                    }
+                    failure if local => {
+                        r.status = "failed".into();
+                        let _ = attempt.finish(now, execution::Outcome::Failed);
+                        state.transmissions.get_mut(&id).unwrap()["outcome"] = json!(
+                            failure
+                                .as_ref()
+                                .err()
+                                .map(String::as_str)
+                                .unwrap_or("expired context")
+                        );
+                    }
+                    _ => {
+                        r.status = "needs_reconciliation".into();
+                        let _ = attempt.finish(now, execution::Outcome::Interrupted);
+                    }
                 }
-                failure if local => {
-                    r.status = "failed".into();
-                    let _ = attempt.finish(now, execution::Outcome::Failed);
-                    state.transmissions.get_mut(&id).unwrap()["outcome"] =
-                        json!(failure.err().unwrap_or_else(|| "expired context".into()));
-                }
-                _ => {
-                    r.status = "needs_reconciliation".into();
-                    let _ = attempt.finish(now, execution::Outcome::Interrupted);
+                state.transmissions.get_mut(&id).unwrap()["received_bytes"] = json!(received);
+                match service
+                    .save(w, v, &mut state, "supervised-result", "worker", now)
+                    .await
+                {
+                    Err(e) if e == "version conflict, refresh and retry" => continue,
+                    _ => return,
                 }
             }
-            state.transmissions.get_mut(&id).unwrap()["received_bytes"] = json!(received);
-            let _ = service
-                .save(w, v, &mut state, "supervised-result", "worker", now)
-                .await;
         });
         if scheduled {
             job.await.map_err(err)?;
@@ -441,7 +522,12 @@ impl Drop for StopOnDrop {
         self.0.store(true, std::sync::atomic::Ordering::Release);
     }
 }
+#[cfg(test)]
+type Fixture = fn(&str, &std::sync::atomic::AtomicBool) -> Answer<Draft>;
 enum Runner {
+    Codex(adapters::codex::Codex),
+    #[cfg(test)]
+    Fixture(Fixture),
     Portable(Box<Restricted>),
     Native(adapters::tools::Registration),
 }
