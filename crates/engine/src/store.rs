@@ -211,17 +211,7 @@ impl Desk {
     }
     fn settle(state: &mut Company, time: i64) -> Answer<()> {
         state.settle_workflows(time);
-        for attempt in state.attempts.iter_mut().filter(|a| a.ended.is_none()) {
-            if state
-                .data
-                .runs
-                .iter()
-                .any(|r| r.id == attempt.run.0 && r.status == "cancelled")
-            {
-                attempt.finish(time, execution::Outcome::Cancelled)?;
-            }
-        }
-        Ok(())
+        state.settle_stopped_attempts(time)
     }
 
     pub(crate) async fn save(

@@ -8,7 +8,7 @@ Open **Memory** and create a note with a stable ID. Record a source and confiden
 | Shared | Requires the shared-memory permission |
 | Agent ID | Requires that specific agent and the role-memory permission |
 
-Review the exact run preview and destination before sharing any input. A run uses at most eight eligible active notes. Pinned notes come first, followed by recent entries. The combined source and note text is limited to 4,000 characters. An archived, proposed or expired note cannot enter the next context. Updating, pinning or removing a note invalidates live runs bound to its old revision. A supervised attempt already in progress may require reconciliation. A local change cannot recall transmitted data.
+Review the exact run preview and destination before sharing any input. A run uses at most eight eligible active notes. Pinned notes come first, followed by recent entries. The combined source and note text is limited to 4,000 characters. An archived, proposed or expired note cannot enter the next context. Updating, pinning or removing a note invalidates live runs bound to its old revision. Automatic archival also advances the revision and keeps the previous note in history. If a change interrupts supervised work, Agent Desk closes the attempt in the same save. Isolated local execution records a failure. A request that may have left the device requires reconciliation before you retry it. A local change cannot recall transmitted data.
 
 Never put credentials, customer records or unreviewed private material in notes. The editor rejects some common credential patterns. It cannot recognize all sensitive data. Deliberately changing a private note to a shared scope makes its current content eligible for future runs.
 

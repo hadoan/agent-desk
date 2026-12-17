@@ -86,6 +86,10 @@ async fn elapsed_retention_excludes_pinned_notes_and_cancels_pending_context() -
     let mut draft = note("a", "shared", "Retained sentence");
     draft["retention_days"] = json!("2");
     d.call(request("one", "note", draft)).await?;
+    let mut proposed = note("b", "shared", "Proposal");
+    proposed["status"] = json!("proposed");
+    proposed["review_date"] = json!("1970-01-03");
+    d.call(request("one", "note", proposed)).await?;
     AT.store(86400, Ordering::SeqCst);
     d.call(request(
         "one",
@@ -117,6 +121,180 @@ async fn elapsed_retention_excludes_pinned_notes_and_cancels_pending_context() -
     let state = d.call(request("one", "state", json!({}))).await?;
     assert_eq!(state["runs"][0]["status"], "cancelled");
     assert_eq!(state["notes"][0]["status"], "archived");
+    assert_eq!(state["notes"][1]["status"], "archived");
+    assert_eq!(state["note_versions"], json!({"a":3,"b":2}));
+    let mut stale = note("a", "shared", "stale edit");
+    stale["version"] = json!("2");
+    assert!(d.call(request("one", "note", stale)).await.is_err());
+    assert!(
+        d.call(request(
+            "one",
+            "note-remove",
+            json!({"id":"b","version":"1","confirm":"b"})
+        ))
+        .await
+        .is_err()
+    );
+    assert_eq!(d.tick("one").await?, "idle");
+    for (id, count, previous) in [("a", 3, "active"), ("b", 2, "proposed")] {
+        let history = d
+            .call(request("one", "note-history", json!({"id":id})))
+            .await?;
+        assert_eq!(history.as_array().unwrap().len(), count);
+        assert_eq!(history[count - 2]["status"], previous);
+        assert_eq!(history[count - 1]["status"], "archived");
+        assert_eq!(history[count - 2]["pinned"], history[count - 1]["pinned"]);
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn invalidated_supervised_context_ends_the_attempt_without_replaying_it() -> Answer<()> {
+    for (action, provider, normalized) in [
+        ("edit", "native-v1", false),
+        ("pin", "fixture", true),
+        ("remove", "wasm-v1", true),
+        ("expire", "fixture", true),
+    ] {
+        let (root, d) = setup(|| 86380).await;
+        let mut current = note("context", "shared", "Review before use");
+        current["review_date"] = json!("1970-01-02");
+        d.call(request("one", "note", current.clone())).await?;
+        let started = d
+            .call(request(
+                "one",
+                "start",
+                json!({"agent":"cpo","task":"DEMO-1","key":"demo"}),
+            ))
+            .await?;
+        let id = started["id"].as_str().unwrap();
+
+        // Model a committed in-flight attempt without dispatching a provider.
+        let db = sqlx::SqlitePool::connect_with(
+            sqlx::sqlite::SqliteConnectOptions::new().filename(root.path().join("desk.sqlite")),
+        )
+        .await
+        .unwrap();
+        let raw: String = sqlx::query_scalar("SELECT snapshot FROM spaces WHERE slug='one'")
+            .fetch_one(&db)
+            .await
+            .unwrap();
+        let mut stored: Value = serde_json::from_str(&raw).unwrap();
+        stored["data"]["runs"][0]["status"] = json!("supervising");
+        stored["data"]["runs"][0]["attempt"] = json!(1);
+        stored["leases"][id] = json!(86485);
+        let local = provider != "fixture";
+        stored["transmissions"][id] = json!({
+            "scheduled":false, "fingerprint":"plan", "provider":provider, "model":"offline",
+            "destination":"fixture", "at":86380, "outcome": if local {"no external effects"} else {"uncertain"}
+        });
+        stored["attempts"] = json!([{
+            "run":id,"number":1,"started":86380,"ended":null,"outcome":"running",
+            "runtime":provider,"skill_digest":stored["pins"][id],"tokens":null,"cost":null
+        }]);
+        if normalized {
+            stored["data"]["messages"] = json!(
+                (0..128)
+                    .map(|i| contracts::Message {
+                        id: format!("archived-{i}"),
+                        ack: true,
+                        ..Default::default()
+                    })
+                    .collect::<Vec<_>>()
+            );
+        }
+        sqlx::query("UPDATE spaces SET snapshot=? WHERE slug='one'")
+            .bind(stored.to_string())
+            .execute(&db)
+            .await
+            .unwrap();
+        if normalized {
+            d.call(request("one", "budget", json!({"limit":"1000"})))
+                .await?;
+        }
+        let time = Desk::at(root.path().to_owned(), || 86400).await?;
+        match action {
+            "edit" => {
+                current["text"] = json!("Updated");
+                current["version"] = json!("1");
+                time.call(request("one", "note", current)).await?;
+            }
+            "pin" => {
+                time.call(request(
+                    "one",
+                    "note-pin",
+                    json!({"id":"context","version":"1","pinned":"true"}),
+                ))
+                .await?;
+            }
+            "remove" => {
+                time.call(request(
+                    "one",
+                    "note-remove",
+                    json!({"id":"context","version":"1","confirm":"context"}),
+                ))
+                .await?;
+            }
+            "expire" => {
+                sqlx::query(
+                    "CREATE TRIGGER reject_archive BEFORE INSERT ON audit
+                             BEGIN SELECT RAISE(ABORT,'rollback'); END",
+                )
+                .execute(&db)
+                .await
+                .unwrap();
+                assert!(time.tick("one").await.is_err());
+                sqlx::query("DROP TRIGGER reject_archive")
+                    .execute(&db)
+                    .await
+                    .unwrap();
+                let before = time.call(request("one", "state", json!({}))).await?;
+                assert_eq!(before["note_versions"]["context"], 1);
+                assert_eq!(before["notes"][0]["status"], "active");
+                assert_eq!(before["runs"][0]["status"], "supervising");
+                assert_eq!(before["attempts"][0]["outcome"], "running");
+                assert_eq!(time.tick("one").await?, "archived");
+                let history = time
+                    .call(request("one", "note-history", json!({"id":"context"})))
+                    .await?;
+                assert_eq!(history.as_array().unwrap().len(), 2);
+            }
+            _ => unreachable!(),
+        }
+        let reopened = Desk::at(root.path().to_owned(), || 86600).await?;
+        let state = reopened.call(request("one", "state", json!({}))).await?;
+        assert_eq!(state["note_versions"]["context"], 2);
+        assert_eq!(state["attempts"][0]["outcome"], "interrupted");
+        assert_eq!(state["attempts"][0]["ended"], 86400);
+        assert_eq!(
+            state["runs"][0]["status"],
+            if local {
+                "failed"
+            } else {
+                "needs_reconciliation"
+            }
+        );
+        assert_eq!(
+            state["transmissions"][id]["outcome"],
+            if local {
+                "interrupted locally"
+            } else {
+                "uncertain"
+            }
+        );
+        if normalized {
+            let safe: bool =
+                sqlx::query_scalar("SELECT task_safe FROM workspace_layout WHERE slug='one'")
+                    .fetch_one(&db)
+                    .await
+                    .unwrap();
+            assert!(safe);
+        }
+        reopened.tick("one").await?;
+        let after = reopened.call(request("one", "state", json!({}))).await?;
+        assert_eq!(after["attempts"], state["attempts"]);
+        assert_eq!(after["transmissions"], state["transmissions"]);
+    }
     Ok(())
 }
 

@@ -40,9 +40,11 @@ async fn note_privacy_and_stale_edits() -> Answer<()> {
     note["review_date"] = json!("");
     assert!(call(&d, "note", note.clone()).await.is_err());
     note["version"] = json!("1");
+    assert!(call(&d, "note", note.clone()).await.is_err());
+    note["version"] = json!("2");
     call(&d, "note", note.clone()).await?;
     call(&d, "start", plan()).await?;
-    note["version"] = json!("2");
+    note["version"] = json!("3");
     note["scope"] = json!("private");
     call(&d, "note", note).await?;
     assert_eq!(

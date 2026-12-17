@@ -3,6 +3,7 @@ use crate::{Answer, Args, Company, Note, digest, get, live, required};
 use contracts::Action;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use std::collections::BTreeSet;
 
 mod credentials;
 pub(crate) use credentials::contains_credential;
@@ -133,17 +134,23 @@ impl Company {
     }
 
     fn invalidate_note(&mut self, id: &str) -> Answer<u32> {
-        let next = self
-            .note_version(id)
-            .checked_add(1)
-            .ok_or("note revision exhausted")?;
-        self.note_versions.insert(id.into(), next);
+        self.invalidate_notes(&BTreeSet::from([id.to_owned()]))?;
+        Ok(self.note_version(id))
+    }
+
+    // A single scheduler tick may expire many notes. Advance every revision
+    // once, then invalidate their dependent runs in one pass over history.
+    fn invalidate_notes(&mut self, ids: &BTreeSet<String>) -> Answer<()> {
+        for id in ids {
+            let version = self.note_versions.entry(id.clone()).or_default();
+            *version = version.checked_add(1).ok_or("note revision exhausted")?;
+        }
         for run in &mut self.data.runs {
             if live(run)
                 && self
                     .context_notes
                     .get(&run.id)
-                    .is_some_and(|notes| notes.contains_key(id))
+                    .is_some_and(|notes| notes.keys().any(|key| ids.contains(key)))
             {
                 run.status = if run.status == "supervising" {
                     "needs_reconciliation"
@@ -153,7 +160,30 @@ impl Company {
                 .into();
             }
         }
-        Ok(next)
+        Ok(())
+    }
+
+    pub(crate) fn archive_due_notes(&mut self, time: i64) -> Answer<bool> {
+        let due = self
+            .data
+            .notes
+            .iter()
+            .filter(|n| {
+                matches!(n.status.as_str(), "active" | "proposed") && self.note_due(&n.id, time)
+            })
+            .map(|n| n.id.clone())
+            .collect::<BTreeSet<_>>();
+        if due.is_empty() {
+            return Ok(false);
+        }
+        self.invalidate_notes(&due)?;
+        for note in &mut self.data.notes {
+            if due.contains(&note.id) {
+                self.history.push(note.clone());
+                note.status = "archived".into();
+            }
+        }
+        Ok(true)
     }
 
     pub fn check_removal(&self, a: &Args) -> Answer<()> {

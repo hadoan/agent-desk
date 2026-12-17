@@ -1,6 +1,44 @@
 use super::*;
 use crate::store::{RunRead, RunVersion};
 use execution::{Attempt, Offline, Outcome, Runtime};
+
+// An isolated host cannot make external requests. Preserve uncertainty for
+// all other destinations, including legacy receipts with no provider tag.
+fn interrupt_supervised(run: &mut Run, receipt: Option<&mut Value>) -> bool {
+    if let Some(record) =
+        receipt.filter(|x| x["provider"] == "wasm-v1" || x["provider"] == "native-v1")
+    {
+        run.status = "failed".into();
+        record["outcome"] = json!("interrupted locally");
+        true
+    } else {
+        run.status = "needs_reconciliation".into();
+        false
+    }
+}
+
+impl Company {
+    // Memory invalidation and cancellation can end an attempt between worker
+    // polls. Close the attempt in the same commit, before the worker exits.
+    pub(crate) fn settle_stopped_attempts(&mut self, time: i64) -> Answer<()> {
+        for attempt in self.attempts.iter_mut().filter(|a| a.ended.is_none()) {
+            let Some(run) = self.data.runs.iter_mut().find(|r| r.id == attempt.run.0) else {
+                continue;
+            };
+            match run.status.as_str() {
+                "cancelled" => attempt.finish(time, Outcome::Cancelled)?,
+                "needs_reconciliation" => {
+                    let receipt = self.transmissions.get_mut(&run.id);
+                    interrupt_supervised(run, receipt);
+                    attempt.finish(time, Outcome::Interrupted)?;
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+}
+
 pub(super) fn schedule_args(s: &Schedule, due: i64) -> Args {
     let task = if s.task.is_empty() {
         format!("routine-{}", s.id)
@@ -116,18 +154,8 @@ impl Desk {
                 r.status == "supervising" && c.leases.get(&r.id).is_none_or(|t| *t <= time)
             })
         {
-            let local = c
-                .transmissions
-                .get(&run.id)
-                .is_some_and(|x| x["provider"] == "wasm-v1" || x["provider"] == "native-v1");
-            if local {
-                run.status = "failed".into();
-                if let Some(record) = c.transmissions.get_mut(&run.id) {
-                    record["outcome"] = json!("interrupted locally");
-                }
-            } else {
-                run.status = "needs_reconciliation".into();
-            }
+            let receipt = c.transmissions.get_mut(&run.id);
+            let local = interrupt_supervised(run, receipt);
             if let Some(a) = c
                 .attempts
                 .iter_mut()
@@ -154,35 +182,7 @@ impl Desk {
         if c.data.paused {
             return Ok(json!("paused"));
         }
-        let due_notes = c
-            .data
-            .notes
-            .iter()
-            .filter(|n| {
-                matches!(n.status.as_str(), "active" | "proposed") && c.note_due(&n.id, time)
-            })
-            .map(|n| n.id.clone())
-            .collect::<std::collections::BTreeSet<_>>();
-        if !due_notes.is_empty() {
-            for n in &mut c.data.notes {
-                if due_notes.contains(&n.id) {
-                    n.status = "archived".into()
-                }
-            }
-            for r in &mut c.data.runs {
-                if live(r)
-                    && c.context_notes
-                        .get(&r.id)
-                        .is_some_and(|map| map.keys().any(|id| due_notes.contains(id)))
-                {
-                    r.status = if r.status == "supervising" {
-                        "needs_reconciliation"
-                    } else {
-                        "cancelled"
-                    }
-                    .into()
-                }
-            }
+        if c.archive_due_notes(time)? {
             self.save(w, v, &mut c, "memory-review-due", "worker", time)
                 .await?;
             return Ok(json!("archived"));
