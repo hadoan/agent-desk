@@ -1560,4 +1560,6 @@ pwsh -NoProfile -File scripts/workspaces.ps1 -Desktop -Portable -Cli .\target\re
 
 **Desktop.** Settings now exposes AI Providers. Codex availability and subscription sign-in are checked explicitly. The active agent and model are selected separately. Agent edits preserve existing bindings and duplicated agents require a new check. Run now opens the matching draft for review. Passed 73 focused React tests across eight suites, including login, assignment, approval and workspace changes with simulated IPC, plus TypeScript and ESLint.
 
-**Resume here.** Verify the release binaries and update onboarding. Keep the Windows Sandbox trial deferred.
+**Native subscription onboarding.** With the verified 0.1.23 Windows desktop, opened a synthetic Solo workspace and checked Settings → AI Providers. Detected the Store CLI version 0.177.4, path and digest. A new workspace showed Sign-in required. In the agent editor, switching a synthetic CTO to Codex offered a model field and kept Save disabled until sign-in. Discard left the old runtime intact. `pwsh -NoProfile -File scripts/codex-check.ps1` passed with two fresh profiles, executable hash comparison, rejection of signed-out registration, unconfirmed login and unexpected credential fields. The script runs only local checks. See [subscription setup](../providers.md#codex-with-chatgpt-sign-in).
+
+**Resume here.** Record the integrated verification totals and hashes. Live login and inference require the owner. Keep Windows Sandbox deferred.
