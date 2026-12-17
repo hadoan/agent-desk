@@ -11,6 +11,88 @@ async fn call(d: &Desk, name: &str, a: Value) -> Answer {
 }
 const TEXT: &str = "---\nname: evidence\ndescription: Check source documents\n---\nVerify facts.";
 #[tokio::test]
+async fn stale_editor_cannot_export_another_reviewed_revision() -> Answer<()> {
+    let root = tempfile::tempdir().unwrap();
+    let d = Desk::at(root.path().to_owned(), || 100).await?;
+    call(&d, "init", json!({"template":"demo"})).await?;
+    let old = &call(&d, "state", json!({})).await?["skills"][0]["digest"];
+    call(&d, "skill", json!({"id":"brief","text":TEXT})).await?;
+    let current = &call(&d, "state", json!({})).await?["skills"][1]["digest"];
+    let command = json!({"id":"brief","digest":current});
+    call(&d, "review-skill", command.clone()).await?;
+    let stale = json!({"id":"brief","digest":old});
+    assert_eq!(
+        call(&d, "export-skill", stale).await.unwrap_err(),
+        "reviewed revision changed"
+    );
+    let report = call(&d, "export-skill", command).await?;
+    assert_eq!(report["source_digest"], *current);
+    assert_eq!(report["files"]["SKILL.md"], TEXT);
+    Ok(())
+}
+
+#[tokio::test]
+async fn changed_script_blocks_a_shared_skill_until_explicit_snapshot_restore() -> Answer<()> {
+    use std::sync::atomic::{AtomicI64, Ordering};
+    static NOW: AtomicI64 = AtomicI64::new(1770000000);
+    let root = tempfile::tempdir().unwrap();
+    let folder = root.path().join("evidence");
+    std::fs::create_dir_all(folder.join("scripts")).unwrap();
+    std::fs::write(folder.join("SKILL.md"), TEXT).unwrap();
+    let helper = folder.join("scripts").join("example.py");
+    std::fs::write(&helper, "# reviewed sample").unwrap();
+    let d = Desk::at(root.path().to_owned(), || NOW.load(Ordering::SeqCst)).await?;
+    call(&d, "init", json!({"template":"demo"})).await?;
+    call(&d, "skill", json!({"id":"shared","path":folder})).await?;
+    let state = call(&d, "state", json!({})).await?;
+    let digest = &state["skills"][1]["digest"];
+    call(&d, "review-skill", json!({"id":"shared","digest":digest})).await?;
+    let agents = state["agents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|a| a["kind"] == "agent")
+        .take(2)
+        .collect::<Vec<_>>();
+    assert_eq!(agents.len(), 2);
+    for &a in &agents {
+        let mut agent = a.clone();
+        agent["skill"] = json!("shared");
+        call(&d, "agent", agent).await?;
+        let task = format!("check-{}", a["id"].as_str().unwrap());
+        call(&d, "task", json!({"id":task,"title":"Review facts"})).await?;
+        call(&d, "claim", json!({"task":task,"agent":a["id"]})).await?;
+        call(
+            &d,
+            "schedule",
+            json!({"id":a["id"],"agent":a["id"],"task":task,"enabled":"true",
+                   "rule":"daily","zone":"Europe/Berlin","time":"09:45"}),
+        )
+        .await?;
+    }
+    let slots = call(&d, "next", json!({"id":agents[0]["id"]})).await?;
+    std::fs::write(helper, "# changed after review").unwrap();
+    NOW.store(slots[0]["utc"].as_i64().unwrap(), Ordering::SeqCst);
+    assert_eq!(d.tick("sample").await?, "blocked");
+    assert_eq!(d.tick("sample").await?, "blocked");
+    assert_eq!(call(&d, "state", json!({})).await?["runs"], json!([]));
+    call(
+        &d,
+        "restore-skill",
+        json!({"id":"shared","digest":digest,"confirm":"restore-snapshot"}),
+    )
+    .await?;
+    assert_eq!(d.tick("sample").await?, "idle");
+    NOW.store(slots[1]["utc"].as_i64().unwrap(), Ordering::SeqCst);
+    assert_eq!(d.tick("sample").await?, "scheduled");
+    assert_eq!(d.tick("sample").await?, "scheduled");
+    let runs = &call(&d, "state", json!({})).await?["runs"];
+    assert_eq!(runs.as_array().unwrap().len(), 2);
+    assert_ne!(runs[0]["agent"], runs[1]["agent"]);
+    Ok(())
+}
+
+#[tokio::test]
 async fn proposals_are_bound_to_the_run_and_checked_against_body_only() -> Answer<()> {
     let root = tempfile::tempdir().unwrap();
     let desk = Desk::at(root.path().to_owned(), || 100).await?;

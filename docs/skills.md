@@ -2,6 +2,8 @@
 
 A skill is a set of instructions and optional supporting files. Review each revision before assignment. Its name confers no permissions. The same name can appear under multiple source identities. Always check the chosen source, exact digest, license, audience and requested tools.
 
+Package bytes are shared by digest. Source and trust belong to each skill ID and revision. Importing the same bytes from a folder or archive does not give the new ID the built-in label or another skill's approval. Earlier versions kept only one origin for identical packages. The editor displays Unknown when it cannot identify the original source. Check the original package and use a new ID if you need to establish its provenance.
+
 ## Verify an archive before import
 
 In the Skills editor open **Check publisher signature offline**. Supply the local archive path, its detached manifest and an Ed25519 public key you have verified independently. Check the returned publisher, version, digest and fingerprint. **Import verified copy for review** rechecks the signature and digest against the package being imported and leaves the new revision unapproved. If the file changed, verify it again.
@@ -56,7 +58,7 @@ The reader implements a bounded subset of the [Agent Skills specification](https
 
 ## Archive and export
 
-The `export-skill` command checks the reviewed skill ID, digest and Markdown for recognized credential markers. The `archive-skill` command checks the package name, relative paths and original bytes of every file in the selected snapshot, including auxiliary assets. If a check fails, the command refuses the export and leaves the reviewed revision unchanged. Remove the sensitive data at the source, then import and review a new revision. The check is heuristic and cannot detect every secret, especially in encoded assets. Inspect the complete package before sharing. Existing snapshots and backups remain private.
+The editor passes the displayed digest to both export commands. A changed review requires a refresh. From the CLI, supply `digest=<reviewed-digest>` with `export-skill` for the same check. Omitting it selects the currently reviewed revision. The `export-skill` command checks the reviewed skill ID, digest and Markdown for recognized credential markers. The `archive-skill` command checks the package name, relative paths and original bytes of every file in the selected snapshot, including auxiliary assets. If a check fails, the command refuses the export and leaves the reviewed revision unchanged. Remove the sensitive data at the source, then import and review a new revision. The check is heuristic and cannot detect every secret, especially in encoded assets. Inspect the complete package before sharing. Existing snapshots and backups remain private.
 
 The Rust adapter exposes `author`, `discover`, `snapshot`, `from_git` and `from_archive`. A package supports `validate`, `manifest`, `archive` and `export`. These methods neither assign a revision nor approve it. A caller must separately authorize the source, destination and distribution rights.
 

@@ -806,6 +806,31 @@ function SkillReview({ s, a, save }: { a: Skill } & Pick<Props, "s" | "save">) {
   );
 }
 
+function revisionManifest(skill: Skill, s: Snapshot, unique: boolean) {
+  const manifest = s.manifests?.[skill.digest];
+  if (!manifest || manifest.digest !== skill.digest) return;
+  const { sources, origin, trust, ...content } = manifest;
+  // Legacy projections only identify a source if the digest has a
+  // single owner. Never include a sibling's path in the details panel.
+  const binding = sources
+    ? Object.hasOwn(sources, skill.id)
+      ? sources[skill.id]
+      : undefined
+    : unique
+      ? { origin, trust }
+      : undefined;
+  const source = binding?.origin;
+  const matches =
+    source &&
+    ("preset" in source
+      ? source.preset === skill.id && binding.trust === "built-in"
+      : source.folder === skill.path && binding.trust === "unreviewed");
+  return {
+    details: matches ? { ...content, ...binding } : content,
+    origin: matches ? source : undefined,
+  };
+}
+
 function SkillEditor({
   record,
   s,
@@ -822,12 +847,20 @@ function SkillEditor({
     s.skills.find((x) => x.id === record.id && x.digest === record.digest);
   if (record && !a)
     return <Alert error="This revision is no longer available." />;
-  const manifest = a ? s.manifests?.[a.digest] : undefined;
   const other = s.skills.filter(
     (x) => x.id === a?.id && x.digest !== a?.digest,
   );
   const unique =
-    a && !s.skills.some((x) => x.digest === a.digest && x.id !== a.id);
+    !!a && !s.skills.some((x) => x.digest === a.digest && x.id !== a.id);
+  const manifest = a && revisionManifest(a, s, unique);
+  const origin = manifest?.origin;
+  const label = origin
+    ? "preset" in origin
+      ? "Agent Desk"
+      : origin.folder || origin.archive || origin.git || "SKILL.md"
+    : !manifest && unique
+      ? a?.path || "Agent Desk"
+      : t("Unknown");
   const attempts =
     s.attempts?.filter((x) => {
       if (!a || x.skill_digest !== a.digest) return false;
@@ -843,11 +876,11 @@ function SkillEditor({
           {manifest && (
             <details>
               <summary>{t("Package details")}</summary>
-              <Json value={manifest} />
+              <Json value={manifest.details} />
             </details>
           )}
           <p>
-            {a.path || "Agent Desk"} · {t("Text only")}
+            {t("Source")} · <bdi>{label}</bdi> · {t("Text only")}
           </p>
           <p>
             {t("Successful attempts")} ·{" "}
@@ -868,7 +901,11 @@ function SkillEditor({
           )}
           {a.reviewed && (
             <>
-              <button onClick={() => save("export-skill", { id: a.id })}>
+              <button
+                onClick={() =>
+                  save("export-skill", { id: a.id, digest: a.digest })
+                }
+              >
                 {t("Export")} · SKILL.md
               </button>
               <details>

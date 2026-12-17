@@ -221,7 +221,7 @@ impl Company {
         v["snapshotPins"] = json!(self.snapshot_pins);
         v["skillChecks"] = json!(self.skill_checks);
         v["skillBindings"] = json!(self.bindings);
-        v["manifests"] = json!(self.manifests);
+        v["manifests"] = self.manifest_view();
         v["policy"] = self.policy.view();
         v["attempts"] = json!(self.attempts);
         v["board"] = json!(self.board);

@@ -146,7 +146,88 @@ pub fn read(a: &Args) -> Answer<Skill> {
         reviewed: false,
     })
 }
+// Package bytes are content-addressed. Import provenance belongs to a
+// particular skill ID as well as that digest. A shared manifest must not
+// advertise one alias's path or trust level as a property of the package.
+fn source_for(skill: &Skill, value: &Value) -> Option<Value> {
+    let origin = &value["origin"];
+    match value["trust"].as_str()? {
+        "built-in" => {
+            let bundled = planning::bundled_skill(&skill.id)?;
+            if origin != &json!({"preset":skill.id,"version":1})
+                || !skill.path.is_empty()
+                || skill.text != bundled
+                || adapters::skills::author(bundled).ok()?.digest != skill.digest
+            {
+                return None;
+            }
+        }
+        "unreviewed" if origin.get("preset").is_none() && origin["folder"] == skill.path => {}
+        _ => return None,
+    }
+    Some(json!({"trust": value["trust"], "origin": origin}))
+}
+
+fn shared_manifest(manifest: &mut Value, sources: Value) {
+    manifest["trust"] = json!("unreviewed");
+    manifest["origin"] = json!({"git":"","revision":"","subdir":"","archive":"","folder":""});
+    manifest["sources"] = sources;
+}
+
 impl Company {
+    fn record_manifest(&mut self, id: &str, digest: &str, manifest: Value) {
+        let Some(stored) = self.manifests.get_mut(digest) else {
+            self.manifests.insert(digest.to_owned(), manifest);
+            return;
+        };
+        if !stored["sources"].is_object() {
+            let mut owners = self
+                .data
+                .skills
+                .iter()
+                .filter(|s| s.digest == digest && s.id != id);
+            let mut sources = json!({});
+            // Older versions remembered one source per digest, irrespective
+            // of how many IDs imported it. Never guess which ID it described.
+            if let (Some(only), None) = (owners.next(), owners.next())
+                && let Some(source) = source_for(only, stored)
+            {
+                sources[&only.id] = source;
+            }
+            shared_manifest(stored, sources);
+        }
+        stored["sources"][id] = json!({"trust":manifest["trust"], "origin":manifest["origin"]});
+    }
+
+    pub(crate) fn manifest_view(&self) -> Value {
+        if self.manifests.is_empty() {
+            return json!({});
+        }
+        let mut owners = BTreeMap::<&str, Vec<&Skill>>::new();
+        for skill in &self.data.skills {
+            owners.entry(&skill.digest).or_default().push(skill);
+        }
+        let mut result = json!({});
+        for (digest, stored) in &self.manifests {
+            let mut manifest = stored.clone();
+            let skills = owners.get(digest.as_str()).map_or(&[][..], Vec::as_slice);
+            let bound = stored.get("sources");
+            if bound.is_some() || skills.len() != 1 || source_for(skills[0], stored).is_none() {
+                let mut sources = json!({});
+                for skill in skills {
+                    if let Some(value) = bound.and_then(|m| m.get(&skill.id))
+                        && let Some(source) = source_for(skill, value)
+                    {
+                        sources[&skill.id] = source;
+                    }
+                }
+                shared_manifest(&mut manifest, sources);
+            }
+            result[digest] = manifest;
+        }
+        result
+    }
+
     /// Only packaged methods selected by the sealed registry use this path.
     /// Template JSON cannot provide text, a digest or a trust decision.
     pub(crate) fn install_builtin_skills(&mut self, names: &[String]) -> Answer<()> {
@@ -171,7 +252,7 @@ impl Company {
                 reviewed: true,
                 path: String::new(),
             })?;
-            self.manifests.insert(package.digest.clone(), manifest);
+            self.record_manifest(name, &package.digest, manifest);
             self.pending_packages.push(package);
         }
         Ok(())
@@ -195,7 +276,7 @@ impl Company {
         };
         self.capture_check(a, &skill)?;
         self.add_skill(skill)?;
-        self.manifests.entry(p.digest.clone()).or_insert(manifest);
+        self.record_manifest(required(a, "id")?, &p.digest, manifest);
         self.pending_packages.push(p);
         Ok(())
     }

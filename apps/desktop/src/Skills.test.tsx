@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Snapshot } from "./api";
 import { Editor } from "./Editor";
-import type { Skill, Run } from "./generated";
+import type { Skill, Run, SkillManifest } from "./generated";
 import { Locale, type Language } from "./i18n";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
@@ -103,6 +103,14 @@ function show(
   );
   return save;
 }
+it("exports only the reviewed revision displayed in the editor", () => {
+  const save = show(original);
+  fireEvent.click(screen.getByRole("button", { name: /Export .* SKILL.md/ }));
+  expect(save).toHaveBeenCalledWith("export-skill", {
+    id: original.id,
+    digest: original.digest,
+  });
+});
 function enterExample() {
   for (const [label, value] of [
     [/Sanitized example/, check.input],
@@ -216,6 +224,67 @@ it("attributes activity by binding and digest, with only unambiguous legacy fall
     );
     cleanup();
   }
+});
+const legacyManifest: SkillManifest = {
+  schema: 1,
+  name: "Draft",
+  description: "Notes",
+  digest: "one",
+  license: null,
+  compatibility: null,
+  metadata: {},
+  tools: null,
+  files: [],
+  mode: "adapted",
+  trust: "built-in",
+  origin: { preset: "draft", version: 1 },
+};
+
+function packageDetails() {
+  const detail = screen.getByText("Package details").closest("details")!;
+  return JSON.parse(detail.querySelector("pre")!.textContent!);
+}
+
+it("displays only the selected ID's origin when a local import matches a preset", () => {
+  const imported = {
+    git: "",
+    revision: "",
+    subdir: "",
+    archive: "local-copy.adskill",
+    folder: "",
+  };
+  const manifest: SkillManifest = {
+    ...legacyManifest,
+    trust: "unreviewed",
+    origin: { ...imported, archive: "" },
+    sources: {
+      draft: { trust: "built-in", origin: legacyManifest.origin },
+      other: { trust: "unreviewed", origin: imported },
+    },
+  };
+  show(copy, { manifests: { one: manifest } });
+  expect(packageDetails()).toEqual({
+    ...legacyManifest,
+    trust: "unreviewed",
+    origin: imported,
+  });
+  expect(screen.getByText("local-copy.adskill")).toBeTruthy();
+  cleanup();
+  show(original, { manifests: { one: manifest } });
+  expect(packageDetails()).toEqual(legacyManifest);
+  expect(document.body.textContent).not.toContain("local-copy.adskill");
+});
+
+it("withholds ambiguous legacy trust and preserves an unambiguous original", () => {
+  for (const manifest of [legacyManifest, { ...legacyManifest, sources: {} }]) {
+    show(copy, { manifests: { one: manifest } });
+    expect(screen.getByText("Unknown", { selector: "bdi" })).toBeTruthy();
+    expect(packageDetails()).not.toHaveProperty("trust");
+    expect(packageDetails()).not.toHaveProperty("origin");
+    cleanup();
+  }
+  show(original, { skills: [original], manifests: { one: legacyManifest } });
+  expect(packageDetails()).toEqual(legacyManifest);
 });
 it("sends a literal check for the displayed unreviewed digest", () => {
   const save = show(candidate);

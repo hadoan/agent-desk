@@ -81,6 +81,13 @@ pub enum SkillMode {
 
 #[derive(Debug, Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
+pub struct SkillSource {
+    pub trust: SkillTrust,
+    pub origin: SkillOrigin,
+}
+
+#[derive(Debug, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
 pub struct SkillManifest {
     pub schema: u32,
     pub name: String,
@@ -97,6 +104,15 @@ pub struct SkillManifest {
     pub mode: SkillMode,
     pub trust: SkillTrust,
     pub origin: SkillOrigin,
+    // Present on shared digests, including an empty map for ambiguous
+    // legacy records. The digest-wide fields are neutral in either case.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[ts(optional)]
+    pub sources: Option<BTreeMap<String, SkillSource>>,
 }
 
 #[derive(Debug, Serialize, Deserialize, TS)]
@@ -503,6 +519,7 @@ pub(super) fn declarations() -> String {
         format!("export {}\n", SkillFile::decl()),
         format!("export {}\n", SkillOrigin::decl()),
         format!("export {}\n", SkillMode::decl()),
+        format!("export {}\n", SkillSource::decl()),
         format!("export {}\n", SkillManifest::decl()),
         format!("export {}\n", SkillFiles::decl()),
         format!("export {}\n", SkillExport::decl()),

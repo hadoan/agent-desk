@@ -379,6 +379,9 @@ impl Desk {
             }
             Action::ExportSkill => {
                 let s = state.revision(required(&args, "id")?)?;
+                if args.contains_key("digest") && required(&args, "digest")? != s.digest {
+                    return Err("reviewed revision changed".into());
+                }
                 skill_review::check_export(&s.id)?;
                 skill_review::check_export(&s.text)?;
                 skill_review::check_export(&s.digest)?;

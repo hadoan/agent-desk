@@ -170,7 +170,7 @@ commands! {
     RevokePublisher "revoke-publisher" [fingerprint, revision, confirm] [];
     Discover "discover" [path] [];
     ArchiveSkill "archive-skill" [id, digest, parent] [];
-    ExportSkill "export-skill" [id] [];
+    ExportSkill "export-skill" [id] [digest];
     SkillTest "skill-test" [id, input, expected] [digest];
     EvaluateSkill "evaluate-skill" [id, digest, run, base, input, outcome, output, verdict, reason] [];
     ReviewSkill "review-skill" [id, digest] [evaluation];
