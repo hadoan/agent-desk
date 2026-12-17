@@ -189,4 +189,24 @@ mod tests {
         }
         assert!("shell".parse::<Action>().is_err());
     }
+
+    #[test]
+    fn subscription_registration_cannot_carry_credentials_or_command_lines() {
+        let binding = BTreeMap::from([
+            ("agent".into(), "writer".into()),
+            ("model".into(), "default".into()),
+            ("sha256".into(), "a".repeat(64)),
+        ]);
+        assert!(DeskCommand::parse(Action::CodexConnect, binding.clone()).is_ok());
+        assert!(DeskCommand::parse(Action::CodexStatus, BTreeMap::new()).is_ok());
+        for key in [
+            "path", "api_key", "endpoint", "command", "args", "home", "login", "billing",
+        ] {
+            let fields = BTreeMap::from([(key.into(), "untrusted".into())]);
+            let mut other = binding.clone();
+            other.extend(fields.clone());
+            assert!(DeskCommand::parse(Action::CodexStatus, fields).is_err());
+            assert!(DeskCommand::parse(Action::CodexConnect, other).is_err());
+        }
+    }
 }

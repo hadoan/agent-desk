@@ -2,7 +2,7 @@
 
 Local delivery · main · Windows x64 · 2026-12-17. The scope was ALL. This ledger distinguishes working subsets from incomplete acceptance criteria. Application tests use synthetic data without live company integrations or company checkouts. Repository publication is recorded separately below.
 
-See [current build evidence and remaining work](#windows-release-0122) at the end. Older builds are historical.
+See [current build evidence and remaining work](#codex-subscription-runtime) at the end. Older builds are historical.
 
 ## First verified slice
 
@@ -1548,4 +1548,10 @@ pwsh -NoProfile -File scripts/restricted.ps1 -Native -ForceExit -WaitForLease -C
 pwsh -NoProfile -File scripts/workspaces.ps1 -Desktop -Portable -Cli .\target\release\agentdesk.exe
 ~~~
 
-**Resume here.** The local acceptance checks above are complete. The phase and AD tables above distinguish automated, native, simulated and outstanding results. Keep Windows Sandbox and the installed lifecycle deferred. Further Windows validation needs a suitable environment for real OS notifications, screen readers, DPI, system contrast, physical shortcut focus, tray-menu Quit, sign-in, separate logins, sleep, reboot and power interruptions. Do not access business workspaces or enable remote effects by default. Vendor CLI supervision and cloud dispatch remain unavailable. Live loopback inference, external billing feeds, remote team and tool deployment, Git automation and business pilots need authorized environments. Fixtures do not establish secure erasure, universal redaction or model-based assessment quality. Apache-2.0 is proposed. Confirm licensing, redistribution, signing, security contact and website deployment with the owner before distribution. The earlier hosted CI account limit was not retested. No push or live setup was performed.
+**Historical follow-up.** The local acceptance checks above are complete. The phase and AD tables above distinguish automated, native, simulated and outstanding results. Keep Windows Sandbox and the installed lifecycle deferred. Further Windows validation needs a suitable environment for real OS notifications, screen readers, DPI, system contrast, physical shortcut focus, tray-menu Quit, sign-in, separate logins, sleep, reboot and power interruptions. Do not access business workspaces or enable remote effects by default. Vendor CLI supervision and cloud dispatch remain unavailable. Live loopback inference, external billing feeds, remote team and tool deployment, Git automation and business pilots need authorized environments. Fixtures do not establish secure erasure, universal redaction or model-based assessment quality. Apache-2.0 is proposed. Confirm licensing, redistribution, signing, security contact and website deployment with the owner before distribution. The earlier hosted CI account limit was not retested. No push or live setup was performed.
+
+## Codex subscription runtime
+
+**Typed provider boundary.** From 55cf87d, added owner commands for checking Codex and binding a model and executable digest to an agent. The editor can supply the same fields atomically on a member edit. No API credentials, command lines or paths are accepted. Verified 16 tests via `cargo test --locked -p contracts`, regenerated the desktop binding and passed `cargo run --locked -p contracts -- --check`.
+
+**Resume here.** Implement and verify the subscription adapter, supervised execution and desktop UI. Keep Windows Sandbox deferred and use disposable data with no live model calls.

@@ -428,6 +428,8 @@ replies! {
     ActivityClear => ActivitySettings,
     ActivityExport => Backup,
     ActivityRecover => ActivitySettings,
+    CodexStatus => CodexStatus,
+    CodexConnect => Ack,
     Connect => Ack,
     Disconnect => Ack,
     ProviderModels => ProviderModels,

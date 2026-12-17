@@ -113,6 +113,9 @@ pub struct LocalGrant {
 #[derive(Debug, Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
 pub struct Connection {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub sha256: Option<String>,
     pub provider: String,
     pub model: String,
     pub revision: String,

@@ -120,7 +120,7 @@ commands! {
     WorkerStop "worker-stop" [] [];
     Next "next" [id] [];
     SchedulePreview "schedule-preview" [date] [];
-    Agent "agent" [id, name, kind, status] [manager, runtime, role, goal, department, skill];
+    Agent "agent" [id, name, kind, status] [manager, runtime, role, goal, department, skill, codex_model, codex_sha256];
     Task "task" [id, title] [owner, criteria, priority, due, dependencies, branch, link, collaborators];
     Release "release" [task, agent] [];
     Handoff "handoff" [task, agent, text] [due, previous, parent, evidence, criteria];
@@ -205,6 +205,8 @@ commands! {
     ActivityClear "activity-clear" [confirm, version] [];
     ActivityExport "activity-export" [confirm, version] [];
     ActivityRecover "activity-recover" [confirm, version] [];
+    CodexStatus "codex-status" [] [];
+    CodexConnect "codex-connect" [agent, model, sha256] [];
     Connect "connect" [agent, provider, model, confirm] [];
     Disconnect "disconnect" [agent] [];
     ProviderModels "provider-models" [provider, confirm] [];

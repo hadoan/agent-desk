@@ -420,6 +420,17 @@ pub struct ProviderModels {
 
 #[derive(Debug, Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
+pub struct CodexStatus {
+    pub available: bool,
+    pub path: String,
+    pub version: String,
+    pub sha256: String,
+    pub authenticated: bool,
+    pub login_command: String,
+}
+
+#[derive(Debug, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
 pub struct CliIdentity {
     pub binary: String,
     pub sha256: String,
@@ -550,6 +561,7 @@ pub(super) fn declarations() -> String {
         format!("export {}\n", RuntimeMode::decl()),
         format!("export {}\n", RuntimeEntry::decl()),
         format!("export {}\n", ProviderModels::decl()),
+        format!("export {}\n", CodexStatus::decl()),
         format!("export {}\n", CliIdentity::decl()),
         format!("export {}\n", SupervisedPreview::decl()),
         format!("export {}\n", SupervisedRun::decl()),

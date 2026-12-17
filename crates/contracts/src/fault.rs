@@ -48,6 +48,8 @@ faults! {
     MissingProfile => "No local MCP profile. See docs/mcp.md",
     InvalidCertificate => "Check the pinned team certificate and device enrollment.",
     InvalidPublisher => "Publisher verification failed. Check the archive, manifest and independently trusted public key.",
+    CodexUnavailable => "Check the Codex installation and ChatGPT sign-in in AI Providers, then reconnect this agent.",
+    RuntimeBusy => "Cancel active work and disable this agent's schedules before switching runtimes.",
     ActionFailed => "The action failed. Check its prerequisites and current state.",
 }
 
@@ -213,7 +215,10 @@ impl From<&str> for Fault {
             | "package too large"
             | "skill too large"
             | "too many files" => LimitExceeded,
-            "monthly limit reached"
+            "codex unavailable" => CodexUnavailable,
+            "runtime in use" => RuntimeBusy,
+            "unknown provider cost cannot satisfy a hard budget"
+            | "monthly limit reached"
             | "spend limit reached or upper bound breached"
             | "paused, expired or unpriced call under a budget" => BudgetExceeded,
             "broker unavailable"
