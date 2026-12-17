@@ -443,3 +443,67 @@ async fn untrusted_template_cannot_install_live_state_or_foreign_targets() -> An
     assert_draft(&state(&d, "blocked").await?["board"]["flows"][0]);
     Ok(())
 }
+
+#[tokio::test]
+async fn normalized_draft_stays_inert_while_a_separate_instance_advances() -> Answer<()> {
+    let root = tempfile::tempdir().unwrap();
+    let d = open(&root).await?;
+    let roles: Vec<_> = (0..128)
+        .map(|i| {
+            json!({
+                "id":format!("role-{i}"), "kind":"agent","role":"Assistant","times":[],
+                "manager":"owner","goal":"","department":""
+            })
+        })
+        .collect();
+    let steps = json!([
+        {"id":"review","title":"Review","actor":"owner","gate":true}
+    ]);
+    let template = json!({
+        "version":2,"roles":roles,
+        "workflows":[{"name":"Reusable review","steps":steps}],
+        "restrictions":[{"scope":"agent","id":"role-127","capability":"Scheduled runs"}]
+    });
+    d.call(import("team", &template)).await?;
+    let window = |view: &str| req("team", "state", json!({"view":view}));
+    let before = d.call(window("workflows")).await?;
+    let draft = &before["board"]["flows"][0];
+    assert_eq!(draft["status"], "draft");
+    assert_eq!(
+        d.call(window("dashboard")).await?["board"]["flows"],
+        json!([])
+    );
+    let created = d
+        .call(req(
+            "team",
+            "flow_create",
+            json!({"name":"Local decision","steps":steps.to_string()}),
+        ))
+        .await?;
+    assert_eq!(created["id"], "flow-2");
+    drop(d);
+    let reopened = open(&root).await?;
+    let dashboard = reopened.call(window("dashboard")).await?;
+    assert_eq!(dashboard["board"]["flows"].as_array().unwrap().len(), 1);
+    assert_eq!(dashboard["board"]["flows"][0]["id"], "flow-2");
+    reopened.call(req("team","flow_advance",json!({
+        "id":"flow-2","step":"review","revision":"1","decision":"approve","evidence":"Checked in destination"
+    }))).await?;
+    let after = reopened.call(window("workflows")).await?;
+    assert_eq!(&after["board"]["flows"][0], draft);
+    assert_eq!(after["board"]["flows"][1]["status"], "completed");
+    assert_eq!(
+        reopened.call(window("settings")).await?["policy"]["restrictions"],
+        template["restrictions"]
+    );
+    let exported = reopened
+        .call(req("team", "export-template", both()))
+        .await?;
+    assert!(
+        !exported
+            .as_str()
+            .unwrap()
+            .contains("Checked in destination")
+    );
+    Ok(())
+}

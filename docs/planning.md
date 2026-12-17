@@ -39,6 +39,12 @@ if ($LASTEXITCODE) { throw 'Import failed' }
 4. Check **Settings** for the imported restrictions. The export can include denials for the entire workspace, an agent seat or a built-in skill. A denial on an individual task or a custom skill blocks that option. No task, credential, account, budget, approval, execution record or publisher trust is copied. New workspace policy defaults apply wherever no restriction was copied. Review all permissions before starting work.
 5. In **Workflows**, open an imported draft and choose **Edit a copy**. Exports replace graph and step titles and remap actors, dependencies and branch conditions. Task and run conditions keep their rule type with the old bindings removed. Choose local evidence and review the current actors, gates and conditions. **Create workflow** validates and saves a separate instance. The original draft remains available. A draft contributes no Inbox decision and cannot be advanced, approved or cancelled.
 
+### Example with a human-led review
+
+[Research review](../templates/research-review.json) defines three human leads, one research assistant and a disabled daily schedule. Its two denials block scheduled runs for the assistant and supervised drafting across the workspace. Its workflow draft sends a finding through a demand check, parallel product and engineering reviews and a final owner gate. Every step requires a local decision or evidence entered by a person. The graph itself runs no tools.
+
+Paste the contents into **Import template** and select **Review template**. Expect four roles, one schedule, one workflow and two denials. Create the workspace, open **Workflows**, choose **Edit a copy** and create a local instance when ready. The original draft remains unchanged.
+
 ### Try a portable copy from PowerShell
 
 Use the disposable sample created above. `template-preview` parses the supplied definition without creating a workspace. The `template` field is required by that command. When a definition is present it supplies the roles and workflow structure.

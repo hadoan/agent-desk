@@ -296,6 +296,10 @@ From the repository root run `pwsh -NoProfile -File scripts/workspaces.ps1 -Cli 
 
 While the desktop is visible, the switcher refreshes the list every five seconds. The retry button also refreshes the list. When the test finishes, `practice` should remain selected with one pending draft. Open the picker and verify that `copied` and `peers` are available. The copy has nine agents and 22 disabled schedules. The peers workspace has six human seats, the owner and one assistant. Neither should inherit the original review or private note. Select Quit when finished.
 
+### Verify a portable copy
+
+Run `pwsh -NoProfile -File scripts/workspaces.ps1 -Portable -Desktop -Cli .\target\release\agentdesk.exe` after quitting other instances. It checks the original three workspaces and adds `portable` and `research`. The latter runs the [research review example](../templates/research-review.json) through both parallel steps and an owner decision. In `portable`, two source graphs cover a manual owner gate and an approved-run rule. Expect two waiting drafts, 22 disabled schedules, a remapped restriction for `seat-9` and no tasks or decisions. In Workflows open the second draft and inspect the missing run and task bindings via **Edit a copy**. Close the editor without saving, then use Quit. Omit `-Desktop` for the headless check.
+
 ## Verify the Inbox and spending after an edit
 
 Run the [native schedule trial](#verify-scheduled-evidence-on-windows) with `python -B -u scripts/desktop_transitions.py --billing`. The blocked gate should remain inspectable in Workflows. Expect five actionable decisions and 9,997 unread handoffs, for an Inbox badge of 10,002. A blocked historical gate must not add another decision or send a notification.
@@ -310,13 +314,13 @@ Choose **Match charges**. Expect **Already recorded** and no second settlement b
 
 ## Measure collection views on a large workspace
 
-Keep the trusted 0.1.19 CLI at `target/baseline-0.1.19/agentdesk.exe` and the 0.1.20 release CLI at `target/release/agentdesk.exe`. Run both commands from the repository root with Python assertions enabled.
+Keep the trusted 0.1.19 CLI at `target/baseline-0.1.19/agentdesk.exe` and the 0.1.21 release CLI at `target/release/agentdesk.exe`. Run both commands from the repository root with Python assertions enabled.
 
 ~~~powershell
 python -B -u scripts/collection_views.py --control
 python -B -u scripts/collection_views.py
 ~~~
 
-The control compares two independent copies using 0.1.19. The second command compares 0.1.19 with 0.1.20. Both use a temporary, paused schema 12 workspace with 10,000 runs, 10,000 messages, 11,003 attempts and 40,000 ledger entries. All records are synthetic. Each read starts a new CLI process. After one warmup per executable and view, the trial alternates the order for six pairs and reports median milliseconds. The timings include process startup and local database access.
+The control compares two independent copies using 0.1.19. The second command compares 0.1.19 with 0.1.21. Both use a temporary, paused schema 12 workspace with 10,000 runs, 10,000 messages, 11,003 attempts and 40,000 ledger entries. All records are synthetic. Each read starts a new CLI process. After one warmup per executable and view, the trial alternates the order for six pairs and reports median milliseconds. The timings include process startup and local database access.
 
 Every timed reply must match the complete baseline JSON, including window metadata. The trial covers Skills, Workflows, Outbox, Settings, both Memory pages and an individual note. It repeats supported searches with mixed-case German, Greek and Vietnamese text and literal percent and underscore characters. Additional checks cover a pinned skill revision, a nested workflow step, Settings field visibility, note retention and review dates, hidden notes and credential masking. Both workspace versions must remain unchanged.

@@ -1,0 +1,102 @@
+{
+  "version": 2,
+  "roles": [
+    {
+      "id": "lead",
+      "role": "Product lead",
+      "manager": "owner",
+      "department": "Product",
+      "goal": "Check scope and acceptance criteria.",
+      "kind": "human",
+      "times": []
+    },
+    {
+      "id": "research",
+      "role": "Research assistant",
+      "manager": "lead",
+      "department": "Product",
+      "goal": "Summarize one finding from approved sources.",
+      "kind": "agent",
+      "skill": "search-review",
+      "times": [
+        "09:00"
+      ]
+    },
+    {
+      "id": "marketing",
+      "role": "Marketing lead",
+      "manager": "owner",
+      "department": "Marketing",
+      "goal": "Review demand and positioning.",
+      "kind": "human",
+      "times": []
+    },
+    {
+      "id": "engineering",
+      "role": "Engineering lead",
+      "manager": "owner",
+      "department": "Engineering",
+      "goal": "Identify risks and dependencies.",
+      "kind": "human",
+      "times": []
+    }
+  ],
+  "restrictions": [
+    {
+      "scope": "agent",
+      "id": "research",
+      "capability": "Scheduled runs"
+    },
+    {
+      "scope": "workspace",
+      "id": "*",
+      "capability": "Supervised drafting"
+    }
+  ],
+  "workflows": [
+    {
+      "name": "Review a research finding",
+      "steps": [
+        {
+          "id": "s1",
+          "title": "Record one finding",
+          "actor": "research"
+        },
+        {
+          "id": "s2",
+          "title": "Check demand",
+          "actor": "marketing",
+          "after": [
+            "s1"
+          ]
+        },
+        {
+          "id": "s3",
+          "title": "Define scope",
+          "actor": "lead",
+          "after": [
+            "s2"
+          ]
+        },
+        {
+          "id": "s4",
+          "title": "Review feasibility",
+          "actor": "engineering",
+          "after": [
+            "s2"
+          ]
+        },
+        {
+          "id": "s5",
+          "title": "Decide whether to proceed",
+          "actor": "owner",
+          "gate": true,
+          "after": [
+            "s3",
+            "s4"
+          ]
+        }
+      ]
+    }
+  ]
+}
