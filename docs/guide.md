@@ -1,6 +1,8 @@
 # Operating the local desk
 
-## Upgrade an existing desk to 0.1.20
+## Upgrade an existing desk to 0.1.21
+
+Version 0.1.21 adds [portable workflow drafts and restrictions](planning.md#copy-a-workspace-definition) without changing schema 12. Earlier clients cannot read the new workflow draft status. Update the desktop, worker, CLI and team server together before importing a version 2 template. Keep the pre-upgrade backup for rollback.
 
 Version 0.1.20 keeps schema 12 and adds scoped editor reads. Update all clients together so the desktop can use the new member and schedule choices through an existing broker. Quit the old desktop and stop old headless workers before launching this build.
 

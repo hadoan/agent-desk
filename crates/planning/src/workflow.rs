@@ -5,6 +5,9 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 
+mod blueprint;
+pub use blueprint::{WorkflowTemplate, export_workflows, import_workflows};
+
 pub(crate) type Args = BTreeMap<String, String>;
 
 pub(crate) fn required<'a>(args: &'a Args, key: &str, max: usize) -> Result<&'a str, String> {
@@ -22,21 +25,20 @@ pub struct Board {
     pub posts: Vec<Post>,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize)]
 pub struct Flow {
     pub id: String,
     pub name: String,
-    #[serde(deserialize_with = "stored_steps")]
     pub steps: Vec<Step>,
     pub status: FlowStatus,
     pub revision: u32,
-    #[serde(default)]
     pub blocked: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FlowStatus {
+    Draft,
     Active,
     Completed,
     Cancelled,
@@ -121,43 +123,76 @@ pub struct Step {
     pub recorded_by: String,
 }
 
-// Rehydrated graphs must satisfy the ordering assumed by refresh. Check
-// topology independently of current account status so an archived role
-// does not make its historical evidence unreadable.
-fn stored_steps<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<Step>, D::Error> {
-    let steps = Vec::<Step>::deserialize(d)?;
-    let mut seen = BTreeSet::new();
-    if !(1..=64).contains(&steps.len()) {
-        return Err(serde::de::Error::custom("invalid stored workflow size"));
-    }
-    for step in &steps {
-        let def = &step.def;
-        if !valid_id(&def.id)
-            || def.after.len() > 16
-            || def.after.iter().collect::<BTreeSet<_>>().len() != def.after.len()
-            || !def.after.iter().all(|id| seen.contains(id))
-            || !seen.insert(&def.id)
-            || step.failures.len() > 2
-            || (def.gate && (def.actor != "owner" || def.automation != Automation::Manual))
-        {
-            return Err(serde::de::Error::custom("invalid stored workflow step"));
+impl<'de> Deserialize<'de> for Flow {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(remote = "Flow")]
+        struct StoredFlow {
+            id: String,
+            name: String,
+            steps: Vec<Step>,
+            status: FlowStatus,
+            revision: u32,
+            #[serde(default)]
+            blocked: String,
         }
+        // Check topology independently of current account status so an
+        // archived role does not make its historical evidence unreadable.
+        let flow = StoredFlow::deserialize(d)?;
+        let mut seen = BTreeSet::new();
+        if !(1..=64).contains(&flow.steps.len()) {
+            return Err(serde::de::Error::custom("invalid stored workflow size"));
+        }
+        for step in &flow.steps {
+            let def = &step.def;
+            if !valid_id(&def.id)
+                || def.after.len() > 16
+                || def.after.iter().collect::<BTreeSet<_>>().len() != def.after.len()
+                || !def.after.iter().all(|id| seen.contains(id))
+                || !seen.insert(&def.id)
+                || step.failures.len() > 2
+                || (def.gate && (def.actor != "owner" || def.automation != Automation::Manual))
+            {
+                return Err(serde::de::Error::custom("invalid stored workflow step"));
+            }
+        }
+        if flow.status == FlowStatus::Draft {
+            blueprint::validate_stored(&flow).map_err(serde::de::Error::custom)?;
+        }
+        Ok(flow)
     }
-    Ok(steps)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DefinitionKind {
+    Instance,
+    Blueprint,
 }
 
 impl StepDefinition {
-    fn check(&self, agents: &[Agent]) -> Result<(), String> {
+    fn valid_shape(&self) -> bool {
+        valid_id(&self.id)
+            && !self.title.trim().is_empty()
+            && self.title.len() <= 360
+            && !self.title.contains('\0')
+            && self.after.len() <= 16
+            && self.after.iter().collect::<BTreeSet<_>>().len() == self.after.len()
+            && (!self.after.is_empty() || self.when == When::Success)
+    }
+
+    fn check_rule(&self, kind: DefinitionKind) -> Result<(), String> {
+        if kind == DefinitionKind::Blueprint && !valid_id(&self.actor) {
+            return Err("invalid workflow actor".into());
+        }
+        let unbound = self.task.is_empty() && self.run.is_empty();
         let valid = match self.automation {
-            Automation::Manual => self.task.is_empty() && self.run.is_empty(),
+            Automation::Manual => unbound,
+            Automation::TaskDone | Automation::ApprovedRun if kind == DefinitionKind::Blueprint => {
+                unbound
+            }
             Automation::TaskDone => !self.task.is_empty() && self.run.is_empty(),
             Automation::ApprovedRun => !self.task.is_empty() && !self.run.is_empty(),
-            Automation::Collect => {
-                self.actor == "owner"
-                    && self.task.is_empty()
-                    && self.run.is_empty()
-                    && !self.after.is_empty()
-            }
+            Automation::Collect => self.actor == "owner" && unbound && !self.after.is_empty(),
         };
         if !valid
             || self.task.len() > 128
@@ -166,11 +201,18 @@ impl StepDefinition {
         {
             return Err("invalid evidence rule or automated human gate".into());
         }
+        if self.gate && self.actor != "owner" {
+            return Err("unavailable actor or gate requires verified owner".into());
+        }
+        Ok(())
+    }
+
+    fn check(&self, agents: &[Agent], kind: DefinitionKind) -> Result<(), String> {
+        self.check_rule(kind)?;
         if self.actor != "owner"
-            && (self.gate
-                || !agents
-                    .iter()
-                    .any(|a| a.id == self.actor && a.status == "active"))
+            && !agents
+                .iter()
+                .any(|a| a.id == self.actor && a.status == "active")
         {
             return Err("unavailable actor or gate requires verified owner".into());
         }
@@ -178,7 +220,7 @@ impl StepDefinition {
     }
 
     fn source(&self, ctx: &Context<'_>) -> Result<(String, bool), String> {
-        self.check(&ctx.state.agents)?;
+        self.check(&ctx.state.agents, DefinitionKind::Instance)?;
         if !(ctx.allowed)(&self.actor, &self.task, &self.run) {
             return Err("workflow permission denied".into());
         }
@@ -245,24 +287,29 @@ impl StepDefinition {
 
 impl Flow {
     fn new(id: String, name: String, raw: &str, agents: &[Agent]) -> Result<Self, String> {
-        let mut defs =
-            serde_json::from_str::<Vec<StepDefinition>>(raw).map_err(|e| e.to_string())?;
+        let defs = serde_json::from_str(raw).map_err(|e| e.to_string())?;
+        Self::build(id, name, defs, agents, DefinitionKind::Instance)
+    }
+
+    fn build(
+        id: String,
+        name: String,
+        mut defs: Vec<StepDefinition>,
+        agents: &[Agent],
+        kind: DefinitionKind,
+    ) -> Result<Self, String> {
+        if name.trim().is_empty() || name.len() > 180 || name.contains('\0') {
+            return Err("missing or invalid name".into());
+        }
         if defs.is_empty() || defs.len() > 64 {
             return Err("select 1 to 64 steps".into());
         }
         let mut ids = BTreeSet::new();
         for d in &defs {
-            if !valid_id(&d.id)
-                || !ids.insert(&d.id)
-                || d.title.trim().is_empty()
-                || d.title.len() > 360
-                || d.after.len() > 16
-                || d.after.iter().collect::<BTreeSet<_>>().len() != d.after.len()
-                || (d.after.is_empty() && d.when != When::Success)
-            {
+            if !d.valid_shape() || !ids.insert(&d.id) {
                 return Err("invalid or duplicate step".into());
             }
-            d.check(agents)?;
+            d.check(agents, kind)?;
         }
         let mut ordered = Vec::new();
         let mut seen = BTreeSet::new();
@@ -287,11 +334,16 @@ impl Flow {
             id,
             name,
             steps: ordered,
-            status: FlowStatus::Active,
+            status: match kind {
+                DefinitionKind::Instance => FlowStatus::Active,
+                DefinitionKind::Blueprint => FlowStatus::Draft,
+            },
             revision: 1,
             blocked: String::new(),
         };
-        flow.refresh();
+        if kind == DefinitionKind::Instance {
+            flow.refresh();
+        }
         Ok(flow)
     }
 
@@ -424,7 +476,7 @@ impl Flow {
         if s.def.gate {
             required(args, "revision", 16)?;
         }
-        s.def.check(agents)?;
+        s.def.check(agents, DefinitionKind::Instance)?;
         if s.def.automation != Automation::Manual {
             return Err("automatic step requires verified evidence".into());
         }

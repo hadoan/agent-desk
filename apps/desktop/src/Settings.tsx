@@ -1,8 +1,8 @@
-import { useState } from "react";
+import { useContext, useId, useState } from "react";
 import { description, homepage, repository } from "../package.json";
 import { useRead, values, type Save, type Snapshot } from "./api";
 import { Alert, Badge, Card, Field } from "./ui";
-import { useText } from "./i18n";
+import { Locale, useText } from "./i18n";
 import type { Open } from "./navigation";
 import { Submit } from "./Editor";
 import { Appearance } from "./Preferences";
@@ -11,6 +11,82 @@ import { Connections } from "./Connections";
 import { Spending } from "./Spending";
 import { Engineering } from "./Engineering";
 import { Team } from "./Team";
+
+const exportText = {
+  "Optional template content": [
+    "Optionale Vorlageninhalte",
+    "Nội dung mẫu tùy chọn",
+  ],
+  "Include workflow drafts": [
+    "Arbeitsabläufe als Entwürfe einschließen",
+    "Kèm bản nháp quy trình",
+  ],
+  "Workflow and step names are replaced. Task and run links and all evidence are removed. Choose new tasks and runs before creating a workflow from a draft.":
+    [
+      "Die Namen der Arbeitsabläufe und Schritte werden ersetzt. Verknüpfungen mit Aufgaben und Läufen sowie alle Nachweise werden entfernt. Wählen Sie neue Aufgaben und Läufe, bevor Sie aus einem Entwurf einen Arbeitsablauf erstellen.",
+      "Tên quy trình và các bước sẽ được thay thế. Mọi liên kết đến nhiệm vụ, lần chạy và mọi bằng chứng sẽ bị xóa. Chọn nhiệm vụ và lần chạy mới trước khi tạo quy trình từ bản nháp.",
+    ],
+  "Include portable restrictions": [
+    "Übertragbare Einschränkungen einschließen",
+    "Kèm các hạn chế có thể chuyển sang không gian khác",
+  ],
+  "Only workspace, agent and built-in skill restrictions can be exported. Task or custom skill restrictions block this option. Templates never grant permissions.":
+    [
+      "Nur Einschränkungen für den Arbeitsbereich, Agenten und integrierte Fähigkeiten lassen sich exportieren. Einschränkungen für Aufgaben oder eigene Fähigkeiten verhindern diesen Export. Vorlagen erteilen keine Berechtigungen.",
+      "Chỉ có thể xuất hạn chế cho không gian làm việc, tác nhân và kỹ năng tích hợp. Hạn chế cho nhiệm vụ hoặc kỹ năng tùy chỉnh sẽ chặn tùy chọn này. Mẫu không cấp quyền.",
+    ],
+};
+
+function TemplateExport({ save }: { save: Save }) {
+  const language = useContext(Locale);
+  const common = useText();
+  const t = (key: keyof typeof exportText) =>
+    language === "en" ? key : exportText[key][language === "de" ? 0 : 1];
+  const id = useId();
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        const selected = new FormData(event.currentTarget);
+        void save("export-template", {
+          ...(selected.has("workflows") && { workflows: "true" }),
+          ...(selected.has("restrictions") && { restrictions: "true" }),
+        });
+      }}
+    >
+      <fieldset>
+        <legend>{t("Optional template content")}</legend>
+        <label className="check">
+          <input
+            type="checkbox"
+            name="workflows"
+            aria-describedby={id + "-flows"}
+          />
+          {t("Include workflow drafts")}
+        </label>
+        <p id={id + "-flows"}>
+          {t(
+            "Workflow and step names are replaced. Task and run links and all evidence are removed. Choose new tasks and runs before creating a workflow from a draft.",
+          )}
+        </p>
+        <label className="check">
+          <input
+            type="checkbox"
+            name="restrictions"
+            aria-describedby={id + "-restrictions"}
+          />
+          {t("Include portable restrictions")}
+        </label>
+        <p id={id + "-restrictions"}>
+          {t(
+            "Only workspace, agent and built-in skill restrictions can be exported. Task or custom skill restrictions block this option. Templates never grant permissions.",
+          )}
+        </p>
+      </fieldset>
+      <button type="submit">{common("Export template")}</button>
+    </form>
+  );
+}
 
 function RunLimit({ current }: { current: number }) {
   const t = useText();
@@ -164,9 +240,7 @@ export default function Settings({
               </div>
             </Card>
             <Card title="Workspace">
-              <button onClick={() => save("export-template", {})}>
-                {t("Export template")}
-              </button>
+              <TemplateExport key={workspace} save={save} />
               <details>
                 <summary>{t("Restore backup")}</summary>
                 <p>
@@ -239,7 +313,9 @@ export default function Settings({
                 <dt>GitHub</dt>
                 <dd>{repository.url}</dd>
                 <dt>CLI</dt>
-                <dd><code>agentdesk</code></dd>
+                <dd>
+                  <code>agentdesk</code>
+                </dd>
                 <dt>{t("License")}</dt>
                 <dd>{t("Apache-2.0 (proposed)")}</dd>
               </dl>

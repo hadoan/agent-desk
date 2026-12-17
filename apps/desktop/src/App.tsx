@@ -50,8 +50,26 @@ function Setup({
   const [busy, wait] = useState(false);
   const [error, setError] = useState<unknown>();
   const client = useQueryClient();
-  const slug = name || template;
+  const [preview, show] = useState<React.ReactElement>();
+  const importing = !!definition.trim();
+  const slug = name || (importing ? "imported" : template);
+  async function inspect() {
+    wait(true);
+    setError(undefined);
+    try {
+      const [{ ImportReview }, value] = await Promise.all([
+        import("./ImportReview"),
+        call("", "template-preview", { template: "personal", definition }),
+      ]);
+      show(<ImportReview value={value} />);
+    } catch (e) {
+      setError(e);
+    } finally {
+      wait(false);
+    }
+  }
   async function create() {
+    if (busy || (importing && !preview)) return;
     wait(true);
     setError(undefined);
     const args: CommandArgs<"init"> = definition.trim()
@@ -96,6 +114,8 @@ function Setup({
                 pick(id);
                 assign({});
                 edit("");
+                setError(undefined);
+                show(undefined);
               }}
               aria-pressed={template === id && !definition.trim()}
               disabled={busy}
@@ -116,10 +136,25 @@ function Setup({
             <textarea
               rows={4}
               value={definition}
-              onChange={(e) => edit(e.target.value)}
+              disabled={busy}
+              onChange={(e) => {
+                edit(e.target.value);
+                show(undefined);
+                setError(undefined);
+              }}
             />
           </label>
         </details>
+        {importing &&
+          (preview ?? (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void inspect()}
+            >
+              {t("Review template")}
+            </button>
+          ))}
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -134,7 +169,7 @@ function Setup({
               pattern="[a-z0-9\-]+"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder={template}
+              placeholder={importing ? "imported" : template}
             />
             <small id="hint">
               {t("Lowercase letters, digits and hyphens")}
@@ -154,7 +189,10 @@ function Setup({
               {t("Workspace")} · {slug} <ArrowRight />
             </button>
           ) : (
-            <button className="primary" disabled={busy}>
+            <button
+              className="primary"
+              disabled={busy || (importing && !preview)}
+            >
               {busy ? t("Loading…") : t("Create workspace")} <ArrowRight />
             </button>
           )}

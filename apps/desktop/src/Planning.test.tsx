@@ -1,4 +1,9 @@
-import { emptySnapshot, agentFixture, taskFixture } from "./fixtures";
+import {
+  emptySnapshot,
+  agentFixture,
+  taskFixture,
+  manualRun,
+} from "./fixtures";
 import { afterEach, expect, it, vi } from "vitest";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -15,6 +20,165 @@ const snapshot: Snapshot = {
     taskFixture("p2", "Unrelated", "cto"),
   ],
 };
+
+function importedDraft(): Flow {
+  const base: Flow["steps"][number] = {
+    id: "s1",
+    title: "Check scope",
+    actor: "cpo",
+    gate: false,
+    when: "success",
+    after: [],
+    automation: "task_done",
+    task: "",
+    run: "",
+    status: "waiting",
+    evidence: "",
+    failures: [],
+    source_digest: "",
+    recorded_by: "",
+    updated: 0,
+  };
+  return {
+    id: "flow-1",
+    name: "Workflow 1",
+    revision: 1,
+    status: "draft",
+    blocked: "",
+    steps: [
+      base,
+      {
+        ...base,
+        id: "s2",
+        title: "Step 2",
+        automation: "approved_run",
+        after: ["s1"],
+      },
+      {
+        ...base,
+        id: "s3",
+        title: "Sign off",
+        actor: "owner",
+        gate: true,
+        automation: "manual",
+        after: ["s2"],
+      },
+    ],
+  };
+}
+
+it("opens a separate workflow copy and requires fresh bindings before creation", async () => {
+  const user = userEvent.setup();
+  const save = vi.fn();
+  const record = importedDraft();
+  const run = {
+    ...manualRun("cpo"),
+    task: "p1",
+    status: "succeeded",
+    fingerprint: "hash",
+    decision: "delivered",
+  };
+  const s = {
+    ...snapshot,
+    runs: [
+      run,
+      { ...run, id: "foreign", agent: "cto" },
+      { ...run, id: "expired", decision: "approved", expires: 1 },
+    ],
+  };
+  render(<Workflow s={s} save={save} record={record} />);
+  expect(
+    screen.queryByRole("button", { name: /Approve|Retry|Cancel|Done/ }),
+  ).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Edit a copy" }));
+  expect(screen.getByDisplayValue("Workflow 1")).toBeTruthy();
+  expect(screen.getByDisplayValue("Check scope")).toBeTruthy();
+  const create = screen.getByRole("button", { name: "Create workflow" });
+  const first = within(screen.getByRole("group", { name: "s1" }));
+  const second = within(screen.getByRole("group", { name: "s2" }));
+  await user.click(create);
+  expect(save).not.toHaveBeenCalled();
+  await user.selectOptions(first.getByLabelText("Task"), "p1");
+  await user.selectOptions(second.getByLabelText("Task"), "p1");
+  expect(screen.queryByText(/foreign|expired/)).toBeNull();
+  await user.click(create);
+  expect(save).not.toHaveBeenCalled();
+  await user.selectOptions(second.getByLabelText("Evidence source"), "r");
+  await user.clear(second.getByLabelText("Title"));
+  await user.type(second.getByLabelText("Title"), "Review run");
+  await user.clear(screen.getByLabelText(/^Name/));
+  await user.type(screen.getByLabelText(/^Name/), "Local release");
+  expect(save).not.toHaveBeenCalled();
+  await user.click(create);
+  expect(save).toHaveBeenCalledOnce();
+  const [action, payload] = save.mock.calls[0];
+  expect(action).toBe("flow_create");
+  expect(payload.name).toBe("Local release");
+  expect(JSON.parse(payload.steps)).toEqual([
+    {
+      id: "s1",
+      title: "Check scope",
+      actor: "cpo",
+      after: [],
+      gate: false,
+      when: "success",
+      automation: "task_done",
+      task: "p1",
+      run: "",
+    },
+    {
+      id: "s2",
+      title: "Review run",
+      actor: "cpo",
+      after: ["s1"],
+      gate: false,
+      when: "success",
+      automation: "approved_run",
+      task: "p1",
+      run: "r",
+    },
+    {
+      id: "s3",
+      title: "Sign off",
+      actor: "owner",
+      after: ["s2"],
+      gate: true,
+      when: "success",
+      automation: "manual",
+      task: "",
+      run: "",
+    },
+  ]);
+  expect(record).toEqual(importedDraft());
+});
+
+it.each([
+  ["de", "Kopie bearbeiten", "Kopie verwerfen", "Arbeitsablauf erstellen"],
+  ["vi", "Chỉnh sửa bản sao", "Hủy bản sao", "Tạo quy trình"],
+] as const)(
+  "keeps the paused %s draft inactive and discards local edits",
+  async (language, copy, discard, create) => {
+    const user = userEvent.setup();
+    const save = vi.fn();
+    render(
+      <Locale.Provider value={language}>
+        <Workflow
+          s={{ ...snapshot, paused: true }}
+          record={importedDraft()}
+          save={save}
+        />
+      </Locale.Provider>,
+    );
+    await user.click(screen.getByRole("button", { name: copy }));
+    const button = screen.getByRole("button", { name: create });
+    expect((button as HTMLButtonElement).disabled).toBe(true);
+    await user.clear(screen.getByDisplayValue("Step 2"));
+    await user.click(screen.getByRole("button", { name: discard }));
+    await user.click(screen.getByRole("button", { name: copy }));
+    expect(screen.getByDisplayValue("Step 2")).toBeTruthy();
+    expect(save).not.toHaveBeenCalled();
+  },
+);
 
 it.each([
   [

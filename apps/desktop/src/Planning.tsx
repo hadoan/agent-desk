@@ -37,6 +37,27 @@ const blockReasons: Record<string, [string, string]> = {
 };
 
 const workflowText: Record<string, [string, string]> = {
+  "Edit a copy": ["Kopie bearbeiten", "Chỉnh sửa bản sao"],
+  "Discard copy": ["Kopie verwerfen", "Hủy bản sao"],
+  "Create workflow": ["Arbeitsablauf erstellen", "Tạo quy trình"],
+  "This draft is inactive. Edit a copy to choose local tasks and runs. The original draft stays available for reuse.":
+    [
+      "Dieser Entwurf ist inaktiv. Bearbeiten Sie eine Kopie, um lokale Aufgaben und Läufe auszuwählen. Der ursprüngliche Entwurf bleibt für die Wiederverwendung verfügbar.",
+      "Bản nháp này chưa hoạt động. Chỉnh sửa bản sao để chọn nhiệm vụ và lần chạy tại đây. Bản nháp gốc vẫn có thể dùng lại.",
+    ],
+  "Review the names and choose new evidence sources. Creating this workflow can immediately complete steps whose conditions are already met.":
+    [
+      "Prüfen Sie die Namen und wählen Sie neue Nachweisquellen. Beim Erstellen können Schritte sofort abgeschlossen werden, wenn ihre Bedingungen bereits erfüllt sind.",
+      "Kiểm tra tên và chọn nguồn bằng chứng mới. Khi tạo quy trình này, những bước đã đủ điều kiện có thể hoàn thành ngay.",
+    ],
+  "Resume the workspace before creating a workflow.": [
+    "Setzen Sie den Arbeitsbereich fort, bevor Sie einen Arbeitsablauf erstellen.",
+    "Tiếp tục hoạt động của không gian làm việc trước khi tạo quy trình.",
+  ],
+  "Check the name, step titles, active agents and required evidence sources.": [
+    "Prüfen Sie den Namen, die Schritttitel, die aktiven Agenten und die erforderlichen Nachweisquellen.",
+    "Kiểm tra tên, tiêu đề từng bước, tác nhân đang hoạt động và nguồn bằng chứng bắt buộc.",
+  ],
   "Completion rule": ["Abschlussregel", "Quy tắc hoàn thành"],
   manual: ["Manueller Nachweis", "Bằng chứng thủ công"],
   task_done: ["Aufgabe abgeschlossen", "Nhiệm vụ đã hoàn thành"],
@@ -111,6 +132,42 @@ type GraphNode = Pick<
   SourceStep,
   "id" | "gate" | "actor" | "after" | "when" | "title" | "automation"
 > & { status?: string };
+
+// Only copy graph definitions. Earlier bindings, evidence and runtime state
+// must never become inputs to a newly created workflow.
+function copySteps(flow: Flow) {
+  return flow.steps.map(
+    ({ id, after, title, actor, gate, when, automation }) => ({
+      ...step(id, [...after]),
+      title,
+      actor,
+      gate,
+      when,
+      automation,
+    }),
+  );
+}
+
+function eligibleTask(task: Snapshot["tasks"][number], actor: string) {
+  return task.owner === actor && ["claimed", "done"].includes(task.status);
+}
+
+function eligibleRun(
+  run: Snapshot["runs"][number],
+  actor: string,
+  task: string,
+) {
+  return (
+    run.task === task &&
+    run.agent === actor &&
+    run.status === "succeeded" &&
+    !!run.fingerprint &&
+    (run.decision === "delivered" ||
+      (["pending", "approved"].includes(run.decision) &&
+        run.expires * 1000 > Date.now()))
+  );
+}
+
 function Graph({ nodes }: { nodes: GraphNode[] }) {
   const t = useWorkflowText();
   // Both the builder and the engine keep parents before children.
@@ -215,6 +272,13 @@ export function Workflow({
   const t = useWorkflowText();
   const language = useContext(Locale);
   const [steps, set] = useState([step("s1", [])]);
+  const [copy, edit] = useState<string>();
+  const [invalid, warn] = useState(false);
+  const draft = f?.status === "draft";
+  const source = draft
+    ? JSON.stringify([s.board.workspace, f.id, f.revision])
+    : undefined;
+  const active = s.agents.filter((agent) => agent.status === "active");
   function update(i: number, patch: Partial<ReturnType<typeof step>>) {
     set(
       steps.map((x, j) =>
@@ -235,18 +299,56 @@ export function Workflow({
       ),
     );
   }
-  if (!f)
+  if (!f || (draft && copy === source))
     return (
       <form
+        key={source}
+        onChange={() => warn(false)}
         onSubmit={(e) => {
           e.preventDefault();
+          if (s.paused || !e.currentTarget.checkValidity()) return;
+          const { name } = values(e.currentTarget)("name");
+          const bytes = new TextEncoder();
+          if (
+            !name.trim() ||
+            bytes.encode(name).length > 180 ||
+            steps.some(
+              (item) =>
+                !item.title.trim() ||
+                bytes.encode(item.title).length > 360 ||
+                (item.actor !== "owner" &&
+                  !active.some((a) => a.id === item.actor)) ||
+                ((item.automation === "task_done" ||
+                  item.automation === "approved_run") &&
+                  !s.tasks.some(
+                    (task) =>
+                      task.id === item.task && eligibleTask(task, item.actor),
+                  )) ||
+                (item.automation === "approved_run" &&
+                  !s.runs.some(
+                    (run) =>
+                      run.id === item.run &&
+                      eligibleRun(run, item.actor, item.task),
+                  )),
+            )
+          ) {
+            warn(true);
+            return;
+          }
           void save("flow_create", {
-            ...values(e.currentTarget)("name"),
+            name,
             steps: JSON.stringify(steps),
           });
         }}
       >
-        <Field name="name" label="Name" required />
+        {draft && (
+          <p>
+            {t(
+              "Review the names and choose new evidence sources. Creating this workflow can immediately complete steps whose conditions are already met.",
+            )}
+          </p>
+        )}
+        <Field name="name" label="Name" value={f?.name} required />
         <p>
           {t(
             "Select earlier steps to wait for them. Clear all dependencies to start in parallel.",
@@ -278,16 +380,18 @@ export function Workflow({
               {t("Agent")}
               <select
                 disabled={a.gate || a.automation === "collect"}
-                value={a.actor}
+                required
+                value={
+                  active.some((agent) => agent.id === a.actor) ? a.actor : ""
+                }
                 onChange={(e) =>
                   update(i, { actor: e.target.value, task: "", run: "" })
                 }
               >
-                {s.agents
-                  .filter((x) => x.status === "active")
-                  .map((x) => (
-                    <option key={x.id}>{x.id}</option>
-                  ))}
+                <option value="">—</option>
+                {active.map((x) => (
+                  <option key={x.id}>{x.id}</option>
+                ))}
               </select>
             </label>
             <label className="check">
@@ -345,11 +449,7 @@ export function Workflow({
                 >
                   <option value="">—</option>
                   {s.tasks
-                    .filter(
-                      (task) =>
-                        task.owner === a.actor &&
-                        ["claimed", "done"].includes(task.status),
-                    )
+                    .filter((task) => eligibleTask(task, a.actor))
                     .map((task) => (
                       <option key={task.id} value={task.id}>
                         {task.id} · {task.title}
@@ -368,15 +468,7 @@ export function Workflow({
                 >
                   <option value="">—</option>
                   {s.runs
-                    .filter(
-                      (run) =>
-                        run.task === a.task &&
-                        run.agent === a.actor &&
-                        run.status === "succeeded" &&
-                        (run.decision === "delivered" ||
-                          (["pending", "approved"].includes(run.decision) &&
-                            run.expires * 1000 > Date.now())),
-                    )
+                    .filter((run) => eligibleRun(run, a.actor, a.task))
                     .map((run) => (
                       <option key={run.id} value={run.id}>
                         {run.id} · {run.destination} · {t(run.decision)}
@@ -438,6 +530,16 @@ export function Workflow({
             )}
           </div>
         ))}
+        {invalid && (
+          <p role="alert">
+            {t(
+              "Check the name, step titles, active agents and required evidence sources.",
+            )}
+          </p>
+        )}
+        {s.paused && (
+          <p>{t("Resume the workspace before creating a workflow.")}</p>
+        )}
         <div className="actions">
           <button
             type="button"
@@ -452,8 +554,13 @@ export function Workflow({
             <Plus />
             {t("Add step")}
           </button>
-          <button disabled={s.paused} className="primary">
-            {t("Save")}
+          {draft && (
+            <button type="button" onClick={() => edit(undefined)}>
+              {t("Discard copy")}
+            </button>
+          )}
+          <button type="submit" disabled={s.paused} className="primary">
+            {t(draft ? "Create workflow" : "Save")}
           </button>
         </div>
       </form>
@@ -466,6 +573,26 @@ export function Workflow({
         {f.name} · v{f.revision} <Badge>{f.status}</Badge>
       </h3>
       <Graph nodes={f.steps} />
+      {draft && (
+        <>
+          <p>
+            {t(
+              "This draft is inactive. Edit a copy to choose local tasks and runs. The original draft stays available for reuse.",
+            )}
+          </p>
+          <button
+            type="button"
+            className="primary"
+            onClick={() => {
+              set(copySteps(f));
+              warn(false);
+              edit(source);
+            }}
+          >
+            {t("Edit a copy")}
+          </button>
+        </>
+      )}
       {blocked && (
         <p className="warn" role="alert">
           {t(

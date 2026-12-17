@@ -223,7 +223,7 @@ if __name__ == "__main__":
         revision = versions(baseline)
         assert revision[0] == 10 and versions(candidate) == revision
         info, _ = call(cli, candidate, "doctor")
-        assert info["version"] == ("0.1.12" if control else "0.1.20")
+        assert info["version"] == ("0.1.12" if control else "0.1.21")
         target = 10 if control else 12
         assert (info["health"], info["schema"]) == ("ok", target)
         pair = ((BASELINE, baseline), (cli, candidate))

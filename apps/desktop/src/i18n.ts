@@ -699,6 +699,13 @@ Saved|Gespeichert|Đã lưu
 Paused|Pausiert|Đã tạm dừng
 Cancel active runs and pause new work?|Aktive Läufe abbrechen und neue Aufgaben pausieren?|Hủy lượt chạy hiện tại và tạm dừng công việc mới?
 Import template|Vorlage importieren|Nhập mẫu
+Review template|Vorlage prüfen|Xem xét mẫu
+Template review|Vorlagenprüfung|Kiểm tra mẫu
+No access is granted. Schedules start disabled and workflows start as drafts.|Es werden keine Zugriffsrechte erteilt. Zeitpläne sind zunächst deaktiviert, Abläufe beginnen als Entwürfe.|Không cấp quyền truy cập. Lịch chạy ban đầu bị tắt và quy trình ở dạng bản nháp.
+Denied capabilities|Gesperrte Funktionen|Khả năng bị từ chối
+Task completed|Aufgabe abgeschlossen|Nhiệm vụ đã hoàn thành
+Draft approved|Entwurf genehmigt|Bản nháp được phê duyệt
+Collect evidence|Nachweise zusammenführen|Tổng hợp bằng chứng
 Export template|Vorlage exportieren|Xuất mẫu
 Who holds each role?|Wer übernimmt welche Rolle?|Ai đảm nhận từng vai trò?
 Changing a seat removes its preset schedules.|Bei einer Änderung entfallen die voreingestellten Zeitpläne dieser Rolle.|Thay đổi vai trò sẽ xóa lịch chạy mặc định của vai trò đó.

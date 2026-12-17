@@ -137,7 +137,13 @@ impl Desk {
                 Action::Workspaces => return Ok(json!(self.spaces().await?)),
                 Action::Catalog => return Ok(adapters::runtime::catalog()),
                 Action::TemplatePreview => {
-                    return Ok(json!(planning::template(required(&args, "template")?)?));
+                    let name = required(&args, "template")?;
+                    let definition = if let Some(raw) = args.get("definition") {
+                        planning::import_template(raw)?
+                    } else {
+                        planning::template(name)?
+                    };
+                    return Ok(json!(definition));
                 }
                 _ => {}
             }
@@ -481,12 +487,7 @@ impl Desk {
                 let events = self.activity_rows(&w, v.saturating_add(1), 250).await?;
                 return Ok(state.brief(time, &events));
             }
-            Action::ExportTemplate => {
-                return Ok(json!(planning::export_template(
-                    &state.data.agents,
-                    &state.data.schedules
-                )?));
-            }
+            Action::ExportTemplate => return Ok(json!(state.export_template(&args)?)),
             Action::Next => {
                 return Ok(json!(planning::next(
                     state.schedule(required(&args, "id")?)?,

@@ -68,6 +68,11 @@ impl Policy {
         Ok(())
     }
 
+    pub fn template_rules(&self) -> Answer<Vec<contracts::responses::Restriction>> {
+        serde_json::from_value(json!(self.restrictions))
+            .map_err(|_| "invalid template restriction".into())
+    }
+
     pub fn view(&self) -> Value {
         json!({"restrictions":self.restrictions,"version":self.version,"capabilities":ALL})
     }
@@ -105,6 +110,22 @@ impl Policy {
     }
 }
 impl Company {
+    // Import only denials. Use the same target and capability checks as an
+    // interactive policy edit, after the destination seats have been chosen.
+    pub(crate) fn apply_template_rules(
+        &mut self,
+        rules: Vec<contracts::responses::Restriction>,
+    ) -> Answer<()> {
+        for rule in rules {
+            let mut fields: Args =
+                serde_json::from_value(json!(rule)).map_err(|_| "invalid template restriction")?;
+            fields.insert("allow".into(), "false".into());
+            fields.insert("version".into(), self.policy.version.to_string());
+            self.change_access(&fields)?;
+        }
+        Ok(())
+    }
+
     pub fn change_access(&mut self, a: &Args) -> Answer<()> {
         let scope: Scope =
             serde_json::from_value(json!(required(a, "scope")?)).map_err(|_| "unknown scope")?;

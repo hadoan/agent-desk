@@ -93,6 +93,25 @@ impl Company {
             );
         }
     }
+    pub fn export_template(&self, args: &Args) -> Answer<String> {
+        let include = |key| match args.get(key).map(String::as_str) {
+            None | Some("false") => Ok(false),
+            Some("true") => Ok(true),
+            _ => Err("invalid template option"),
+        };
+        let workflows = include("workflows")?.then_some(self.board.flows.as_slice());
+        let restrictions = include("restrictions")?
+            .then(|| self.policy.template_rules())
+            .transpose()?;
+        planning::export_definition(
+            &self.data.agents,
+            &self.data.schedules,
+            &self.data.skills,
+            workflows,
+            restrictions,
+        )
+    }
+
     pub fn create(w: &str, a: &Args) -> Answer<Self> {
         let name = get(a, "template");
         let t = if let Some(spec) = a.get("definition") {
@@ -105,6 +124,7 @@ impl Company {
             ..Default::default()
         };
         c.board.workspace = w.into();
+        c.board.flows = t.workflows;
         c.data.agents = t.agents;
         check(
             !c.data
@@ -162,6 +182,7 @@ impl Company {
             });
             c.install_builtin_skills(&t.skills)?;
         }
+        c.apply_template_rules(t.restrictions)?;
         if matches!(name, "demo" | "solo")
             && get(a, "seed") != "false"
             && !a.contains_key("definition")

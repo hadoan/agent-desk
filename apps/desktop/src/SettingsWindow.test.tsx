@@ -23,6 +23,12 @@ const first = "a".repeat(64),
 beforeAll(() => {
   document.documentElement.lang = "en";
   configure({ asyncUtilTimeout: 8000 });
+  HTMLDialogElement.prototype.showModal = function () {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.close = function () {
+    this.open = false;
+  };
 });
 afterEach(() => {
   cleanup();
@@ -120,6 +126,8 @@ function setup(
       throw Error("Invalid request");
     if (request.action === "doctor") return { version: "test", root: "local" };
     if (request.action === "catalog") return [];
+    if (request.action === "export-template")
+      return { agents: [], schedules: [], skills: [] };
     if (request.action === "permission") return { ok: true };
     if (request.action !== "state") throw Error("Unexpected action");
     const args = request.args;
@@ -180,6 +188,38 @@ async function openSettings() {
   fireEvent.click(screen.getByRole("button", { name: "Settings" }));
   await screen.findByRole("navigation", { name: "Jump to settings" });
 }
+it.each([
+  {},
+  { workflows: "true" },
+  { restrictions: "true" },
+  { workflows: "true", restrictions: "true" },
+])("exports only explicitly selected template fields %j", async (args) => {
+  setup();
+  await openSettings();
+  const workflows = screen.getByRole("checkbox", {
+    name: "Include workflow drafts",
+    description: /Task and run links and all evidence are removed/,
+  });
+  const restrictions = screen.getByRole("checkbox", {
+    name: "Include portable restrictions",
+    description: /Templates never grant permissions/,
+  });
+  expect((workflows as HTMLInputElement).checked).toBe(false);
+  expect((restrictions as HTMLInputElement).checked).toBe(false);
+  if ("workflows" in args) fireEvent.click(workflows);
+  if ("restrictions" in args) fireEvent.click(restrictions);
+  expect(ipc).not.toHaveBeenCalledWith(
+    "desk",
+    expect.objectContaining({ action: "export-template" }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Export template" }));
+  expect(ipc).toHaveBeenCalledWith("desk", {
+    workspace: "sample",
+    action: "export-template",
+    args,
+  });
+  await screen.findByRole("dialog");
+});
 it("loads only the Settings collection, retaining scope IDs, Git criteria, device grants and MCP receipts", async () => {
   const { reads } = setup();
   await openSettings();

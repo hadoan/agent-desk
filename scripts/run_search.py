@@ -299,7 +299,7 @@ if __name__ == "__main__":
         shutil.copytree(baseline, candidate)
         info, _ = call(cli, candidate, "doctor")
         schemas = (11, 11 if control else 12)
-        assert info["version"] == ("0.1.14" if control else "0.1.20")
+        assert info["version"] == ("0.1.14" if control else "0.1.21")
         assert (info["schema"], info["health"]) == (schemas[1], "ok")
         assert versions(baseline) == (schemas[0], 2)
         assert versions(candidate) == (schemas[1], 2)

@@ -2,7 +2,7 @@
 
 Local delivery · main · Windows x64 · 2026-12-17. The scope was ALL. This ledger distinguishes working subsets from incomplete acceptance criteria. Application tests use synthetic data without live company integrations or company checkouts. Repository publication is recorded separately below.
 
-See [current build evidence and remaining work](#scoped-collections-and-editor-choices) at the end. Older builds are historical.
+See [current build evidence and remaining work](#portable-workflows-and-restrictions) at the end. Older builds are historical.
 
 ## First verified slice
 
@@ -20,7 +20,7 @@ Commit e9121c5 integrated the shell, commands and independent modules. Git 2.38.
 | P5 worker and calendar | implemented and verified · SQLite version fencing, DST, overnight, recovery, run-count ceiling, scoped manual and scheduled enqueue, cancellation, worker lease and completion, retries and audit rollback | cargo test -p planning -p engine -p agentdesk-cli | automatic matching of owner-supplied charges verified. Sign-in, vendor billing feeds and live tool runners remain open |
 | P6 work and review | implemented and verified · branch and join validation, bounded retries, owner gates, incremental decisions, draft edits, receipts and workflow settlement, concurrent reviewers, linked handoffs, owner-only draft comparisons, ranked CLI brief and restart | cargo test -p planning -p engine | native notification verification and automation beyond local evidence rules |
 | P7 engineering | implemented and verified · local metadata and temporary Git delivery test. Real adapter against a synthetic loopback registry and gh stand-in | cargo test -p adapters --test tickets | local write workflow and manual PR and Project reconciliation verified. Remote automation and push remain gated |
-| P8 templates | implemented and verified · preset roundtrip, disabled starts, release confirmation, edits, synthetic receipt | cargo test -p planning and docs/planning.md | owner attests facts locally. Distinct verified team reviewers tested. 17 methods and two-window pilot reporting verified with synthetic data. Real pilot results unavailable |
+| P8 templates | implemented and verified · preset roundtrip, disabled starts, inactive workflow drafts, remapped denials, release confirmation, edits and synthetic receipts | cargo test -p planning and docs/planning.md | owner attests facts locally. Distinct verified team reviewers tested. 17 methods and two-window pilot reporting verified with synthetic data. Real pilot results unavailable |
 | P9 shared authority | implemented and verified · two authenticated loopback clients, revocation and expiry | cargo test -p agentdesk-team-server | Synthetic workspace-scoped Windows session enrollment passed. Remote access blocked. Remote deployment and separate device tool runners pending |
 | P10 release | implemented and verified · local unsigned x64 NSIS produced, native close and single-instance restore. Cross-release CLI and extracted application continuity passed. Guest lifecycle deferred | pwsh -File scripts/verify.ps1 -Package | disposable install, relaunch, upgrade and removal, redistribution review, sleep and physical power interruption trials |
 
@@ -1318,7 +1318,7 @@ python -B -u scripts/desktop_transitions.py --billing --shortcut Ctrl+Shift+F11
 
 ## Handoff and draft evidence
 
-**0.1.19, schema 12, 2026-12-16.** Continued from cb1458b in local ALL mode. Follow the [upgrade instructions](../guide.md#upgrade-an-existing-desk-to-0120) before opening older workspaces. Keep all clients on this version. Backups may now include previous draft content.
+**0.1.19, schema 12, 2026-12-16.** Continued from cb1458b in local ALL mode. Follow the [upgrade instructions](../guide.md#upgrade-an-existing-desk-to-0121) before opening older workspaces. Keep all clients on this version. Backups may now include previous draft content.
 
 **P6, AD-02, AD-03, AD-06 and AD-11.** The owner initiates a transfer. The prior assignee identifies who held the task. This never grants authority to impersonate that person. Handoffs snapshot acceptance criteria, carry optional evidence and can continue a verified chain. An explicit previous-owner guard protects the desktop against competing transfers. Legacy messages can be acknowledged and read but cannot act as chain parents. Chains stop at eight levels. The task limit remains twelve, including acknowledged messages. The latest twelve appear on the task in creation order, with the full archive in Inbox. Indexed search includes the new fields.
 
@@ -1438,3 +1438,20 @@ pwsh -NoProfile -File scripts/restricted.ps1 -Native -ForceExit -WaitForLease -C
 ~~~
 
 **Resume here.** The phase and AD tables above distinguish automated, native, simulated and outstanding results. Keep Windows Sandbox and the installed lifecycle deferred. Further Windows validation needs a suitable environment for real OS notifications, screen readers, DPI, system contrast, physical shortcut focus, tray-menu Quit, sign-in, separate logins, sleep, reboot and power interruptions. Do not access business workspaces or enable remote effects by default. Vendor CLI supervision and cloud dispatch remain unavailable. Live loopback inference, external billing feeds, remote team and tool deployment, Git automation and business pilots need authorized environments. Fixtures do not establish secure erasure, universal redaction or model-based assessment quality. Apache-2.0 is proposed. Confirm licensing, redistribution, signing, security contact and website deployment with the owner before distribution. The earlier hosted CI account limit was not retested. No push or live setup was performed.
+
+## Portable workflows and restrictions
+
+**0.1.21, schema 12, 2026-12-17.** Continued from 8370dc9 in local ALL mode. Retained all four 0.1.20 artifacts and confirmed their prior hashes. Update all clients together before importing a workflow draft. See the [upgrade guide](../guide.md#upgrade-an-existing-desk-to-0121) and [template walkthrough](../planning.md#copy-a-workspace-definition).
+
+**P8, P6, AD-02, AD-03, AD-04, AD-06 and AD-11.** Version 1 remains the default. Version 2 can include portable denials and reusable workflow definitions independently. Member IDs map to aliases. Export omits private names, goals, task and run bindings, approval and execution state. The workspace owner can inspect an imported definition before creating a workspace. Editing the input clears that preview. Creation validates it again. The engine applies denials with the destination permission checks. Unsupported task and private skill restrictions fail the opted-in export. Templates cannot add grants or credentials. All imported schedules are disabled. Each imported workflow stays in draft status until the owner creates a separate instance with fresh evidence, leaving the original reusable.
+
+**Focused checks.** Planning tests covered graph validation, remapping, gate and branch rules and forged execution state. Engine tests covered preview without persistence, independent export flags, denied requests, restart, restore and owner-only access. The desktop tests exercised the opt-in controls, explicit preview, stale and invalid previews, copy editing and local evidence selection. The release CLI passed the documented export and preview example and the headless portable workspace fixture. No real company or provider was used.
+
+~~~powershell
+cargo test --locked -p planning
+cargo test --locked -p engine --test presets --test portable_template
+pnpm --dir apps/desktop test ImportReview Planning SettingsWindow Localization
+pwsh -NoProfile -File scripts/workspaces.ps1 -Portable -Cli .\target\release\agentdesk.exe
+~~~
+
+**Resume here.** Complete native and full release verification. Keep Windows Sandbox deferred.

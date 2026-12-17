@@ -31,7 +31,31 @@ if ($LASTEXITCODE) { throw 'Import failed' }
 & $cli --workspace sample action export-template
 ```
 
-The exported JSON string preserves seat kinds, reporting lines, assigned built-in method names and recurrence definitions. It aliases seats and removes free text including objectives. Supply generic titles again before reuse. No credentials, account references, runtime bindings, active jobs, approvals, skills from private sources, task data or memory are included. Imported schedules are disabled. The format does not yet package custom skills or graphs. Import those separately after review.
+## Copy a workspace definition
+
+1. Open Settings in the source workspace. Select **Include workflow drafts** or **Include portable restrictions** if needed, then choose **Export template**. With both options off you get the original version 1 format. Either option selects version 2.
+2. Review the JSON before sharing. The export replaces member IDs with `seat-1`, `seat-2` and so on. It preserves seat types, reporting lines, assignments to bundled methods and schedule rules, including their time zones. It removes names, goals, department text and source task IDs. Version 2 includes the IDs of bundled methods present in the workspace. Imported methods come from this installation. Custom skill text and scripts never travel with a template.
+3. Choose **New workspace**, expand **Import template**, paste the JSON and choose **Review template**. Check the people and agent roles, goals, skills, schedules, workflow structure and denials before selecting a fresh workspace ID. Editing the JSON clears the preview. Creation validates the definition again. A template cannot grant team access, connect a runtime, import notes or start a schedule.
+4. Check **Settings** for the imported restrictions. The export can include denials for the entire workspace, an agent seat or a built-in skill. A denial on an individual task or a custom skill blocks that option. No task, credential, account, budget, approval, execution record or publisher trust is copied. New workspace policy defaults apply wherever no restriction was copied. Review all permissions before starting work.
+5. In **Workflows**, open an imported draft and choose **Edit a copy**. Exports replace graph and step titles and remap actors, dependencies and branch conditions. Task and run conditions keep their rule type with the old bindings removed. Choose local evidence and review the current actors, gates and conditions. **Create workflow** validates and saves a separate instance. The original draft remains available. A draft contributes no Inbox decision and cannot be advanced, approved or cancelled.
+
+### Try a portable copy from PowerShell
+
+Use the disposable sample created above. `template-preview` parses the supplied definition without creating a workspace. The `template` field is required by that command. When a definition is present it supplies the roles and workflow structure.
+
+~~~powershell
+$definition = & $cli --workspace sample action export-template workflows=true restrictions=true | ConvertFrom-Json
+if ($LASTEXITCODE) { throw 'Review the source restrictions and workflow roles' }
+$inputJson = @{template='personal'; definition=$definition} | ConvertTo-Json -Compress
+$inputJson | & $cli --workspace sample action template-preview --stdin
+if ($LASTEXITCODE) { throw 'Invalid workspace definition' }
+# After reviewing the output, use a new workspace ID.
+$inputJson | & $cli --workspace portable action init --stdin
+if ($LASTEXITCODE) { throw 'Workspace creation failed' }
+& $cli --workspace portable action state view=workflows
+~~~
+
+Both versions are bounded to 256 KiB of definition JSON, 128 seats and 512 disabled schedules. Version 2 permits 128 workflow drafts with up to 64 steps each, plus 2,048 restrictions. The encoded CLI request must also fit the command transport. Never put sensitive information in a template or pass private JSON on the command line.
 
 ## Clock rules
 

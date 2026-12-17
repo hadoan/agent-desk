@@ -177,7 +177,7 @@ pub struct Policy {
     pub capabilities: Vec<PermissionCapability>,
 }
 
-#[derive(Debug, Serialize, Deserialize, TS)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
 pub struct Restriction {
     pub scope: PermissionScope,
@@ -185,7 +185,7 @@ pub struct Restriction {
     pub capability: PermissionCapability,
 }
 
-#[derive(Debug, Serialize, Deserialize, TS)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(rename_all = "snake_case")]
 pub enum PermissionScope {
@@ -305,6 +305,12 @@ pub struct Template {
     pub agents: Vec<Agent>,
     pub schedules: Vec<Schedule>,
     pub skills: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub workflows: Option<Vec<Flow>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub restrictions: Option<Vec<Restriction>>,
 }
 
 #[derive(Debug, Serialize, Deserialize, TS)]
@@ -350,6 +356,7 @@ pub struct Flow {
 #[serde(rename_all = "snake_case")]
 #[ts(rename_all = "snake_case")]
 pub enum FlowStatus {
+    Draft,
     Active,
     Completed,
     Cancelled,
@@ -762,7 +769,7 @@ pub struct TeamPost {
     pub team: ReleaseRecord,
 }
 
-#[derive(Debug, Serialize, Deserialize, TS)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub enum PermissionCapability {
     #[serde(rename = "Draft offline")]
     #[ts(rename = "Draft offline")]

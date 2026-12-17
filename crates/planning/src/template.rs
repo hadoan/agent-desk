@@ -1,5 +1,6 @@
-use crate::{Schedule, ScheduleRules};
+use crate::{Flow, Schedule, ScheduleRules, WorkflowTemplate, export_workflows, import_workflows};
 pub use contracts::Agent;
+use contracts::responses::{PermissionScope, Restriction};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -9,6 +10,10 @@ pub struct Template {
     pub schedules: Vec<Schedule>,
     #[serde(default)]
     pub skills: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub workflows: Vec<Flow>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub restrictions: Vec<Restriction>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -18,6 +23,10 @@ struct Definition {
     roles: Vec<Role>,
     #[serde(default)]
     skills: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    workflows: Option<Vec<WorkflowTemplate>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    restrictions: Option<Vec<Restriction>>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -90,6 +99,8 @@ pub fn template(name: &str) -> Result<Template, String> {
             agents: vec![],
             schedules: vec![],
             skills: vec![],
+            workflows: vec![],
+            restrictions: vec![],
         }),
         "solo" => import_template(include_str!("../../../templates/solo.json")),
         "demo" => {
@@ -154,7 +165,10 @@ pub fn import_template(json: &str) -> Result<Template, String> {
 
 impl Definition {
     fn instantiate(self) -> Result<Template, String> {
-        if self.version != 1 || self.roles.len() > 128 {
+        if !matches!(self.version, 1 | 2)
+            || self.roles.len() > 128
+            || self.version == 1 && (self.workflows.is_some() || self.restrictions.is_some())
+        {
             return Err("unsupported version or too many roles".into());
         }
         let mut agents = vec![];
@@ -248,9 +262,30 @@ impl Definition {
                 id = managers.get(id).ok_or("manager outside template")?;
             }
         }
+        let restrictions = self.restrictions.unwrap_or_default();
+        if restrictions.len() > 2048 {
+            return Err("too many template restrictions".into());
+        }
+        let mut unique = BTreeSet::new();
+        for r in &restrictions {
+            let valid = match r.scope {
+                PermissionScope::Workspace => r.id == "*",
+                PermissionScope::Agent => agents.iter().any(|a| a.id == r.id && a.kind == "agent"),
+                PermissionScope::Skill => r.id == "brief" || skills.contains(&r.id),
+                PermissionScope::Task => false,
+            };
+            if !valid
+                || !unique.insert(serde_json::to_string(r).map_err(|_| "invalid restriction")?)
+            {
+                return Err("invalid or duplicate template restriction".into());
+            }
+        }
+        let workflows = import_workflows(self.workflows.unwrap_or_default(), &agents)?;
         Ok(Template {
             agents,
             schedules,
+            workflows,
+            restrictions,
             skills: skills.into_iter().collect(),
         })
     }
@@ -259,6 +294,18 @@ impl Definition {
 /// Strip IDs and all free text, including personal objectives. The operator can
 /// add generic descriptions to the exported JSON after reviewing the file.
 pub fn export_template(agents: &[Agent], schedules: &[Schedule]) -> Result<String, String> {
+    export_definition(agents, schedules, &[], None, None)
+}
+
+/// Nested objects are opt-in. The exported permissions can only remove
+/// capabilities. Validate the entire portable definition before returning it.
+pub fn export_definition(
+    agents: &[Agent],
+    schedules: &[Schedule],
+    skills: &[contracts::Skill],
+    workflows: Option<&[Flow]>,
+    mut restrictions: Option<Vec<Restriction>>,
+) -> Result<String, String> {
     let aliases = agents
         .iter()
         .filter(|a| a.id != "owner")
@@ -298,10 +345,40 @@ pub fn export_template(agents: &[Agent], schedules: &[Schedule]) -> Result<Strin
             }
         })
         .collect();
+    let expanded = workflows.is_some() || restrictions.is_some();
+    let workflows = workflows
+        .map(|flows| export_workflows(flows, &aliases))
+        .transpose()?;
+    for r in restrictions.iter_mut().flatten() {
+        match r.scope {
+            PermissionScope::Agent => {
+                r.id = aliases
+                    .get(r.id.as_str())
+                    .ok_or("invalid template seat")?
+                    .clone();
+            }
+            PermissionScope::Workspace if r.id == "*" => {}
+            PermissionScope::Skill if r.id == "brief" || bundled_skill(&r.id).is_some() => {}
+            _ => return Err("unsupported template restriction".into()),
+        }
+    }
+    let skills = if expanded {
+        skills
+            .iter()
+            .filter(|s| bundled_skill(&s.id).is_some())
+            .map(|s| s.id.clone())
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect()
+    } else {
+        vec![]
+    };
     let json = serde_json::to_string_pretty(&Definition {
-        version: 1,
+        version: if expanded { 2 } else { 1 },
         roles,
-        skills: vec![],
+        skills,
+        workflows,
+        restrictions,
     })
     .map_err(|e| e.to_string())?;
     import_template(&json)?;

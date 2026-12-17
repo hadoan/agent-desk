@@ -143,8 +143,8 @@ commands! {
     DesktopShortcut "desktop-shortcut" [key] [];
     DesktopStartup "desktop-startup" [enabled, language] [];
     Init "init" [] [template, definition, seats, seed];
-    ExportTemplate "export-template" [] [];
-    TemplatePreview "template-preview" [template] [];
+    ExportTemplate "export-template" [] [workflows, restrictions];
+    TemplatePreview "template-preview" [template] [definition];
     FlowCreate "flow_create" [name, steps] [];
     FlowAdvance "flow_advance" [id, step, evidence, decision] [revision];
     FlowCancel "flow_cancel" [id] [revision];
