@@ -169,7 +169,12 @@ Windows Store Codex. Sign in with ChatGPT per workspace and approve each draft. 
 Check the Codex installation and ChatGPT sign-in in AI Providers, then reconnect this agent.|Prüfen Sie unter KI-Anbieter die Codex-Installation und ChatGPT-Anmeldung und verbinden Sie den Agenten erneut.|Kiểm tra cài đặt Codex và đăng nhập ChatGPT trong Nhà cung cấp AI, rồi kết nối lại tác nhân.
 Cancel active work and disable this agent's schedules before switching runtimes.|Brechen Sie laufende Arbeiten ab und deaktivieren Sie die Zeitpläne dieses Agenten, bevor Sie die Laufzeit wechseln.|Hủy công việc đang chạy và tắt lịch của tác nhân này trước khi đổi môi trường chạy.
 Use the official local Codex CLI with ChatGPT sign-in. Agent Desk does not use API keys or API billing for this connection.|Verwenden Sie die offizielle lokale Codex CLI mit ChatGPT-Anmeldung. Agent Desk verwendet für diese Verbindung weder API-Schlüssel noch API-Abrechnung.|Dùng Codex CLI chính thức trên máy và đăng nhập bằng ChatGPT. Agent Desk không dùng khóa API hoặc tính phí API cho kết nối này.
-Review the command, run it in PowerShell, choose ChatGPT sign-in, then check again.|Prüfen Sie den Befehl, führen Sie ihn in PowerShell aus, wählen Sie die ChatGPT-Anmeldung und prüfen Sie den Status erneut.|Kiểm tra lệnh, chạy trong PowerShell, chọn đăng nhập ChatGPT rồi kiểm tra lại.
+Copy the command and run it in PowerShell to sign in with ChatGPT.|Kopieren Sie den Befehl und führen Sie ihn in PowerShell aus, um sich mit ChatGPT anzumelden.|Sao chép lệnh và chạy trong PowerShell để đăng nhập bằng ChatGPT.
+Complete sign-in in your browser. Agent Desk will check automatically.|Schließen Sie die Anmeldung im Browser ab. Agent Desk prüft den Status automatisch.|Hoàn tất đăng nhập trong trình duyệt. Agent Desk sẽ tự động kiểm tra.
+Sign out|Abmelden|Đăng xuất
+Confirm sign out|Abmeldung bestätigen|Xác nhận đăng xuất
+Stop checking|Prüfung beenden|Dừng kiểm tra
+Sign out of ChatGPT for all agents in this workspace? Agent and model choices will be kept.|Für alle Agenten in diesem Arbeitsbereich von ChatGPT abmelden? Die Agenten- und Modellauswahl bleibt erhalten.|Đăng xuất ChatGPT cho mọi tác nhân trong không gian làm việc này? Các lựa chọn tác nhân và mô hình sẽ được giữ lại.
 Copy sign-in command|Anmeldebefehl kopieren|Sao chép lệnh đăng nhập
 Command copied|Befehl kopiert|Đã sao chép lệnh
 Select the command above and copy it manually.|Markieren Sie den obigen Befehl und kopieren Sie ihn manuell.|Chọn lệnh ở trên và sao chép thủ công.
@@ -185,7 +190,6 @@ The Microsoft Store version of Codex is required. Install it, then check again.|
 Sign in manually with PowerShell|Manuell mit PowerShell anmelden|Đăng nhập thủ công bằng PowerShell
 Sign in with ChatGPT|Mit ChatGPT anmelden|Đăng nhập bằng ChatGPT
 Opens Codex and your browser to sign in with ChatGPT.|Öffnet Codex und Ihren Browser für die Anmeldung mit ChatGPT.|Mở Codex và trình duyệt để đăng nhập bằng ChatGPT.
-Complete sign-in in your browser, then select Check again.|Schließen Sie die Anmeldung im Browser ab und wählen Sie dann „Erneut prüfen“.|Hoàn tất đăng nhập trong trình duyệt, rồi chọn Kiểm tra lại.
 Codex model|Codex-Modell|Mô hình Codex
 CLI default|CLI-Standard|Mặc định của CLI
 Leave blank for the CLI default. Enter a model ID only, never an API key.|Leer lassen für den CLI-Standard. Geben Sie nur die Modell-ID ein, niemals einen API-Schlüssel.|Để trống để dùng mặc định của CLI. Chỉ nhập mã mô hình, tuyệt đối không nhập khóa API.

@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { CheckCircle2, Copy, RefreshCw, Terminal } from "lucide-react";
 import { call, entries, type Save, type Snapshot } from "./api";
 import type { CodexStatus, Connection } from "./generated";
@@ -13,35 +13,99 @@ const modelName = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 export const validModel = (model: string) =>
   !model || (modelName.test(model) && !/^sk-/i.test(model));
 
-// Probing invokes the installed CLI. Avoid background queries, refetches,
-// and cached authentication across workspaces or editor sessions.
+// Remember only the local check opt-in and a short login deadline. A saved
+// marker never grants access. Every ready state comes from the current CLI.
 export function useCodexCheck(workspace: string) {
+  const marker = "codex-check:" + workspace;
   const [status, set] = useState<CodexStatus>();
   const [busy, wait] = useState(false);
   const [error, fail] = useState<unknown>();
-  const [launched, markLaunched] = useState(false);
-  async function check() {
-    if (busy) return;
-    wait(true);
-    markLaunched(false);
-    set(undefined);
-    fail(undefined);
-    try {
-      const current = await call(workspace, "codex-status", {});
-      if (
-        current.available &&
-        (!current.path || !executable.test(current.sha256))
-      )
-        throw Error("Invalid SHA-256. Check the digest before saving.");
-      set(current);
-    } catch (e) {
-      fail(e);
-    } finally {
-      wait(false);
+  const [until, setUntil] = useState(() => {
+    const saved = Number(sessionStorage.getItem(marker));
+    return saved > Date.now() ? saved : 0;
+  });
+  const pending = useRef(false);
+  const checking = useCallback(async () => {
+    const current = await call(workspace, "codex-status", {});
+    if (
+      current.available &&
+      (!current.path || !executable.test(current.sha256))
+    )
+      throw Error("Invalid SHA-256. Check the digest before saving.");
+    set(current);
+    if (current.authenticated || !current.available) {
+      setUntil(0);
+      sessionStorage.setItem(marker, "0");
     }
-  }
+  }, [workspace, marker]);
+
+  const check = useCallback(
+    async (background = false) => {
+      if (pending.current) return;
+      pending.current = true;
+      if (!background) {
+        wait(true);
+        set(undefined);
+      }
+      fail(undefined);
+      try {
+        await checking();
+      } catch (e) {
+        set(undefined);
+        fail(e);
+      } finally {
+        pending.current = false;
+        if (!background) wait(false);
+      }
+    },
+    [checking],
+  );
+
+  const watch = useCallback(() => {
+    const deadline = Date.now() + 300_000;
+    sessionStorage.setItem(marker, String(deadline));
+    setUntil(deadline);
+  }, [marker]);
+
+  const stop = useCallback(() => {
+    sessionStorage.setItem(marker, "0");
+    setUntil(0);
+  }, [marker]);
+  useEffect(() => {
+    if (!until) return;
+    let timer: number;
+    let stopped = false;
+    async function refresh() {
+      if (stopped || Date.now() >= until) return;
+      await check(true);
+    }
+    async function poll() {
+      if (stopped || Date.now() >= until) return;
+      await refresh();
+      // Checking the CLI verifies its executable. Back off while the user
+      // is in the browser, and never overlap checks on focus and timeout.
+      if (!stopped) timer = window.setTimeout(poll, 8000);
+    }
+    timer = window.setTimeout(poll, 2500);
+    const timeout = window.setTimeout(stop, Math.max(0, until - Date.now()));
+    const visible = () => {
+      if (!document.hidden) void refresh();
+    };
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", visible);
+    return () => {
+      stopped = true;
+      window.clearTimeout(timer);
+      window.clearTimeout(timeout);
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", visible);
+    };
+  }, [until, stop, check]);
+
   async function login() {
-    if (!status?.available || status.authenticated || busy || launched) return;
+    if (!status?.available || status.authenticated || pending.current || until)
+      return;
+    pending.current = true;
     wait(true);
     fail(undefined);
     try {
@@ -49,24 +113,60 @@ export function useCodexCheck(workspace: string) {
         sha256: status.sha256,
         confirm: "sign-in",
       });
-      markLaunched(true);
+      watch();
     } catch (e) {
       fail(e);
     } finally {
+      pending.current = false;
+      wait(false);
+    }
+  }
+  async function logout() {
+    if (!status?.authenticated || pending.current) return;
+    pending.current = true;
+    wait(true);
+    fail(undefined);
+    set(undefined);
+    try {
+      await call(workspace, "codex-logout", {
+        sha256: status.sha256,
+        confirm: "sign-out",
+      });
+      await checking();
+    } catch (e) {
+      // The command may have completed even if IPC failed. Do not retain
+      // an old approval or report success without a fresh status.
+      await checking().catch(() => set(undefined));
+      fail(e);
+    } finally {
+      pending.current = false;
       wait(false);
     }
   }
   const pin =
     status?.available && status.authenticated ? status.sha256 : undefined;
-  return { status, pin, busy, error, check, login, launched };
+  return {
+    status,
+    pin,
+    busy,
+    error,
+    check,
+    login,
+    logout,
+    watch,
+    stop,
+    launched: !!until,
+    marker,
+  };
 }
 
-function Login({ command }: { command: string }) {
+function Login({ command, watch }: { command: string; watch: () => void }) {
   const t = useText();
   const [message, show] = useState("");
   async function copy() {
     try {
       await navigator.clipboard.writeText(command);
+      watch();
       show("Command copied");
     } catch {
       show("Select the command above and copy it manually.");
@@ -77,7 +177,7 @@ function Login({ command }: { command: string }) {
       <summary>{t("Sign in manually with PowerShell")}</summary>
       <p>
         {t(
-          "Review the command, run it in PowerShell, choose ChatGPT sign-in, then check again.",
+          "Copy the command and run it in PowerShell to sign in with ChatGPT.",
         )}
       </p>
       <pre dir="ltr">{command}</pre>
@@ -96,7 +196,25 @@ export function CodexCheck({
   probe: ReturnType<typeof useCodexCheck>;
 }) {
   const t = useText();
-  const { status, pin, busy, error, check, login, launched } = probe;
+  const {
+    status,
+    pin,
+    busy,
+    error,
+    check,
+    login,
+    logout,
+    watch,
+    stop,
+    launched,
+    marker,
+  } = probe;
+  const [confirming, confirm] = useState(false);
+  useEffect(() => {
+    if (sessionStorage.getItem(marker) === null) return;
+    const timer = window.setTimeout(() => void check(), 0);
+    return () => window.clearTimeout(timer);
+  }, [marker, check]);
   return (
     <div className="codex-check">
       <div className="actions">
@@ -114,11 +232,46 @@ export function CodexCheck({
                     : "Sign-in required",
           )}
         </span>
-        <button type="button" disabled={busy} onClick={check}>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => {
+            confirm(false);
+            void check();
+          }}
+        >
           <RefreshCw aria-hidden />
           {t(status ? "Check again" : "Check Codex CLI")}
         </button>
       </div>
+      {pin && !confirming && (
+        <button type="button" onClick={() => confirm(true)}>
+          {t("Sign out")}
+        </button>
+      )}
+      {pin && confirming && (
+        <div className="block">
+          <p>
+            {t(
+              "Sign out of ChatGPT for all agents in this workspace? Agent and model choices will be kept.",
+            )}
+          </p>
+          <div className="actions">
+            <button type="button" onClick={() => confirm(false)}>
+              {t("Cancel")}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                confirm(false);
+                void logout();
+              }}
+            >
+              {t("Confirm sign out")}
+            </button>
+          </div>
+        </div>
+      )}
       <Alert error={error} />
       {!status && (
         <small>
@@ -151,11 +304,16 @@ export function CodexCheck({
           {!pin && (
             <>
               {launched ? (
-                <p role="status">
-                  {t(
-                    "Complete sign-in in your browser, then select Check again.",
-                  )}
-                </p>
+                <>
+                  <p role="status">
+                    {t(
+                      "Complete sign-in in your browser. Agent Desk will check automatically.",
+                    )}
+                  </p>
+                  <button type="button" onClick={stop}>
+                    {t("Stop checking")}
+                  </button>
+                </>
               ) : (
                 <>
                   <p>
@@ -171,7 +329,9 @@ export function CodexCheck({
                   </button>
                 </>
               )}
-              {status.login_command && <Login command={status.login_command} />}
+              {status.login_command && (
+                <Login command={status.login_command} watch={watch} />
+              )}
             </>
           )}
         </>

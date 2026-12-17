@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -20,6 +21,8 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 const ipc = vi.mocked(invoke);
 afterEach(() => {
   cleanup();
+  sessionStorage.clear();
+  vi.useRealTimers();
   vi.resetAllMocks();
   vi.unstubAllGlobals();
 });
@@ -55,7 +58,7 @@ const configured = {
 const run = { ...manualRun(agent.id), runtime: "codex" };
 const button = (name: string) => screen.getByRole("button", { name });
 
-it("requires explicit check, sign-in, recheck and confirmation before binding an agent", async () => {
+it("checks again on browser return and requires confirmation before binding an agent", async () => {
   const user = userEvent.setup(),
     save = vi.fn();
   const command = "simulated sign-in command";
@@ -82,6 +85,7 @@ it("requires explicit check, sign-in, recheck and confirmation before binding an
   await user.click(button("Copy sign-in command"));
   expect(await navigator.clipboard.readText()).toBe(command);
   expect(ipc).toHaveBeenCalledTimes(1);
+  await user.click(button("Stop checking"));
   await user.click(button("Sign in with ChatGPT"));
   expect(ipc).toHaveBeenLastCalledWith("desk", {
     workspace: "sample",
@@ -92,8 +96,8 @@ it("requires explicit check, sign-in, recheck and confirmation before binding an
   expect((button("Review connection") as HTMLButtonElement).disabled).toBe(
     true,
   );
-  await user.click(button("Check again"));
-  expect(screen.getByText("Signed in with ChatGPT")).toBeTruthy();
+  fireEvent.focus(window);
+  expect(await screen.findByText("Signed in with ChatGPT")).toBeTruthy();
   expect(screen.queryByText(command)).toBeNull();
   const model = screen.getByLabelText("Codex model");
   fireEvent.change(model, { target: { value: "sk-invalid" } });
@@ -114,16 +118,14 @@ it("requires explicit check, sign-in, recheck and confirmation before binding an
 it("withdraws an old confirmation when a status check no longer finds the CLI", async () => {
   const user = userEvent.setup(),
     save = vi.fn();
-  ipc
-    .mockResolvedValueOnce(ready)
-    .mockResolvedValueOnce({
-      available: false,
-      authenticated: false,
-      path: "",
-      login_command: "",
-      version: "",
-      sha256: "",
-    });
+  ipc.mockResolvedValueOnce(ready).mockResolvedValueOnce({
+    available: false,
+    authenticated: false,
+    path: "",
+    login_command: "",
+    version: "",
+    sha256: "",
+  });
   render(<CodexProvider s={state} workspace="sample" save={save} />);
   await user.selectOptions(screen.getByLabelText("Codex agent"), "editor");
   await user.click(button("Check Codex CLI"));
@@ -293,4 +295,134 @@ it("blocks unpriced sends and missing or unrelated connections", () => {
   );
   expect(screen.queryByText("Preview Codex request")).toBeNull();
   expect(ipc).not.toHaveBeenCalled();
+});
+
+const out = { ...ready, authenticated: false, login_command: "synthetic" };
+
+it("keeps polling after an early return, avoids overlap and stops when ready", async () => {
+  vi.useFakeTimers();
+  let resolve!: (value: typeof ready) => void;
+  ipc
+    .mockResolvedValueOnce(out)
+    .mockResolvedValueOnce({ ok: true })
+    .mockResolvedValueOnce(out)
+    .mockImplementationOnce(
+      () =>
+        new Promise((r) => {
+          resolve = r;
+        }),
+    );
+  render(<CodexProvider s={state} workspace="sample" save={vi.fn()} />);
+  await act(async () => {
+    fireEvent.click(button("Check Codex CLI"));
+  });
+  await act(async () => {
+    fireEvent.click(button("Sign in with ChatGPT"));
+  });
+  await act(async () => {
+    fireEvent.focus(window);
+  });
+  expect(ipc).toHaveBeenCalledTimes(3);
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(2600);
+  });
+  fireEvent.focus(window);
+  expect(ipc).toHaveBeenCalledTimes(4);
+  await act(async () => {
+    resolve(ready);
+  });
+  expect(button("Sign out")).toBeTruthy();
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(310000);
+  });
+  fireEvent.focus(window);
+  expect(ipc).toHaveBeenCalledTimes(4);
+});
+
+it("resumes a pending check only in the initiating workspace and stops on timeout", async () => {
+  vi.useFakeTimers();
+  ipc.mockResolvedValue(out);
+  const props = { s: state, save: vi.fn() };
+  const original = render(<CodexProvider {...props} workspace="sample" />);
+  await act(async () => {
+    fireEvent.click(button("Check Codex CLI"));
+  });
+  ipc.mockResolvedValueOnce({ ok: true });
+  await act(async () => {
+    fireEvent.click(button("Sign in with ChatGPT"));
+  });
+  original.unmount();
+  const other = render(<CodexProvider {...props} workspace="other" />);
+  await act(async () => {
+    fireEvent.focus(window);
+    await vi.advanceTimersByTimeAsync(4000);
+  });
+  expect(ipc).toHaveBeenCalledTimes(2);
+  other.unmount();
+  render(<CodexProvider {...props} workspace="sample" />);
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1);
+  });
+  expect(ipc).toHaveBeenLastCalledWith("desk", {
+    workspace: "sample",
+    action: "codex-status",
+    args: {},
+  });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(300000);
+  });
+  expect(button("Sign in with ChatGPT")).toBeTruthy();
+  const count = ipc.mock.calls.length;
+  await act(async () => {
+    fireEvent.focus(window);
+    await vi.advanceTimersByTimeAsync(30000);
+  });
+  expect(ipc).toHaveBeenCalledTimes(count);
+});
+
+it("confirms workspace sign-out, refreshes the session and preserves agent bindings", async () => {
+  const user = userEvent.setup(),
+    save = vi.fn();
+  ipc
+    .mockResolvedValueOnce(ready)
+    .mockResolvedValueOnce({ ok: true })
+    .mockResolvedValueOnce(out);
+  render(<CodexProvider workspace="sample" save={save} s={configured} />);
+  await user.click(button("Check Codex CLI"));
+  await user.click(button("Sign out"));
+  await user.click(button("Cancel"));
+  expect(ipc).toHaveBeenCalledTimes(1);
+  await user.click(button("Sign out"));
+  await user.click(button("Confirm sign out"));
+  expect(ipc).toHaveBeenNthCalledWith(2, "desk", {
+    workspace: "sample",
+    action: "codex-logout",
+    args: { sha256: pin, confirm: "sign-out" },
+  });
+  expect(ipc).toHaveBeenNthCalledWith(3, "desk", {
+    workspace: "sample",
+    action: "codex-status",
+    args: {},
+  });
+  expect(button("Sign in with ChatGPT")).toBeTruthy();
+  expect(screen.getByText("Disconnect · editor")).toBeTruthy();
+  expect((button("Review connection") as HTMLButtonElement).disabled).toBe(
+    true,
+  );
+  expect(save).not.toHaveBeenCalled();
+});
+
+it("checks actual status on logout failure instead of claiming success", async () => {
+  const user = userEvent.setup();
+  ipc
+    .mockResolvedValueOnce(ready)
+    .mockRejectedValueOnce(new Error("synthetic"))
+    .mockResolvedValueOnce(ready);
+  render(<CodexProvider workspace="sample" save={vi.fn()} s={state} />);
+  await user.click(button("Check Codex CLI"));
+  await user.click(button("Sign out"));
+  await user.click(button("Confirm sign out"));
+  expect(await screen.findByText("Signed in with ChatGPT")).toBeTruthy();
+  expect(screen.queryByText("Sign in with ChatGPT")).toBeNull();
+  expect(screen.getByRole("alert")).toBeTruthy();
 });

@@ -1597,4 +1597,6 @@ cargo test --locked -p adapters --lib codex:: -- --include-ignored
 
 **Workspace sign-out.** Added the owner-only `codex-logout` operation with an explicit sign-out confirmation and a verified executable pin. The CLI uses the same workspace home and OS keyring as sign-in. Refuse an in-flight Codex draft, invalidate previously previewed sends and preserve assignments. A synthetic CLI test confirmed that another profile stays signed in and an unsuccessful credential removal is reported. Passed 129 focused Rust tests, strict Clippy and `scripts/codex-check.ps1` on two disposable profiles. No real account sign-out.
 
-**Resume here.** Verify automatic browser return, the visible sign-out controls and the 0.1.24 package.
+**Desktop.** Sign-in opens a five-minute window for checking the CLI. Returning focus to the desktop or making the window visible triggers a check. Checks do not overlap and stop at success, unmount or timeout. A per-workspace marker in session storage allows reopening the panel to resume a pending check. It contains no credentials or account details. Sign-out has a separate confirmation, leaves agent choices intact and refreshes the actual session even on failure. Passed 13 focused React tests with mocked IPC via `pnpm --dir apps/desktop test CodexProvider.test.tsx`, plus type checking and lint. Updated the [operator guide](../providers.md#codex-with-chatgpt-sign-in).
+
+**Resume here.** Verify the rebuilt desktop and installer, then record the final 0.1.24 checks. Keep the Windows Sandbox trial deferred.
