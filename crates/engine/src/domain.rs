@@ -232,6 +232,8 @@ impl Company {
         check(
             self.agent(actor)?.kind == "human"
                 && match a {
+                    // Versioned task reads are reserved for device lease checks.
+                    Action::Tasks if get(args, "version") == "true" => role == "worker",
                     Action::Tasks => matches!(role.as_str(), "worker" | "reviewer"),
                     Action::PostCreate => role == "worker",
                     Action::PostList => matches!(role.as_str(), "release" | "marketing"),

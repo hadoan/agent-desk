@@ -8,7 +8,9 @@ use tokio::{
 };
 use uuid::Uuid;
 
-async fn call(desk: &Desk, action: &str, fields: &[(&str, &str)]) -> Value {
+mod leases;
+
+pub(super) async fn call(desk: &Desk, action: &str, fields: &[(&str, &str)]) -> Value {
     desk.call(Request {
         action: action.into(),
         workspace: "team".into(),

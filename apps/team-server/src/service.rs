@@ -135,7 +135,7 @@ impl Service {
         })
     }
 
-    async fn lease(&self, d: &Enrollment, task: &str) -> Result<TeamResult, Failure> {
+    async fn claim_version(&self, d: &Enrollment, task: &str) -> Result<String, Failure> {
         let Reply::VersionedTasks(current) = self
             .member(
                 d,
@@ -158,9 +158,15 @@ impl Service {
         {
             return Err(conflict());
         }
-        let version = current.version;
+        Ok(current.version)
+    }
+
+    async fn lease(&self, d: &Enrollment, task: &str) -> Result<TeamResult, Failure> {
+        // Serialize the snapshot with issuance. A slower read must never evict
+        // a newer lease. Every workspace write fences its earlier versions.
         let mut leases = self.leases.lock().await;
-        leases.retain(|_, l| l.valid());
+        let version = self.claim_version(d, task).await?;
+        leases.retain(|_, l| l.valid() && (l.workspace != d.workspace || l.version == version));
         if leases.len() >= 1024
             || leases
                 .values()
@@ -195,8 +201,9 @@ impl Service {
         finish: bool,
     ) -> Result<TeamResult, Failure> {
         let stale = || fail(StatusCode::CONFLICT, FaultCode::StaleLease);
+        // Keep issuance behind the completion write, including its version check.
+        let mut leases = self.leases.lock().await;
         let version = {
-            let mut leases = self.leases.lock().await;
             let l = leases.get(&lease).ok_or_else(stale)?;
             if !l.valid()
                 || l.actor != d.actor
@@ -209,6 +216,9 @@ impl Service {
             leases.remove(&lease).ok_or_else(stale)?.version
         };
         if !finish {
+            if self.claim_version(d, &task).await? != version {
+                return Err(stale());
+            }
             return Ok(TeamResult::Relinquish(TeamRelinquished { revoked: true }));
         }
         // One shot even if the state save loses a race or the client disconnects.
@@ -469,6 +479,58 @@ mod tests {
         server.abort();
         let _ = server.await;
         drop(client);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[tokio::test]
+    async fn expired_completion_keeps_task_claimed_and_allows_renewal() {
+        use crate::tests::call;
+
+        let root = std::env::temp_dir().join(Uuid::new_v4().to_string());
+        std::fs::create_dir(&root).unwrap();
+        let desk = Desk::at(root.clone(), || 1770000000).await.unwrap();
+        call(&desk, "init", &[("template", "existing")]).await;
+        call(&desk, "grant", &[("id", "dev-1"), ("role", "worker")]).await;
+        call(&desk, "task", &[("id", "T1"), ("title", "Expiry")]).await;
+        call(&desk, "claim", &[("task", "T1"), ("agent", "dev-1")]).await;
+        let worker = crate::auth::enroll("team", "dev-1", &Uuid::new_v4().to_string()).unwrap();
+        let service = Service {
+            desk,
+            devices: registry(vec![worker.clone()]).unwrap(),
+            leases: Mutex::default(),
+            checks: Arc::new(Semaphore::new(4)),
+        };
+        for wall in [false, true] {
+            let TeamResult::Lease(grant) = service.lease(&worker, "T1").await.unwrap() else {
+                panic!("expected lease");
+            };
+            {
+                let mut leases = service.leases.lock().await;
+                let entry = leases.get_mut(&grant.lease).unwrap();
+                if wall {
+                    entry.wall -= TTL;
+                } else {
+                    entry.issued -= TTL;
+                }
+            }
+            assert!(matches!(
+                service
+                    .consume(&worker, "T1".into(), grant.lease, true)
+                    .await,
+                Err((
+                    StatusCode::CONFLICT,
+                    Json(Fault {
+                        code: FaultCode::StaleLease,
+                        ..
+                    })
+                ))
+            ));
+            assert_eq!(
+                call(&service.desk, "tasks", &[]).await[0]["status"],
+                "claimed"
+            );
+        }
+        drop(service);
         let _ = std::fs::remove_dir_all(root);
     }
 

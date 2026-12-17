@@ -39,7 +39,7 @@ The client uses only `https://127.0.0.1:39147` and trusts only the selected serv
 
 ## Exercise two clients
 
-From the repository root, run `cargo test --locked -p agentdesk-team-server`. The tests use synthetic users, ephemeral loopback ports for HTTP and a free port 39147 for the pinned client. They create a draft via the demo runtime, race two task claims, test a reviewer against an outdated fingerprint, revoke membership, fence an old lease after regrant, check replay safety and disconnect the server. A separate unit test checks elapsed time and clock rollback. No remote service or cloud account is used.
+From the repository root, run `cargo test --locked -p agentdesk-team-server`. The tests use synthetic users, ephemeral loopback ports for HTTP and a free port 39147 for the pinned client. They create a draft via the demo runtime, race two task claims, test a reviewer against an outdated fingerprint, revoke membership, fence an old lease after regrant, check replay safety and disconnect the server. Service tests also check expired completion and clock rollback. No remote service or cloud account is used.
 
 ### Optional Windows session credential test
 
@@ -110,6 +110,8 @@ Use GET `/v1/health` for the supported capabilities. Other requests use POST, JS
 | `/v1/complete` | task, lease | One successful transition to done |
 | `/v1/reviews` | none | Pending drafts for an enrolled reviewer |
 | `/v1/decide` | id, fingerprint, decision | Exact draft decision of approved, rejected or changes |
+
+Only the worker who owns a claimed task can lease it. Reviewers retain read access to tasks. Completion and relinquishment require the same device, worker, workspace, task and workspace version. Any workspace write invalidates prior leases in that workspace, even on unrelated tasks. Read tasks again and request a new lease. A newly assigned worker can request one immediately. A lease is single-use, including after an uncertain completion. Check task status before retrying.
 
 ### Release review with separate human grants
 
