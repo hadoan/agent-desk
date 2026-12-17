@@ -187,7 +187,7 @@ def measure(control):
         shutil.copytree(left, right)
         revision = versions(left)
         cli = BASELINE if control else CANDIDATE
-        doctor(cli, right, "0.1.19" if control else "0.1.22")
+        doctor(cli, right, "0.1.19" if control else "0.1.23")
         pair = ((BASELINE, left), (cli, right))
         assert revision[0] == 12 and versions(right) == revision
         for view in VIEWS:

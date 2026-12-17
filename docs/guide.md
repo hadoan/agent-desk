@@ -1,6 +1,8 @@
 # Operating the local desk
 
-## Upgrade an existing desk to 0.1.22
+## Upgrade an existing desk to 0.1.23
+
+Version 0.1.23 adds [subscription drafting through Codex CLI](providers.md#codex-with-chatgpt-sign-in) without changing schema 12. Quit the old desktop and stop old headless workers. Update the desktop and CLI together before creating a Codex connection. Older clients do not support the new runtime or the additional executable identity field. Existing agents keep their chosen runtimes. Sign-in and assignment are opt-in.
 
 Version 0.1.22 keeps schema 12. Quit the old desktop and stop old workers before updating all clients together. The skill editor checks the reviewed digest on export and keeps source information separate for identical packages. Older clients may reject the additional source metadata or omit these checks. Check the [skill source guidance](skills.md) if a legacy origin appears as Unknown. Automatic archival increments the note revision. Refresh any open edits. Restarting the team server drops outstanding device leases. Read the current tasks before requesting another.
 

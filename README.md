@@ -10,7 +10,9 @@ Agent Desk brings people and AI agents into one local Windows workspace. Assign 
 
 **Proposed license** · [Apache-2.0](LICENSE.candidate). This local candidate awaits owner approval and redistribution review.
 
-Upgrading to 0.1.22? Follow the [schema 12 upgrade steps](docs/guide.md#upgrade-an-existing-desk-to-0122) before opening existing data.
+**ChatGPT subscription.** Open Settings and select AI Providers to [connect Codex CLI](docs/providers.md#codex-with-chatgpt-sign-in) on Windows. Choose an agent and review the exact input before each send. No API key is required.
+
+Upgrading to 0.1.23? Follow the [schema 12 upgrade steps](docs/guide.md#upgrade-an-existing-desk-to-0123) before opening existing data.
 
 ## Start
 

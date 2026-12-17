@@ -314,13 +314,13 @@ Choose **Match charges**. Expect **Already recorded** and no second settlement b
 
 ## Measure collection views on a large workspace
 
-Keep the trusted 0.1.19 CLI at `target/baseline-0.1.19/agentdesk.exe` and the 0.1.22 release CLI at `target/release/agentdesk.exe`. Run both commands from the repository root with Python assertions enabled.
+Keep the trusted 0.1.19 CLI at `target/baseline-0.1.19/agentdesk.exe` and the 0.1.23 release CLI at `target/release/agentdesk.exe`. Run both commands from the repository root with Python assertions enabled.
 
 ~~~powershell
 python -B -u scripts/collection_views.py --control
 python -B -u scripts/collection_views.py
 ~~~
 
-The control compares two independent copies using 0.1.19. The second command compares 0.1.19 with 0.1.22. Both use a temporary, paused schema 12 workspace with 10,000 runs, 10,000 messages, 11,003 attempts and 40,000 ledger entries. All records are synthetic. Each read starts a new CLI process. After one warmup per executable and view, the trial alternates the order for six pairs and reports median milliseconds. The timings include process startup and local database access.
+The control compares two independent copies using 0.1.19. The second command compares 0.1.19 with 0.1.23. Both use a temporary, paused schema 12 workspace with 10,000 runs, 10,000 messages, 11,003 attempts and 40,000 ledger entries. All records are synthetic. Each read starts a new CLI process. After one warmup per executable and view, the trial alternates the order for six pairs and reports median milliseconds. The timings include process startup and local database access.
 
 Every timed reply must match the complete baseline JSON, including window metadata. The trial covers Skills, Workflows, Outbox, Settings, both Memory pages and an individual note. It repeats supported searches with mixed-case German, Greek and Vietnamese text and literal percent and underscore characters. Additional checks cover a pinned skill revision, a nested workflow step, Settings field visibility, note retention and review dates, hidden notes and credential masking. Both workspace versions must remain unchanged.
