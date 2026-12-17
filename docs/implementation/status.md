@@ -2,7 +2,7 @@
 
 Local delivery · main · Windows x64 · 2026-12-17. The scope was ALL. This ledger distinguishes working subsets from incomplete acceptance criteria. Application tests use synthetic data without live company integrations or company checkouts. Repository publication is recorded separately below.
 
-See [current build evidence and remaining work](#portable-workflows-and-restrictions) at the end. Older builds are historical.
+See [current build evidence and remaining work](#native-template-review) at the end. Older builds are historical.
 
 ## First verified slice
 
@@ -1493,4 +1493,9 @@ pwsh -NoProfile -File scripts/release-test.ps1 -RehearseCli -BaselineRoot target
 pwsh -NoProfile -File scripts/restricted.ps1 -Native -ForceExit -WaitForLease -Cli .\target\release\agentdesk.exe
 ~~~
 
-**Resume here.** On an interactive Windows session, repeat the portable desktop fixture and inspect the template review and Edit a copy screens. The phase and AD tables above distinguish automated, native, simulated and outstanding results. Keep Windows Sandbox and the installed lifecycle deferred. Further Windows validation needs a suitable environment for real OS notifications, screen readers, DPI, system contrast, physical shortcut focus, tray-menu Quit, sign-in, separate logins, sleep, reboot and power interruptions. Do not access business workspaces or enable remote effects by default. Vendor CLI supervision and cloud dispatch remain unavailable. Live loopback inference, external billing feeds, remote team and tool deployment, Git automation and business pilots need authorized environments. Fixtures do not establish secure erasure, universal redaction or model-based assessment quality. Apache-2.0 is proposed. Confirm licensing, redistribution, signing, security contact and website deployment with the owner before distribution. The earlier hosted CI account limit was not retested. No push or live setup was performed.
+
+## Native template review
+
+Retried the blocked interactive check with the verified 0.1.21 release on the Windows host. Ran `scripts/workspaces.ps1 -Desktop -Portable -Cli .\target\release\agentdesk.exe` against five synthetic workspaces. In portable, both imported workflows remained drafts with zero pending reviews and zero enabled schedules. Edit a copy showed the mapped role, original approval rule and empty task and evidence selectors. Discard left both drafts intact. In onboarding, creation was disabled before review. The bundled research template preview showed four roles, one schedule, one workflow, both denied capabilities, parallel steps and the final human gate. Canceled creation and quit. No installer or Sandbox trial.
+
+**Resume here.** Address stale team leases, automatic archive history, supervised attempt cleanup and ambiguous skill origins. The phase and AD tables above distinguish automated, native, simulated and outstanding results. Keep Windows Sandbox and the installed lifecycle deferred. Further Windows validation needs a suitable environment for real OS notifications, screen readers, DPI, system contrast, physical shortcut focus, tray-menu Quit, sign-in, separate logins, sleep, reboot and power interruptions. Do not access business workspaces or enable remote effects by default. Vendor CLI supervision and cloud dispatch remain unavailable. Live loopback inference, external billing feeds, remote team and tool deployment, Git automation and business pilots need authorized environments. Fixtures do not establish secure erasure, universal redaction or model-based assessment quality. Apache-2.0 is proposed. Confirm licensing, redistribution, signing, security contact and website deployment with the owner before distribution. The earlier hosted CI account limit was not retested. No push or live setup was performed.
