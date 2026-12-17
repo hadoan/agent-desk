@@ -328,3 +328,26 @@ it("hides blocked review actions while retaining evidence and confirmed cancella
     revision: String(flow.revision),
   });
 });
+
+it("requires a fresh actor choice when a draft refers to an archived member", async () => {
+  const user = userEvent.setup();
+  const save = vi.fn();
+  const record = importedDraft();
+  const initial = record.steps[0];
+  record.steps = [{ ...initial, automation: "manual" }];
+  const agents = snapshot.agents.map((a) =>
+    a.id === "cpo" ? { ...a, status: "archived" } : a,
+  );
+  render(<Workflow s={{ ...snapshot, agents }} record={record} save={save} />);
+  await user.click(screen.getByRole("button", { name: "Edit a copy" }));
+  const actor = screen.getByLabelText("Agent") as HTMLSelectElement;
+  expect(actor.value).toBe("");
+  const create = screen.getByRole("button", { name: "Create workflow" });
+  await user.click(create);
+  expect(save).not.toHaveBeenCalled();
+  await user.selectOptions(actor, "owner");
+  await user.click(create);
+  expect(save).toHaveBeenCalledOnce();
+  expect(JSON.parse(save.mock.calls[0][1].steps)[0].actor).toBe("owner");
+  expect(record.steps[0].actor).toBe("cpo");
+});

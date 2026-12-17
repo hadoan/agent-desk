@@ -1462,4 +1462,6 @@ pwsh -NoProfile -File scripts/workspaces.ps1 -Portable -Cli .\target\release\age
 pwsh -NoProfile -File scripts/workspaces.ps1 -Desktop -Portable -Cli .\target\release\agentdesk.exe
 ~~~
 
+**Desktop regression.** The first full run had one failed test. The parallel graph fixture omitted the owner that the local engine creates. With a required actor field, an empty selection correctly prevented submission. Updated the fixture to provide the local owner and checked both branches under different actors. A separate test verifies that an archived assignee leaves the draft unassigned until the operator explicitly chooses an active replacement. The 23 targeted app and planning tests, lint and type checking passed.
+
 **Resume here.** Record the release verification totals and checksums. Keep Windows Sandbox deferred.

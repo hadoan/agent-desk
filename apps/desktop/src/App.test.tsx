@@ -1,4 +1,4 @@
-import { emptySnapshot, faultFixture } from "./fixtures";
+import { agentFixture, emptySnapshot, faultFixture } from "./fixtures";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   act,
@@ -346,7 +346,16 @@ describe("desktop actions", () => {
     expect(screen.queryByText(fault.correlation)).toBeNull();
   });
   it("builds a parallel workflow and focuses the selected graph card", async () => {
-    const { user, requests } = fixture(["demo"]);
+    const { user, requests, s } = fixture(["demo"]);
+    // The local engine always creates the owner. The editor must show
+    // the actual selected actor for each branch before submission.
+    s.agents.unshift({
+      ...agentFixture("owner"),
+      kind: "human",
+      name: "Local owner",
+      manager: "",
+      role: "Owner",
+    });
     await user.click(await screen.findByRole("button", { name: "Workflows" }));
     await user.click(screen.getByRole("button", { name: "New workflow" }));
     const dialog = within(screen.getByRole("dialog"));
@@ -354,6 +363,8 @@ describe("desktop actions", () => {
     await user.type(dialog.getByLabelText("Title"), "Design");
     await user.click(dialog.getByRole("button", { name: "Add step" }));
     const second = dialog.getByRole("group", { name: "s2" });
+    expect(within(second).getByDisplayValue("owner")).toBeTruthy();
+    await user.selectOptions(within(second).getByLabelText("Agent"), "cpo");
     await user.type(within(second).getByLabelText("Title"), "Research");
     await user.click(within(second).getByLabelText("s1"));
     const graph = within(dialog.getByRole("region", { name: "Workflow map" }));
@@ -365,8 +376,8 @@ describe("desktop actions", () => {
     if (!args || !("steps" in args) || typeof args.steps !== "string")
       throw Error("missing steps");
     expect(JSON.parse(args.steps)).toMatchObject([
-      { title: "Design", after: [] },
-      { title: "Research", after: [] },
+      { title: "Design", actor: "owner", after: [] },
+      { title: "Research", actor: "cpo", after: [] },
     ]);
   });
   it("sends a versioned agent restriction without changing workspace policy", async () => {
