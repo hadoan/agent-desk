@@ -2,6 +2,7 @@ pub mod cli;
 pub mod codex;
 pub mod git;
 pub mod github;
+pub mod harness;
 #[cfg(windows)]
 mod native;
 #[cfg(windows)]

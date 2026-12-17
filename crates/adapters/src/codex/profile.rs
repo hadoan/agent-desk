@@ -144,7 +144,7 @@ impl Profile {
             .trim()
             .strip_prefix("codex-cli ")
             .ok_or("invalid Codex version")?;
-        if version != "0.177.4" {
+        if !matches!(version, "0.177.4" | "0.178.0-alpha.5") {
             return Err("unsupported Codex version".into());
         }
         Ok(version.into())
@@ -292,7 +292,17 @@ fn chatgpt_login(out: &str, err: &str, ok: bool) -> Result<bool, String> {
 }
 
 fn decode(stdout: impl Read) -> Result<Draft, String> {
-    codex_output(stdout, true).map_err(|_| "invalid Codex response".into())
+    use crate::runtime::Error;
+    codex_output(stdout, true).map_err(|error| {
+        match error {
+            Error::ToolDenied => "codex tool event",
+            Error::Unavailable => "codex turn failed",
+            Error::TooLarge => "codex response too large",
+            Error::Incomplete => "codex incomplete turn",
+            _ => "invalid Codex response",
+        }
+        .into()
+    })
 }
 
 #[cfg(all(test, windows))]

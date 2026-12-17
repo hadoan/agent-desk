@@ -281,8 +281,12 @@ impl Company {
         Ok(())
     }
     pub fn verify_source(&self, a: &Args) -> Answer<()> {
-        let agent = self.agent(required(a, "agent")?)?;
-        let skill = self.revision(&agent.skill)?;
+        for method in self.methods(a)? {
+            self.verify_method(method)?;
+        }
+        Ok(())
+    }
+    pub(crate) fn verify_method(&self, skill: &Skill) -> Answer<()> {
         if let Some(meta) = self.manifests.get(&skill.digest) {
             if meta["mode"] != "adapted" {
                 return Err("unsupported tool requirement".into());

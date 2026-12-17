@@ -109,7 +109,13 @@ impl Desk {
             startup_cleanup,
             pages: Default::default(),
             basis: Default::default(),
+            selection_seen: Default::default(),
         })
+    }
+    pub(crate) async fn selection_version(&self, w: &str) -> Answer<Option<i64>> {
+        sqlx::query_scalar(
+            "SELECT version FROM spaces WHERE slug=? AND (json_type(snapshot,'$.autonomy')='object' OR json_type(snapshot,'$.harness')='object') AND json_extract(snapshot,'$.data.paused')=0"
+        ).bind(w).fetch_optional(&self.pool).await.map_err(err)
     }
     pub(crate) async fn cleanup_native(root: &std::path::Path) -> Value {
         #[cfg(windows)]

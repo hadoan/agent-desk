@@ -148,15 +148,17 @@ pub(super) async fn detail(
         state.transmissions.insert(id.into(), receipt);
     }
     if let Some(skill) = field::<String>(db, w, "bindings", id).await? {
+        let bound = crate::skill_set::run_ids(&runs[0], &skill).collect::<Vec<_>>();
         // Keep every reviewed revision for the historical binding. A current
         // agent setting or a newer unreviewed revision cannot replace it.
         let positions: Vec<i64> = sqlx::query_scalar(
             "SELECT position FROM workspace_records
-             WHERE slug=? AND kind='skills' AND record_id=? AND json_extract(payload,'$.reviewed')=1
+             WHERE slug=? AND kind='skills' AND record_id IN (SELECT value FROM json_each(?))
+             AND json_extract(payload,'$.reviewed')=1
              ORDER BY position",
         )
         .bind(w)
-        .bind(&skill)
+        .bind(json!(bound).to_string())
         .fetch_all(&mut *db)
         .await
         .map_err(err)?;

@@ -100,7 +100,18 @@ async fn builtin_methods_are_valid_snapshots_and_reach_the_offline_plan() -> Ans
                 .await?;
             let input = preview["input"].as_str().unwrap();
             assert!(input.contains(skill["digest"].as_str().unwrap()));
-            assert!(input.contains(skill["text"].as_str().unwrap()));
+            if skill["id"] == "brief" {
+                assert!(input.contains(skill["text"].as_str().unwrap()));
+                continue;
+            }
+            let (method, example) = skill["text"]
+                .as_str()
+                .unwrap()
+                .split_once("\n## Offline check")
+                .unwrap();
+            assert!(input.contains(method.trim_end()));
+            assert!(!input.contains("## Offline check"));
+            assert!(!input.contains(example.trim()));
         }
     }
     assert_eq!(ids.len(), 17);

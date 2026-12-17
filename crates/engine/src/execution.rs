@@ -32,10 +32,12 @@ impl RequestRun<'_> {
             return Err("only a local owner may request a run".into());
         }
         let fields = self.fields;
-        if fields
-            .keys()
-            .any(|k| !matches!(k.as_str(), "agent" | "task" | "runtime" | "plan" | "key"))
-            || required(fields, "key")?.starts_with("schedule:")
+        if fields.keys().any(|k| {
+            !matches!(
+                k.as_str(),
+                "agent" | "task" | "runtime" | "plan" | "key" | "skills"
+            )
+        }) || required(fields, "key")?.starts_with("schedule:")
             || fields["key"].len() > 128
         {
             return Err("unsupported request fields or reserved request key".into());

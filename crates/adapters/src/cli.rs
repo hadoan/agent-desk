@@ -135,6 +135,20 @@ struct Item {
     #[serde(rename = "type")]
     kind: String,
     text: Option<String>,
+    message: Option<String>,
+}
+
+// The Store CLI emits these configuration diagnostics as error items
+// before turn.started when host skills and code execution are disabled.
+fn restricted_startup_warning(item: &Item) -> bool {
+    let Some(message) = item.message.as_deref() else {
+        return false;
+    };
+    item.kind == "error" && item.text.is_none() && (
+        message == "Code Mode is unavailable because code-mode host is disabled. Code mode will fail closed; enable `features.code_mode_host` and install `codex-code-mode-host`."
+        || (message.starts_with("Under-development features enabled: skip_host_skill_discovery. Under-development features are incomplete and may behave unpredictably. To suppress this warning, set `suppress_unstable_features_warning = true` in ")
+            && message.ends_with(r"\config.toml.") && !message.chars().any(char::is_control))
+    )
 }
 
 #[derive(serde::Deserialize)]
@@ -171,6 +185,11 @@ pub(crate) fn codex_output(input: impl Read, live: bool) -> Result<Draft, Error>
         }
         match event.kind.as_str() {
             "thread.started" if !thread && !started => thread = true,
+            "item.completed"
+                if live
+                    && thread
+                    && !started
+                    && event.item.as_ref().is_some_and(restricted_startup_warning) => {}
             "turn.started" if !started && (thread || !live) => started = true,
             "item.completed" | "item.started" if started || !live => {
                 let item = event.item.ok_or(Error::Invalid)?;

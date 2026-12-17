@@ -85,6 +85,23 @@ impl Registration {
         }
         Ok(cmd)
     }
+    /// Trusted owner-installed bridge. Only a fixed protocol switch, no
+    /// shell, inherited workspace environment, model arguments or raw logs.
+    pub(crate) fn harness(&self, body: String) -> Outcome<String> {
+        let dir = tempfile::tempdir().map_err(|_| "private_root")?;
+        let mut cmd = self.command(dir.path())?;
+        cmd.arg("--agentdesk-tool-v1");
+        exchange(
+            &mut cmd,
+            &AtomicBool::new(false),
+            move |mut stdin, stdout| {
+                writeln!(stdin, "{body}").map_err(|_| "write")?;
+                drop(stdin);
+                crate::process::read_limited(stdout)
+            },
+        )
+    }
+
     pub fn draft(&self, input: &str, cancel: &AtomicBool) -> Outcome<String> {
         #[derive(Deserialize)]
         #[serde(deny_unknown_fields)]

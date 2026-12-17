@@ -361,6 +361,7 @@ function PageBody({
             a.role,
             a.department,
             a.manager && t("Manager") + " · " + a.manager,
+            a.skills?.join(", "),
           ]
             .filter(Boolean)
             .join(" / ")}

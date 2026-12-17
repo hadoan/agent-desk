@@ -41,7 +41,7 @@ export function ImportReview({ value }: { value: Template }) {
             {a.skill && (
               <>
                 {" "}
-                · {t("Skill")} · <bdi>{a.skill}</bdi>
+                · {t("Skills")} · <bdi>{a.skills?.join(", ") ?? a.skill}</bdi>
               </>
             )}
             {a.department && (

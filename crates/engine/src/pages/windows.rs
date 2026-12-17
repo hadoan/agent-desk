@@ -429,9 +429,11 @@ impl Projection {
                     "/attempts" => row.json()["run"] == id,
                     "/connections" | "/spend/roles" => row.key.as_deref() == Some(agent),
                     "/skillBindings" | "/transmissions" => row.key.as_deref() == Some(id),
-                    "/skills" => skill
-                        .as_deref()
-                        .is_some_and(|s| row.id() == s && row.json()["reviewed"] == true),
+                    "/skills" => {
+                        (skill.as_deref() == Some(row.id())
+                            || run_value["skill_pins"].get(row.id()).is_some())
+                            && row.json()["reviewed"] == true
+                    }
                     _ => false,
                 } {
                     ids.push(i);

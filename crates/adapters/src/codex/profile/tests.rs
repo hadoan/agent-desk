@@ -92,6 +92,26 @@ fn complete_turn_only() {
     const MESSAGE: &str =
         "{\"type\":\"item.completed\",\"item\":{\"type\":\"agent_message\",\"text\":\"draft\"}}\n";
     const END: &str = "{\"type\":\"turn.completed\"}\n";
+    let warning = |message: &str| {
+        serde_json::json!({"type":"item.completed","item":{"type":"error","message":message}})
+            .to_string()
+            + "\n"
+    };
+    let startup = warning(
+        "Code Mode is unavailable because code-mode host is disabled. Code mode will fail closed; enable `features.code_mode_host` and install `codex-code-mode-host`.",
+    );
+    let skills = warning(
+        r"Under-development features enabled: skip_host_skill_discovery. Under-development features are incomplete and may behave unpredictably. To suppress this warning, set `suppress_unstable_features_warning = true` in C:\example\config.toml.",
+    );
+    let before = |pre: &str| HEADER.replacen('\n', &format!("\n{pre}"), 1) + MESSAGE + END;
+    assert!(decode(before(&(skills + &startup)).as_bytes()).is_ok());
+    assert!(decode(before(&warning("Authentication failed")).as_bytes()).is_err());
+    assert!(decode(format!("{HEADER}{startup}{MESSAGE}{END}").as_bytes()).is_err());
+    let tool = r#"{"type":"item.started","item":{"type":"mcp_tool_call"}}"#;
+    assert_eq!(
+        decode(format!("{HEADER}{tool}\n").as_bytes()).unwrap_err(),
+        "codex tool event"
+    );
     assert_eq!(
         decode(format!("{HEADER}{MESSAGE}{END}").as_bytes())
             .unwrap()

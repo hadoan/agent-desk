@@ -165,8 +165,7 @@ impl Company {
         let (input, expected) = example(a)?;
         let run = required(a, "run")?;
         let base = required(a, "base")?;
-        if self.bindings.get(run) != Some(&candidate.id)
-            || self.pins.get(run).map(String::as_str) != Some(base)
+        if !self.pinned_method(run, &candidate.id, base)
             || !self
                 .data
                 .runs
@@ -198,8 +197,7 @@ impl Company {
         let run = required(a, "run")?;
         if candidate.reviewed
             || self.revision(&candidate.id)?.digest != base
-            || self.bindings.get(run) != Some(&candidate.id)
-            || self.pins.get(run).map(String::as_str) != Some(base)
+            || !self.pinned_method(run, &candidate.id, base)
         {
             return Err("stale or invalid review".into());
         }
@@ -301,7 +299,11 @@ impl Company {
         }
         if changed {
             for run in &mut self.data.runs {
-                if self.bindings.get(&run.id).is_none_or(|bound| bound != id)
+                if (self.bindings.get(&run.id).is_none_or(|bound| bound != id)
+                    && run
+                        .skill_pins
+                        .as_ref()
+                        .is_none_or(|pins| !pins.contains_key(id)))
                     || !run.receipt.is_empty()
                 {
                     continue;

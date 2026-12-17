@@ -40,6 +40,73 @@ The active host did not confirm CLI compatibility. Check agentdesk host and insp
 Open the matching Windows desktop with the same data directory before using desktop controls.|Öffnen Sie die passende Windows-App mit demselben Datenverzeichnis, bevor Sie die Desktopsteuerung verwenden.|Mở ứng dụng Windows tương thích với cùng thư mục dữ liệu trước khi dùng điều khiển máy tính.
 Start agentdesk worker start in a second terminal for this workspace, or open the matching desktop before sending.|Führen Sie agentdesk worker start in einem zweiten Terminal für diesen Arbeitsbereich aus oder öffnen Sie die passende Desktop-App vor dem Senden.|Chạy agentdesk worker start trong terminal thứ hai cho không gian này hoặc mở ứng dụng tương thích trước khi gửi.
 Objectives|Ziele|Mục tiêu
+Autonomous task selection|Eigenständige Aufgabenwahl|Tự chọn nhiệm vụ
+An idle agent can choose an open task for this objective or wait. A valid choice claims the task and prepares work automatically. Each decision and each task costs one run.|Ein freier Agent kann eine offene Aufgabe für dieses Ziel wählen oder warten. Eine gültige Wahl übernimmt die Aufgabe und bereitet die Arbeit automatisch vor. Jede Entscheidung und jede Aufgabe verbraucht einen Lauf.|Tác nhân rảnh có thể chọn nhiệm vụ đang mở cho mục tiêu này hoặc chờ. Lựa chọn hợp lệ sẽ tự nhận và chuẩn bị việc. Mỗi quyết định và mỗi nhiệm vụ dùng một lượt chạy.
+Agents can respond once to new messages while the evidence stays the same. Further replies wait for new work, results or manual input. Automatic Codex requests require team authorization in the CLI.|Bei unverändertem Stand können Agenten einmal auf neue Nachrichten reagieren. Weitere Antworten warten auf neue Aufgaben, Ergebnisse oder manuelle Eingaben. Automatische Codex-Anfragen erfordern eine Teamfreigabe in der CLI.|Khi dữ liệu không đổi, tác nhân có thể phản hồi tin nhắn mới một lần. Các phản hồi tiếp theo chờ công việc, kết quả hoặc thông tin thủ công mới. Yêu cầu Codex tự động cần được cấp quyền cho nhóm trong CLI.
+Work runs|Arbeitsläufe|Lượt thực hiện công việc
+Task selections|Aufgabenauswahl|Lượt chọn nhiệm vụ
+Lead assessments|Bewertungen der Leitung|Lượt đánh giá của trưởng nhóm
+Show selection history|Auswahlverlauf anzeigen|Hiện lịch sử chọn nhiệm vụ
+Hide selection history|Auswahlverlauf ausblenden|Ẩn lịch sử chọn nhiệm vụ
+Automatic Codex until|Codex automatisch bis|Codex tự động đến
+Codex run ceiling|Codex-Ausführungslimit|Giới hạn lượt chạy Codex
+Shared runs left|Verbleibende gemeinsame Läufe|Lượt chạy chung còn lại
+May create tasks|Darf Aufgaben erstellen|Được tạo nhiệm vụ
+Decisions left|Übrige Entscheidungen|Số quyết định còn lại
+No claim was made. Check the decision, available tasks, permissions and limits before enabling again.|Keine Aufgabe übernommen. Prüfen Sie Entscheidung, verfügbare Aufgaben, Berechtigungen und Limits vor dem erneuten Aktivieren.|Chưa nhận nhiệm vụ. Kiểm tra quyết định, nhiệm vụ khả dụng, quyền và giới hạn trước khi bật lại.
+Open decision|Entscheidung öffnen|Mở quyết định
+Stop selection|Auswahl stoppen|Dừng lựa chọn
+At least two remaining runs are needed to start selection.|Für die Auswahl müssen noch mindestens zwei Läufe verfügbar sein.|Cần ít nhất hai lượt chạy còn lại để bắt đầu lựa chọn.
+Selecting agent|Auswählender Agent|Tác nhân chọn việc
+Decision limit|Entscheidungslimit|Giới hạn quyết định
+Confirm automatic claims|Automatische Übernahme bestätigen|Xác nhận tự nhận nhiệm vụ
+Enable selection|Auswahl aktivieren|Bật lựa chọn
+The worker rechecks this decision before automatically claiming a task. A null task means wait. This response cannot authorize delivery.|Der Worker prüft die Entscheidung vor der automatischen Übernahme. Ein null-Wert bedeutet warten. Die Antwort kann keine Zustellung freigeben.|Tiến trình kiểm tra lại quyết định trước khi tự nhận nhiệm vụ. Giá trị null nghĩa là chờ. Phản hồi không thể cho phép gửi ra ngoài.
+Return JSON with task (an offered ID or null), reason and optional skills or messages. Check Preview for eligible tasks and teammates.|Antworten Sie mit JSON mit task (angebotene ID oder null), reason und optional skills oder messages. Die Vorschau zeigt Aufgaben und Teammitglieder.|Trả về JSON có task (ID được đề xuất hoặc null), reason và tùy chọn skills hoặc messages. Xem trước để biết nhiệm vụ và đồng đội phù hợp.
+Agent conversation|Agentengespräch|Trao đổi giữa các tác nhân
+Internal messages give teammates context for their next decision. They do not assign work or contact anyone outside this workspace.|Interne Nachrichten liefern Kontext für die nächste Entscheidung. Sie weisen keine Arbeit zu und kontaktieren niemanden außerhalb des Arbeitsbereichs.|Tin nhắn nội bộ cung cấp bối cảnh cho quyết định tiếp theo. Tin nhắn không giao việc hay liên hệ bên ngoài không gian này.
+Agent decision|Agentenentscheidung|Quyết định của tác nhân
+Manual message|Manuelle Nachricht|Tin nhắn thủ công
+Reply|Antworten|Trả lời
+From agent|Von Agent|Từ tác nhân
+To agent|An Agent|Đến tác nhân
+Send internally|Intern senden|Gửi nội bộ
+Execution harness|Ausführungsumgebung|Bộ thực thi
+Target|Zielwert|Mục tiêu
+Filter by agent|Nach Agent filtern|Lọc theo tác nhân
+All agents|Alle Agenten|Tất cả tác nhân
+Run idle agents within budget|Wartende Agenten im Budget starten|Chạy tác nhân đang chờ trong ngân sách
+Tool permissions|Werkzeugberechtigungen|Quyền công cụ
+Uses left|Verbleibende Einsätze|Số lần còn lại
+Inactive|Inaktiv|Không hoạt động
+Complete task on a passing check|Aufgabe bei erfolgreicher Prüfung abschließen|Hoàn tất nhiệm vụ khi kiểm tra đạt
+Authorize a tool|Werkzeug freigeben|Cấp quyền cho công cụ
+Applies to future work on this objective. Trusted programs run with your local account permissions. Review the exact tool, destination and limit.|Gilt für künftige Arbeiten an diesem Ziel. Vertrauenswürdige Programme laufen mit den Rechten Ihres lokalen Kontos. Prüfen Sie Werkzeug, Ziel und Limit.|Áp dụng cho công việc tiếp theo của mục tiêu này. Chương trình được tin cậy chạy với quyền tài khoản cục bộ của bạn. Kiểm tra công cụ, đích và giới hạn.
+Tool ID|Werkzeug-ID|Mã công cụ
+Purpose|Zweck|Mục đích
+Uses|Einsätze|Số lần dùng
+Tool recipe (JSON)|Werkzeugkonfiguration (JSON)|Cấu hình công cụ (JSON)
+Authority|Berechtigung|Quyền hạn
+Local check or edit|Lokale Prüfung oder Bearbeitung|Kiểm tra hoặc chỉnh sửa cục bộ
+Exact local commit|Exakter lokaler Commit|Commit cục bộ xác định
+External delivery|Externe Übermittlung|Gửi ra bên ngoài
+Confirm tool permission|Werkzeugberechtigung bestätigen|Xác nhận quyền công cụ
+Review tool permission|Werkzeugberechtigung prüfen|Xem lại quyền công cụ
+Execution evidence|Ausführungsnachweise|Bằng chứng thực thi
+No tool executions yet.|Noch keine Werkzeugausführungen.|Chưa có lượt thực thi công cụ.
+Check receipt|Beleg prüfen|Kiểm tra biên nhận
+Baseline|Ausgangswert|Mốc ban đầu
+Observed|Gemessen|Đã đo
+Remember this result|Ergebnis merken|Ghi nhớ kết quả
+Save the measured lesson and execution reference in workspace memory.|Messergebnis und Ausführungsverweis im Arbeitsbereich speichern.|Lưu bài học từ phép đo và mã thực thi vào bộ nhớ không gian làm việc.
+Save for this agent|Für diesen Agenten speichern|Lưu cho tác nhân này
+Share with workspace|Im Arbeitsbereich teilen|Chia sẻ với không gian làm việc
+choosing|Wählt aus|Đang chọn
+Delegated work only|Nur delegierte Aufgaben|Chỉ nhận việc được giao
+Decision lead|Entscheidungsverantwortung|Người ra quyết định
+Assigned to|Zugewiesen an|Giao cho
+idle|Wartet auf Änderungen|Đang chờ thay đổi
+exhausted|Limit erreicht|Đã hết lượt
 Comparison metric (optional)|Vergleichsgröße (optional)|Chỉ số so sánh (tùy chọn)
 Context, constraints and open questions|Kontext, Einschränkungen und offene Fragen|Bối cảnh, giới hạn và câu hỏi còn mở
 The lead assesses the objective first. Only active team members using Manual or authorized Codex and human teammates can receive assignments.|Die Leitung bewertet zuerst das Ziel. Nur aktive manuelle Agenten, zugelassene Codex-Agenten und menschliche Teammitglieder erhalten Aufgaben.|Tác nhân phụ trách đánh giá mục tiêu trước. Chỉ thành viên đang hoạt động là con người hoặc tác nhân thủ công hay Codex đã được phép mới có thể nhận nhiệm vụ.
@@ -443,6 +510,10 @@ Data and recovery|Daten und Wiederherstellung|Dữ liệu và khôi phục
 Data folder|Datenordner|Thư mục dữ liệu
 Version|Version|Phiên bản
 Run limit|Ausführungslimit|Giới hạn lượt chạy
+Increase run limit|Ausführungslimit erhöhen|Tăng giới hạn lượt chạy
+New total run limit|Neues Gesamtlimit für Ausführungen|Tổng giới hạn lượt chạy mới
+Previous runs still count. Stopped agents need a new authorization.|Bisherige Ausführungen zählen weiter. Gestoppte Agenten benötigen eine neue Freigabe.|Các lượt chạy trước vẫn được tính. Tác nhân đã dừng cần được cấp quyền lại.
+Review limit|Limit prüfen|Xem lại giới hạn
 Only Manual agents can use supervised drafting. No automatic sends.|Nur manuelle Agenten können beaufsichtigte Entwürfe nutzen. Kein automatischer Versand.|Chỉ tác nhân thủ công có thể soạn thảo có giám sát. Không tự động gửi.
 Module SHA-256|Modul-SHA-256|SHA-256 của mô-đun
 Pin the reviewed module’s lowercase SHA-256. Select its .wasm file for each authorization. No filesystem, network or tool access.|Den geprüften SHA-256-Wert des Moduls in Kleinbuchstaben festlegen. Bei jeder Freigabe die .wasm-Datei auswählen. Kein Zugriff auf Dateien, Netzwerk oder Werkzeuge.|Ghim mã SHA-256 viết thường của mô-đun đã duyệt. Chọn tệp .wasm mỗi lần cấp quyền. Không truy cập tệp, mạng hoặc công cụ.
@@ -695,6 +766,16 @@ Inbox|Posteingang|Hộp thư
 Organization|Organisation|Tổ chức
 Agents|Agenten|Tác nhân
 Skills|Fähigkeiten|Kỹ năng
+Assigned skills|Zugewiesene Fähigkeiten|Kỹ năng được giao
+The agent chooses which reviewed skills to use for each task. Preview shows the instructions shared with it.|Der Agent wählt für jede Aufgabe aus den geprüften Fähigkeiten. Die Vorschau zeigt die übermittelten Anweisungen.|Tác nhân chọn kỹ năng đã duyệt cho từng nhiệm vụ. Bản xem trước hiển thị hướng dẫn được chia sẻ.
+Review a skill in Skills before running this agent.|Prüfen Sie vor dem Start eine Fähigkeit unter Fähigkeiten.|Duyệt một kỹ năng trong mục Kỹ năng trước khi chạy tác nhân.
+Available skills|Verfügbare Fähigkeiten|Kỹ năng có sẵn
+Reported skills|Gemeldete Fähigkeiten|Kỹ năng đã báo cáo
+Not reported|Keine Angabe|Chưa báo cáo
+None|Keine|Không có
+Agent chooses|Agent wählt|Tác nhân tự chọn
+Limit this run|Diesen Lauf einschränken|Giới hạn lần chạy này
+Leave all unchecked to offer every assigned skill. Select a subset to limit this run.|Ohne Auswahl stehen alle zugewiesenen Fähigkeiten zur Verfügung. Wählen Sie eine Teilmenge für diesen Lauf.|Để trống để cho phép tất cả kỹ năng đã giao. Chọn một số kỹ năng để giới hạn lần chạy này.
 Memory|Wissen|Bộ nhớ
 Schedules|Zeitpläne|Lịch chạy
 Workflows|Abläufe|Quy trình

@@ -158,3 +158,89 @@ fn ad08_local_tickets_preserve_dirty_primary_and_reconcile() {
     );
     assert_eq!(git::inspect(&repo).unwrap()["head"], start);
 }
+
+#[test]
+fn harness_patch_checks_exact_tree_and_recovers_without_overwriting_primary() {
+    use adapters::harness::Tool;
+    use sha2::{Digest, Sha256};
+    let temp = tempfile::tempdir().unwrap();
+    let base = temp.path();
+    let repo = base.join("primary");
+    run(base, &["init", "-b", "main", "primary"]);
+    run(&repo, &["config", "--local", "user.name", "Offline"]);
+    run(
+        &repo,
+        &["config", "--local", "user.email", "offline@example.invalid"],
+    );
+    run(&repo, &["config", "--local", "core.autocrlf", "false"]);
+    fs::write(repo.join("record.md"), "one\n").unwrap();
+    run(&repo, &["add", "record.md"]);
+    run(&repo, &["commit", "-m", "fixture"]);
+    let head = git::inspect(&repo).unwrap()["head"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    fs::write(repo.join("record.md"), "preserve me").unwrap();
+    for issue in [10, 11] {
+        let tool = Tool::Patch {
+            repo: repo.clone(),
+            parent: base.to_path_buf(),
+            base: head.clone(),
+            issue,
+            file: "record.md".into(),
+            find: "one".into(),
+            contains: "two".into(),
+            commit_sha256: (issue == 11).then(|| format!("{:x}", Sha256::digest("two\n"))),
+        };
+        let pin = tool.pin().unwrap();
+        if issue == 11 {
+            assert!(
+                tool.run(&pin, "op", Some("wrong"), false, |_| true)
+                    .is_err()
+            );
+        }
+        let receipt = tool
+            .run(&pin, "op", Some("two"), false, |n| n == 1)
+            .unwrap();
+        assert_eq!((receipt.baseline, receipt.observed), (Some(0), 1));
+        assert_eq!(receipt.receipt.contains("commit"), issue == 11);
+        assert!(tool.run(&pin, "op", Some("two"), false, |_| true).is_err());
+        let recovered = tool.run(&pin, "op", Some("two"), true, |_| true).unwrap();
+        assert_eq!(receipt.receipt, recovered.receipt);
+        assert_eq!(
+            fs::read_to_string(repo.join("record.md")).unwrap(),
+            "preserve me"
+        );
+    }
+}
+
+#[test]
+fn pinned_check_bridge_reconciles_exact_output_without_accepting_drift() {
+    use adapters::{harness::Tool, tools};
+    let temp = tempfile::tempdir().unwrap();
+    let cases = temp.path().join("test report.json");
+    fs::write(
+        &cases,
+        r#"[{"actual":2,"expected":2},{"actual":false,"expected":true}]"#,
+    )
+    .unwrap();
+    let exe = Path::new(env!("CARGO_BIN_EXE_agentdesk-check"));
+    let tool = Tool::Bridge {
+        executable: exe.into(),
+        sha256: tools::digest(exe).unwrap(),
+        capability: "test".into(),
+        target: cases.to_str().unwrap().into(),
+        artifact: tools::digest(&cases).unwrap(),
+    };
+    let pin = tool.pin().unwrap();
+    let result = tool.run(&pin, "operation", None, false, |_| true).unwrap();
+    assert_eq!(result.observed, 1);
+    let lookup = tool.run(&pin, "operation", None, true, |_| true).unwrap();
+    assert_eq!(lookup.receipt, result.receipt);
+    fs::write(&cases, "[]").unwrap();
+    assert!(tool.run(&pin, "operation", None, true, |_| true).is_err());
+    assert!(
+        tool.run("wrong", "operation", None, false, |_| true)
+            .is_err()
+    );
+}

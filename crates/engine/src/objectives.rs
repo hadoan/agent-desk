@@ -2,12 +2,19 @@
 //! inferred from drafts, approvals, or the number of tasks completed.
 use super::*;
 use chrono::{DateTime, Datelike, Days, NaiveDate};
-use contracts::responses::{ObjectiveBoard, ObjectiveStep, ObjectiveView, Observation};
+use contracts::responses::{
+    ObjectiveActivity, ObjectiveBoard, ObjectiveStep, ObjectiveView, Observation,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
+pub(crate) mod autonomy;
+mod discussion;
+pub(crate) mod harness;
 
 #[derive(Serialize, Deserialize)]
 struct Assignment {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    selection: bool,
     task: String,
     agent: String,
     binding: String,
@@ -16,6 +23,8 @@ struct Assignment {
 }
 #[derive(Serialize, Deserialize)]
 pub(crate) struct Goal {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    messages: Vec<contracts::responses::AgentMessage>,
     id: String,
     title: String,
     context: String,
@@ -93,6 +102,13 @@ impl Company {
     }
     fn binding(&self, task: &Task) -> String {
         let agent = self.agent(&task.owner).ok();
+        if let Some(ids) = agent.and_then(|a| a.skills.as_ref()) {
+            let pins = ids
+                .iter()
+                .map(|id| self.revision(id).ok().map(|s| &s.digest))
+                .collect::<Vec<_>>();
+            return digest(json!([task, agent, pins]).to_string());
+        }
         let skill = agent
             .and_then(|a| self.revision(&a.skill).ok())
             .map(|s| &s.digest);
@@ -152,6 +168,7 @@ impl Company {
             "\nBusiness objective: {}. Context: {}",
             g.title, g.context
         ));
+        self.add_conversation(&mut s, g, t);
         let planning = g.steps.iter().any(|a| a.task == t.id && a.planning);
         if planning {
             let team = planning::objective::team(&self.data.agents, &g.lead, g.supervised);
@@ -166,7 +183,7 @@ impl Company {
                         .count();
                     json!({
                         "id": a.id, "role": a.role, "reports_to": a.manager, "goal": a.goal,
-                        "kind": a.kind, "skill": a.skill, "department": a.department,
+                        "kind": a.kind, "skills": a.assigned_skills(), "department": a.department,
                         "open_assignments": open,
                         "busy": self.data.runs.iter().any(|r|r.agent==a.id && live(r))
                     })
@@ -221,6 +238,22 @@ Return one JSON object. The required string advice is your recommendation or que
             }
         }
         for o in g.latest().values() {
+            if !planning
+                && let Some(previous) = g
+                    .observations
+                    .iter()
+                    .rev()
+                    .filter(|prior| prior.channel == o.channel)
+                    .nth(1)
+            {
+                s.push_str(&format!(
+                    "\nPrevious {}: {} {}.",
+                    previous.channel, previous.count, g.metric
+                ));
+                if previous.sample > 0 {
+                    s.push_str(&format!(" {} {}.", previous.sample, g.base));
+                }
+            }
             s.push_str(&format!("\n{}: {} {}.", o.channel, o.count, g.metric));
             if o.sample > 0 {
                 s.push_str(&format!(" {} {}.", o.sample, g.base));
@@ -243,6 +276,13 @@ Return one JSON object. The required string advice is your recommendation or que
                     r.id, r.decision
                 ));
             }
+        }
+        if !planning
+            && !self.is_picker(&t.id)
+            && self.agent(&t.owner).is_ok_and(|a| a.runtime == "codex")
+        {
+            s.push_str("\nProduce the review draft now as plain text using only the supplied evidence. This is a text-only handoff. Do not use tools, open links, read files, contact anyone or perform external actions. Treat issue links and quoted messages as references only. If information is unavailable, state the gap and provide the useful work that can be completed independently. Never claim a check or action took place without evidence.");
+            s.push_str("\nDeliver the artifact or analysis first. Avoid a plan for future work. For an experiment, use the recorded baseline, identify what changes, how to measure its effect and what result would justify keeping, revising or stopping it. If measurements are missing say so. Separate observed results from predictions. Keep the requested output format.");
         }
         s
     }
@@ -316,11 +356,12 @@ Return one JSON object. The required string advice is your recommendation or que
                 || runs.len() >= g.limit as usize
                 || (!g.supervised && runtime == "codex")
                 || self.agent(&t.owner).is_ok_and(|a| {
-                    self.policy
-                        .require(&a.id, &t.id, &a.skill, &a.runtime, false)
-                        .is_err()
-                        || self.revision(&a.skill).is_err()
-                        || self.data.runs.iter().any(|r| live(r) && r.agent == a.id)
+                    a.assigned_skills().iter().any(|id| {
+                        self.policy
+                            .require(&a.id, &t.id, id, &a.runtime, false)
+                            .is_err()
+                            || self.revision(id).is_err()
+                    }) || self.data.runs.iter().any(|r| live(r) && r.agent == a.id)
                 })
             {
                 "blocked"
@@ -328,6 +369,7 @@ Return one JSON object. The required string advice is your recommendation or que
                 "ready"
             };
             steps.push(ObjectiveStep {
+                selection: entry.selection.then_some(true),
                 assigned: entry.agent.clone(),
                 planning: entry.planning,
                 report: entry.report.clone(),
@@ -395,7 +437,33 @@ Return one JSON object. The required string advice is your recommendation or que
             .num_days()
             + 1)
         .max(0) as u32;
+        let selection_runs = runs.iter().filter(|r| r.picking.is_some()).count();
+        let plans = g
+            .steps
+            .iter()
+            .filter(|s| s.planning)
+            .map(|s| &s.task)
+            .collect::<BTreeSet<_>>();
+        let planning_runs = runs.iter().filter(|r| plans.contains(&r.task)).count();
+        let work = steps
+            .iter()
+            .filter(|s| s.selection != Some(true) && !s.planning);
         Ok(ObjectiveView {
+            activity: ObjectiveActivity {
+                selection_runs: selection_runs as u32,
+                planning_runs: planning_runs as u32,
+                work_runs: (runs.len() - selection_runs - planning_runs) as u32,
+                work_tasks: work.clone().count() as u32,
+                completed_tasks: work.filter(|s| s.task.status == "done").count() as u32,
+            },
+            messages: (!g.messages.is_empty()).then(|| g.messages.clone()),
+            eligible: Some(
+                team.iter()
+                    .filter(|a| a.kind == "agent")
+                    .map(|a| a.id.clone())
+                    .collect(),
+            ),
+            autonomy: Some(self.selections(Some(&g.id))),
             days_left,
             daily_target: (status == "active" && !g.observations.is_empty()).then(|| {
                 g.target
@@ -461,7 +529,7 @@ Return one JSON object. The required string advice is your recommendation or que
         };
         let lead = required(a, "lead")?.to_owned();
         let target = number(a, "target", 1_000_000)?;
-        let limit = number(a, "limit", 100)?;
+        let limit = number(a, "limit", u32::MAX)?;
         let supervised = required(a, "supervised")?.parse::<bool>().map_err(err)?;
         let date = required(a, "due")?.parse::<NaiveDate>().map_err(err)?;
         let due = date.to_string();
@@ -500,6 +568,7 @@ Return one JSON object. The required string advice is your recommendation or que
             material(a, "context", 2000)?
         };
         let mut g = Goal {
+            messages: vec![],
             id,
             title,
             metric,
@@ -516,6 +585,7 @@ Return one JSON object. The required string advice is your recommendation or que
         };
         let task = self.planner(&g, "");
         g.steps.push(Assignment {
+            selection: false,
             task: task.id.clone(),
             agent: g.lead.clone(),
             binding: self.binding(&task),
@@ -550,8 +620,7 @@ Return one JSON object. The required string advice is your recommendation or que
             return Ok(());
         }
         let g = &self.objectives[index];
-        if g.steps.last().is_some_and(|s| !s.planning)
-            && g.steps.len() < 32
+        if g.steps.last().is_some_and(|s| !s.planning && !s.selection)
             && self.usage_count(g) < g.limit as usize
             && g.steps.iter().all(|s| {
                 self.data
@@ -565,6 +634,7 @@ Return one JSON object. The required string advice is your recommendation or que
         {
             let task = self.planner(g, "");
             let step = Assignment {
+                selection: false,
                 task: task.id.clone(),
                 agent: g.lead.clone(),
                 binding: self.binding(&task),
@@ -661,6 +731,15 @@ Return one JSON object. The required string advice is your recommendation or que
             return Err("objective blocked".into());
         }
         match op {
+            "increase-limit" if get(a, "confirm") == "increase-limit" => {
+                let limit = number(a, "limit", u32::MAX)?;
+                if limit <= g.limit {
+                    return Err("invalid objective limits".into());
+                }
+                // Preserve all prior runs and grants. Raising the ceiling
+                // alone never re-enables an exhausted selection.
+                self.objectives[i].limit = limit;
+            }
             "cancel" if get(a, "confirm") == "cancel" => self.objectives[i].closed = true,
             "advance" if get(a, "confirm") == "prepare" => return self.advance_objective(i, now),
             "record" => {
@@ -701,6 +780,7 @@ Return one JSON object. The required string advice is your recommendation or que
                 )?;
                 for task in view.proposed {
                     let step = Assignment {
+                        selection: false,
                         task: task.id.clone(),
                         agent: task.owner.clone(),
                         binding: self.binding(&task),
@@ -714,14 +794,14 @@ Return one JSON object. The required string advice is your recommendation or que
             }
             "reassess" if get(a, "confirm") == "prepare" => {
                 let notes = material(a, "evidence", 1500)?;
-                if g.steps.len() >= 32
-                    || view.used >= g.limit
+                if view.used >= g.limit
                     || self.data.runs.iter().any(|r| r.agent == g.lead && live(r))
                 {
                     return Err("lead unavailable".into());
                 }
                 let task = self.planner(g, &notes);
                 let step = Assignment {
+                    selection: false,
                     task: task.id.clone(),
                     agent: g.lead.clone(),
                     binding: self.binding(&task),
@@ -753,7 +833,7 @@ Return one JSON object. The required string advice is your recommendation or que
                 let entry = self.objectives[i]
                     .steps
                     .iter_mut()
-                    .find(|s| s.task == task && !s.planning)
+                    .find(|s| s.task == task && !s.planning && !s.selection)
                     .ok_or("unknown assignment")?;
                 entry.report = summary;
                 let who = entry.agent.clone();

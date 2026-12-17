@@ -4,6 +4,18 @@ Local delivery · main · Windows x64 · 2026-12-17. The scope was ALL. This led
 
 See [current build evidence and remaining work](#codex-session-controls) at the end. Older builds are historical.
 
+## Agent execution harness
+
+The local CLI, desktop and worker use the same Rust grant checks, execution history and experiment results. Agent decisions can select tools within an objective. Verified measurements inform later decisions. Task completion requires an explicit grant and a passing test. Objective progress still requires independent observations. See the [CLI guide](../cli.md#run-the-execution-harness) and [adapter protocol](../harness.md).
+
+Offline checks cover the provider response format, authorization changes, restart, measured completion, isolated Git edits and receipt inspection. A separate disposable CLI replay passed five of six saved layout assertions. Changing the evidence put the operation on hold. Restoring the original evidence allowed inspection to resolve the same execution once and provided the measurement to the next agent decision. This replay used manual responses and saved observations. Live browser runs, publication, pull requests, analytics services and deployments require separately reviewed drivers.
+
+A separate read-only replay used a saved aggregate that fell short of its target. The worker left the task open, preserved objective progress and included the failed check in the lead's next decision. Neither replay used a paid provider or changed the source objective.
+
+The optional [read-only observation adapter](../harness.md#live-read-only-observations) supports time-bounded aggregates, a public HTTP status check and fresh Chromium navigation. Offline adapter tests cover stale and future snapshots, pause, scope drift, expiry and receipt reuse. Separate local checks used isolated workspaces to verify public navigation at two viewport sizes with blocked and substituted stylesheet responses. This does not cover authenticated submissions, real account creation or production writes.
+
+The [release dispatcher](../harness.md#long-running-release-jobs) reserves one job per pinned manifest. Its offline contract test covers duplicate requests, inspection before execution, missing and mismatched receipts, changed policy bytes and stop files. An installed workspace-specific worker must validate live authorization, perform the release, check the result and request receipt inspection. A queued job alone cannot complete a task. Deployment credentials and workspace-specific release procedures stay outside the repository.
+
 ## First verified slice
 
 Commit e9121c5 integrated the shell, commands and independent modules. Git 2.38.1.windows.1, Rust and Cargo 1.94.1 stable MSVC, VS 2022 C++ tools, Windows SDK 10.0.26100.0, WebView2 159.0.4402.55, Node 22.21.1 and pnpm 10.26.0. Tauri 2.13.1, React 19, Vite 8, SQLx 0.8.6. Use the lockfiles.
@@ -1626,3 +1638,57 @@ The rebuilt desktop retained the signed-in workspace. After one initial **Check 
 The [CLI and agent guide](../cli.md) is bundled as `agentdesk guide`. The current Rust contract exposes 120 actions, including a team call with 14 operations. Use `commands` for descriptions and fields and `schema` for single-request JSON input. The foreground worker owns registration. Desktop preferences and quit use a separate same-user channel. The [offline walkthrough](../../scripts/cli-walkthrough.ps1) checks preview, replay, dispatch, pending review and zero provider requests. Release tests also check optimized command parsing.
 
 The local release CLI and debug desktop were built separately. This change does not replace the running release desktop or its installer. Check `agentdesk host` before using existing data. An older host can report an unverified contract even at the same package version. Keep clients aligned before writing objective or usage data. Device channel tests use a synthetic handler. Live provider requests, Windows startup changes and external delivery were excluded.
+
+## Multiple skills per agent
+
+The matching Windows release CLI and desktop support [per-task skill choices](../cli.md#let-an-agent-choose-skills). The first assigned ID remains in the legacy field. The engine includes the full assignment on multi-skill profiles and pins every offered revision on each run. Manual and supervised responses may report the methods used. The result is a declaration and cannot grant tools, approve work or change an assignment. The desktop and CLI submit the same operations through the local broker. Existing single-skill records still load.
+
+Back up before upgrading all clients together. Older builds cannot read the extra fields once multi-skill profiles or runs are saved. The local release executables have been rebuilt. The earlier installer is unchanged. Tests use disposable workspaces and an offline provider fixture for a secondary skill selection. Native UI interaction and live model inference were outside this verification.
+
+## Autonomous task selection and internal messages
+
+The Windows CLI and desktop use the same Rust worker for [task selection and team conversations](../cli.md#let-agents-choose-work-and-talk-to-teammates). Each participating agent receives eligible tasks, objective evidence, its current commitments and recent messages. It can ask a teammate a question, reply, wait or choose work and skills. The worker rechecks the choice and saves the claim, messages and prepared work together. Manual decisions require a person or CLI agent. Supervised model requests still require individual confirmation.
+
+Both local release executables were rebuilt together. The installer is unchanged. Verification covered competing claims, stale choices, permissions, conversation delivery, a supervised provider fixture, CLI smoke tests and React controls. A separate local Manual trial exercised the desktop worker through the CLI broker. Native GUI interaction and live model inference remain unverified.
+
+## Codex objective teams
+
+The local owner can [authorize a Codex team](../cli.md#run-a-codex-team-on-one-objective) through the CLI. This is an exception to individual send approval for new selections and the work they initiate. New grants capture the current objective run ceiling and have no hourly expiry. The authorization is bound to the workspace, objective, agents, connections, policy, skill revisions and decision limits. The desktop displays the authorization and can stop selection. Individual drafts still require review before delivery.
+
+The installed Windows Store CLI 0.178.0-alpha.5 passed the restricted feature checks. The live decoder recognizes two pre-turn configuration warnings from the restricted profile. Unknown events, tool activity and incomplete turns still fail closed. Offline tests cover automatic drafting, two-person discussion under a tight budget, connection changes, expiration and interruption. A separate owner-authorized live CLI exercise verified two Codex decisions, a threaded reply, recorded usage and stopping at the objective limit. An earlier interrupted transmission remains uncertain. No live accounts are used by the automated suite.
+
+## Objective run limits
+
+The CLI and desktop can [raise the total run limit](../cli.md#increase-an-objectives-run-limit) for an active objective in place. The owner confirms the new total against the current fingerprint. This preserves run history, evidence, ownership and budget usage. Existing grants retain their limits and expiry. Stopped teams require fresh authorization.
+
+Codex work drafts explicitly request a text-only response based on supplied evidence. When a Codex request needs reconciliation, the engine can report a sanitized failure category in the run text. The transmission remains uncertain and the worker does not resend it.
+
+## Agent-created follow-up work
+
+An explicit [Codex team grant for creating tasks](../cli.md#let-agents-propose-their-own-follow-up-work) allows a participant to define a bounded internal task for itself when the backlog lacks suitable work. The original grant remains limited to existing tasks. The desktop indicates which active agents have this permission. Offline tests cover denied creation, duplicate titles, changes during selection, atomic local claims and pending review of the resulting draft.
+
+The runtime omits the final synthetic offline exercise from exact built-in skill snapshots for both single and multiple skills. The complete skill stays available for inspection and revision verification. Imported skills are unchanged. Existing runs retain their original inputs and need independent review if they cite a sample as a fact.
+
+## Objective capacity
+
+The planner, Rust worker and desktop now use the remaining objective run budget for agent work without imposing a separate limit on accumulated steps. Older objectives keep their existing IDs, assignments and usage. Delegation still checks whether the proposed agent runs fit. A selection reserves space for the task it may start. Workspace limits, individual authorizations, review rules and deadlines still apply.
+
+Regression tests cover an over-budget proposal that becomes eligible after an increase, delegation past step 32, autonomous selection, reassessment, dependency IDs and desktop controls with two runs remaining. See [increasing an objective's run budget](../cli.md#increase-an-objectives-run-limit).
+
+## Continuing Codex work
+
+The CLI accepts `--limit budget` for shared runs. The worker rotates participants, keeps earlier drafts pending and permits independent work until the authorized ceiling. New grants survive restart. Old timed grants retain their expiry. A later budget increase requires fresh authorization for additional runs. Agent messages use short references scoped to the inbox at selection time and preserve permanent thread IDs. Offline checks cover the budget boundary, restart after two hours, legacy expiry, changes to the budget, message quotas and reply resolution.
+
+The CLI and desktop accept objective budgets above 100 runs within the same positive 32-bit unsigned range as workspace limits. The workspace budget and each team's authorized ceiling still apply independently.
+
+An interrupted Codex request retains its transmission and original charge against the run budget. Other team members continue. Budget-mode participants can recover with a fresh independent selection. Consecutive failures stop the affected participant. Offline fixtures exercise rejected output, invalid decisions, recovery, isolation, and budget exhaustion.
+
+## Objective work and measurement
+
+The shared worker now separates the evidence that warrants a run from the full context that validates a claim. A peer message can trigger one alignment decision per participant while evidence and opportunities stay unchanged. Further messages remain available as context. Pending drafts do not trigger more experiments by themselves. A final pair of runs can fund a choice and the resulting work. The CLI and desktop report planning, selection and work separately from completed assignments and measured outcomes. See [Do, measure and align](../cli.md#do-measure-and-align).
+
+Offline tests cover a reply loop across restart, unchanged and changed measurements, review decisions, reopened tasks and work with two remaining runs. A disposable CLI exercise with ten Manual agents sending updates in a ring settled at 20 decisions with all ten agents still enabled. Changing the measured value started another decision. The earlier build was still choosing when the exercise stopped at 40 replies. These results test scheduling with scripted inputs. They do not measure business impact or provider behavior.
+
+## Objective lead decisions
+
+The optional [lead grant](../cli.md#give-the-objective-lead-decision-authority) lets the designated lead make a reversible local assignment to one authorized teammate. Recipients stay on standby without independent selection runs. The worker binds the lead, recipient, task, connection revisions and original objective ceiling. Offline fixtures cover restart, approval boundaries, revoking either party and refusing delegation through an unrelated grant. Earlier team grants retain their original scope.

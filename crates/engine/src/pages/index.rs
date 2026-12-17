@@ -106,7 +106,23 @@ impl Index {
                     created,
                     expires,
                     attempt,
+                    skill_pins,
+                    used_skills,
+                    picking,
                 } = r.as_ref();
+                if let Some(goal) = picking {
+                    self.strings(&mut ids, [goal]);
+                }
+                if let Some(pins) = skill_pins {
+                    for revision in pins.values() {
+                        self.strings(&mut ids, [revision]);
+                    }
+                }
+                if let Some(used) = used_skills {
+                    for id in used {
+                        self.strings(&mut ids, [id]);
+                    }
+                }
                 self.strings(
                     &mut ids,
                     [
@@ -366,6 +382,9 @@ mod tests {
             created: -56,
             expires: 123456,
             attempt: 7,
+            skill_pins: None,
+            used_skills: None,
+            picking: None,
         };
         let message = Message {
             id: "M-7".into(),

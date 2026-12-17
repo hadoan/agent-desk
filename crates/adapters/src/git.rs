@@ -19,7 +19,7 @@ const MAX_TOTAL_BYTES: usize = 4 * MAX_FILE_BYTES;
 /// One UTF-8 repository-relative path per line. Use literal pathspecs when
 /// passing them to Git. In particular, never accept pathspec magic, Windows
 /// drive syntax, NTFS streams, DOS devices, hidden names, or escaping links.
-fn validate_path(path: &str) -> Outcome<()> {
+pub(crate) fn validate_path(path: &str) -> Outcome<()> {
     if path.len() > 240 || path.split('/').count() > 8 {
         return Err("path exceeds 240 bytes or 8 components".into());
     }
@@ -182,7 +182,7 @@ pub(crate) fn command(root: &Path, args: &[&str]) -> Outcome<Command> {
 fn git(root: &Path, args: &[&str]) -> Outcome<String> {
     raw(root, args).map(|s| s.trim_end().to_owned())
 }
-fn raw(root: &Path, args: &[&str]) -> Outcome<String> {
+pub(crate) fn raw(root: &Path, args: &[&str]) -> Outcome<String> {
     exchange(
         &mut command(root, args)?,
         &AtomicBool::new(false),
@@ -569,6 +569,75 @@ impl Ticket {
     /// Stage only explicitly selected paths, preserving any unrelated index.
     pub fn stage(&self, file: &str) -> Outcome<String> {
         self.stage_selected(file, "").map(|(_, diff)| diff)
+    }
+
+    /// One exact edit in a newly created worktree. No glob or patch paths
+    /// are accepted from the agent. Never execute the modified source.
+    pub(crate) fn replace_once(&self, file: &str, find: &str, replacement: &str) -> Outcome<()> {
+        use std::io::Write;
+        validate_path(file)?;
+        if self.current()? != self.base || !clean(&self.worktree)? {
+            return Err("stale_target".into());
+        }
+        validate_sources(&self.worktree, &[file])?;
+        let mut options = OpenOptions::new();
+        options.read(true).write(true);
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            options.custom_flags(0x00200000).share_mode(0);
+        }
+        let mut f = options
+            .open(self.worktree.join(file))
+            .map_err(|_| "unavailable")?;
+        if !ordinary(&f)? {
+            return Err("linked file rejected".into());
+        }
+        let mut text = String::new();
+        (&mut f)
+            .take(MAX_FILE_BYTES as u64 + 1)
+            .read_to_string(&mut text)
+            .map_err(|_| "read")?;
+        if text.len() > MAX_FILE_BYTES
+            || find.is_empty()
+            || text.matches(find).count() != 1
+            || find == replacement
+        {
+            return Err("edit context changed".into());
+        }
+        let after = text.replacen(find, replacement, 1);
+        if after.len() > MAX_FILE_BYTES || !visible(&after) {
+            return Err("invalid edit".into());
+        }
+        use std::io::Seek;
+        f.rewind()
+            .and_then(|_| f.write_all(after.as_bytes()))
+            .and_then(|_| f.set_len(after.len() as u64))
+            .and_then(|_| f.sync_all())
+            .map_err(|_| "write")?;
+        Ok(())
+    }
+
+    pub(crate) fn verify_change(
+        &self,
+        file: &str,
+        expected: &str,
+    ) -> Outcome<(String, Option<String>)> {
+        validate_path(file)?;
+        validate_sources(&self.worktree, &[file])?;
+        if format!(
+            "{:x}",
+            Sha256::digest(raw(&self.worktree, &["show", &format!(":{file}")])?)
+        ) != expected
+        {
+            return Err("unexpected file".into());
+        }
+        let tree = self.tree()?;
+        if self.changed(&tree)? != [file] || self.dirty(&[file])? {
+            return Err("unexpected tree".into());
+        }
+        let head = self.reconcile(&tree)?;
+        Ok((tree, head))
     }
 
     pub fn stage_selected(&self, file: &str, previous: &str) -> Outcome<(String, String)> {

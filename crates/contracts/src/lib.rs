@@ -11,9 +11,20 @@ pub struct Agent {
     pub goal: String,
     pub runtime: String,
     pub skill: String,
+    // Full ordered assignment for multi-skill profiles. Legacy profiles use skill.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub skills: Option<Vec<String>>,
     pub status: String,
     pub kind: String,
     pub department: String,
+}
+impl Agent {
+    pub fn assigned_skills(&self) -> &[String] {
+        self.skills
+            .as_deref()
+            .unwrap_or_else(|| std::slice::from_ref(&self.skill))
+    }
 }
 #[derive(Clone, Debug, Default, Deserialize, Serialize, TS)]
 #[serde(deny_unknown_fields)]
@@ -83,6 +94,18 @@ pub struct Run {
     #[ts(type = "number")]
     pub expires: i64,
     pub attempt: u32,
+    // Exact reviewed revisions made available in a multi-skill run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub skill_pins: Option<BTreeMap<String, String>>,
+    // Reported by the agent, never inferred from the task or list of available skills.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub used_skills: Option<Vec<String>>,
+    // Internal task-selection run for this objective, never a delivery draft.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub picking: Option<String>,
 }
 #[derive(Clone, Debug, Default, Deserialize, Serialize, TS)]
 #[serde(deny_unknown_fields)]

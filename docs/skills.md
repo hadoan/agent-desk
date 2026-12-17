@@ -1,5 +1,7 @@
 # Skill packages
 
+See [multi-skill assignment and selection](cli.md#let-an-agent-choose-skills) for CLI and desktop instructions. Only reviewed revisions can be assigned. A task may restrict the available methods to a subset. Run details show both the pinned versions and the agent's own report of which methods it used. Changing an included revision invalidates affected pending work. Recheck a preview after editing an assignment. A portable workspace definition carries built-in methods only. Reimport and review local packages in the destination workspace.
+
 A skill is a set of instructions and optional supporting files. Review each revision before assignment. Its name confers no permissions. The same name can appear under multiple source identities. Always check the chosen source, exact digest, license, audience and requested tools.
 
 Package bytes are shared by digest. Source and trust belong to each skill ID and revision. Importing the same bytes from a folder or archive does not give the new ID the built-in label or another skill's approval. Earlier versions kept only one origin for identical packages. The editor displays Unknown when it cannot identify the original source. Check the original package and use a new ID if you need to establish its provenance.

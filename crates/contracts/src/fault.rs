@@ -243,6 +243,7 @@ impl From<&str> for Fault {
             | "broker reply mismatch"
             | "Invalid team response" => InvalidResponse,
             "duplicate field"
+            | "invalid skill list"
             | "expected FIELD=VALUE"
             | "unsupported command fields"
             | "Invalid team fields" => InvalidFields,

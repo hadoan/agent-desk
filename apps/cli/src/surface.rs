@@ -9,6 +9,14 @@ fn action(spec: &CommandSpec) -> Key {
 }
 const GROUPS: &[(&str, &str)] = &[
     (
+        "message",
+        "Read and send objective messages between local agents",
+    ),
+    (
+        "autonomy",
+        "Let agents choose eligible backlog tasks within an objective",
+    ),
+    (
         "objective",
         "Assess goals, delegate reviewed work and record results",
     ),
@@ -16,6 +24,9 @@ const GROUPS: &[(&str, &str)] = &[
         "provider",
         "List providers, configure agents and approve a single request",
     ),
+    ("harness", "Configure scoped tools and review authority"),
+    ("execution", "Inspect executions and reconcile receipts"),
+    ("experiment", "Compare outcomes with baselines and targets"),
     ("workflow", "Create, advance or cancel workflows"),
     ("post", "Prepare, review and reconcile publication drafts"),
     ("spend", "Manage limits, holds and confirmed charges"),
@@ -167,7 +178,13 @@ fn arguments(mut command: clap::Command, s: &CommandSpec) -> clap::Command {
         let mut arg = Arg::new(key)
             .long(key.replace('_', "-"))
             .value_name("VALUE")
-            .help(if s.required.contains(&key) {
+            .help(if key == "skills" {
+                match action(s) {
+                    Key::Agent => "Reviewed skill IDs in order, comma-separated or a JSON array. Replaces the assigned list",
+                    Key::Result => "Report the skill IDs actually used for a multi-skill run",
+                    _ => "Optional subset of assigned skill IDs. Omit to let the agent choose from all",
+                }
+            } else if s.required.contains(&key) {
                 "Required"
             } else if action(s) == Key::TeamCall {
                 "Operation-specific"
@@ -180,6 +197,7 @@ fn arguments(mut command: clap::Command, s: &CommandSpec) -> clap::Command {
         command = command.arg(arg);
     }
     match action(s) {
+        Key::ObjectiveWatch => command.arg(Arg::new("follow").long("follow").action(ArgAction::SetTrue).help("Stream changed snapshots as JSON lines until stopped or the objective closes")),
         Key::TeamCall => command.after_help(
             "Run agentdesk commands team-call for operation-specific fields. Do not supply an actor or a remote workspace.",
         ),
@@ -188,6 +206,7 @@ fn arguments(mut command: clap::Command, s: &CommandSpec) -> clap::Command {
             "report --task ID --evidence SUMMARY --confirm complete\n",
             "delegate --confirm delegate (approved assessment only)\n",
             "reassess --evidence CONTEXT --confirm prepare\n",
+            "increase-limit --limit NEW_TOTAL --confirm increase-limit (higher than current, at most 4294967295)\n",
             "advance --confirm prepare\ncancel --confirm cancel",
         )),
         a if a.desktop_only() => command.after_help("Requires the updated Windows desktop. Omit --workspace."),
@@ -311,6 +330,7 @@ fn from_matches(matches: &ArgMatches) -> Result<Cli, clap::Error> {
         }
     }
     Ok(Cli {
+        follow: action(spec) == Key::ObjectiveWatch && values.get_flag("follow"),
         workspace: matches.get_one::<String>("workspace").cloned(),
         json: matches.get_flag("json"),
         envelope: matches.get_flag("envelope"),

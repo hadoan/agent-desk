@@ -59,9 +59,10 @@ impl Company {
             .ok_or("claim task first")?;
         let agent = self.agent(&t.owner)?;
         if agent.kind != "agent"
-            || !self
-                .policy
-                .allows(&agent.id, task, &agent.skill, access::Capability::Echo)
+            || !agent.assigned_skills().iter().all(|key| {
+                self.policy
+                    .allows(&agent.id, task, key, access::Capability::Echo)
+            })
         {
             return Err("MCP echo denied".into());
         }

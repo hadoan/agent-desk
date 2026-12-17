@@ -21,6 +21,8 @@ use serde_json::json;
     )
 )]
 struct Cli {
+    #[arg(skip)]
+    follow: bool,
     #[arg(
         long,
         global = true,
@@ -137,6 +139,9 @@ enum Run {
         agent: String,
         #[arg(long)]
         task: String,
+        /// Narrow the available methods to these assigned IDs (comma-separated)
+        #[arg(long)]
+        skills: Option<String>,
     },
     /// Queue a run with a stable key. Preserve the same fields for replay
     Start {
@@ -151,6 +156,9 @@ enum Run {
         /// Refuse to start if the preview context has changed
         #[arg(long)]
         plan: Option<String>,
+        /// Repeat the skills from preview. Omit to let the agent choose from all
+        #[arg(long)]
+        skills: Option<String>,
     },
     /// Cancel an existing run
     Cancel {
@@ -256,8 +264,15 @@ async fn execute(c: Cli) -> Result<Output, Fault> {
             projection = "inbox";
             Key::State
         }
-        Run(self::Run::Preview { agent, task }) => {
+        Run(self::Run::Preview {
+            agent,
+            task,
+            skills,
+        }) => {
             fields.extend([("agent".into(), agent), ("task".into(), task)]);
+            if let Some(skills) = skills {
+                fields.insert("skills".into(), skills);
+            }
             Key::Preview
         }
         Run(self::Run::Start {
@@ -266,6 +281,7 @@ async fn execute(c: Cli) -> Result<Output, Fault> {
             runtime,
             key,
             plan,
+            skills,
         }) => {
             fields.extend([
                 ("agent".into(), agent),
@@ -275,6 +291,9 @@ async fn execute(c: Cli) -> Result<Output, Fault> {
             ]);
             if let Some(plan) = plan {
                 fields.insert("plan".into(), plan);
+            }
+            if let Some(skills) = skills {
+                fields.insert("skills".into(), skills);
             }
             Key::Start
         }
@@ -321,7 +340,32 @@ async fn execute(c: Cli) -> Result<Output, Fault> {
     if a.desktop_only() {
         return d.desktop(request).await.map(Output::Command);
     }
-    let v = d.submit(request).await?;
+    if c.follow && a == Key::ObjectiveWatch {
+        let mut previous = String::new();
+        loop {
+            let reply = Box::pin(d.submit(request.clone())).await?;
+            let Reply::ObjectiveWatch(ref goal) = reply else {
+                return Err(Fault::new(contracts::FaultCode::InvalidResponse));
+            };
+            if goal.status != "active" {
+                return Ok(Output::Command(reply));
+            }
+            let current = json!(reply).to_string();
+            if previous != current {
+                previous = current;
+                if c.envelope {
+                    println!(
+                        "{}",
+                        json!(contracts::responses::Success::new(a.name(), reply))
+                    );
+                } else {
+                    println!("{previous}")
+                }
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+        }
+    }
+    let v = Box::pin(d.submit(request)).await?;
     Ok(match (projection, v) {
         ("", reply) => Output::Command(reply),
         ("agents", Reply::State(s)) => Output::Agents(s.agents),
@@ -348,9 +392,9 @@ async fn main() {
             std::process::exit(2)
         }
     };
-    let compact = cli.json;
+    let compact = cli.json || cli.follow;
     let envelope = cli.envelope;
-    match execute(cli).await {
+    match Box::pin(execute(cli)).await {
         Ok(v) => {
             let v = if envelope {
                 let name = match &v {

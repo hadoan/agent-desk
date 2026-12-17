@@ -33,6 +33,35 @@
 .objective .objective-grid button {
   margin: 0;
 }
+.task-selection {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 12px 14px;
+}
+.task-selection > summary {
+  font-weight: 600;
+}
+.task-selection p,
+.task-selection .objective-grid {
+  margin: 10px 0 6px;
+}
+.selection-row {
+  margin-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.selection-row .actions {
+  flex-wrap: wrap;
+}
+.task-selection blockquote {
+  margin: 6px 0;
+  padding: 5px 12px;
+  border-left: 3px solid var(--teal);
+  color: var(--muted);
+}
+.task-selection textarea {
+  width: 100%;
+  resize: vertical;
+}
 .objective-progress {
   display: flex;
   align-items: center;
@@ -119,3 +148,17 @@
 .objective-brief details {
   width: 100%;
 }
+
+.harness pre {
+  padding: 10px;
+  max-height: 16rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--wash);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.harness > .actions, .harness .selection-row { padding-block: 10px; }
+.harness details > summary { cursor: pointer; overflow-wrap: anywhere; }
+.harness article { overflow-wrap: anywhere; }

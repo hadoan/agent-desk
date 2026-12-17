@@ -102,6 +102,48 @@ function Id({ record }: { record?: { id: string } }) {
     />
   );
 }
+function SkillChoices({
+  options,
+  selected,
+  change,
+  label,
+}: {
+  options: string[];
+  selected: string[];
+  change: (ids: string[]) => void;
+  label: string;
+}) {
+  const t = useText();
+  return (
+    <fieldset className="wide skill-choices">
+      <legend>
+        {t(label)} · {selected.length}
+      </legend>
+      <div>
+        {options.map((id) => {
+          const checked = selected.includes(id);
+          return (
+            <label key={id} className="check">
+              <input
+                type="checkbox"
+                checked={checked}
+                disabled={!checked && selected.length >= 32}
+                onChange={() =>
+                  change(
+                    checked
+                      ? selected.filter((x) => x !== id)
+                      : [...selected, id],
+                  )
+                }
+              />
+              <bdi>{id}</bdi>
+            </label>
+          );
+        })}
+      </div>
+    </fieldset>
+  );
+}
 function AgentEditor({
   record: a,
   s,
@@ -121,11 +163,14 @@ function AgentEditor({
   // existing binding on profile edits, but never copy it to a new agent.
   const configured = !!a?.id && a.runtime === "codex";
   const connect = !human && runtime === "codex" && !configured;
+  const [picked, setPicked] = useState<string[]>();
   const last = s.runs.filter((r) => r.agent === a?.id).at(-1);
   if (a?.id === "owner") return <Json value={a} />;
   const skills = Array.from(
     new Set(s.skills.filter((sk) => sk.reviewed).map((sk) => sk.id)),
   );
+  const assigned =
+    picked ?? a?.skills ?? (a?.skill ? [a.skill] : skills.slice(0, 1));
   return (
     <>
       {a?.id && (
@@ -151,7 +196,10 @@ function AgentEditor({
       )}
       <Submit
         save={save}
-        disabled={connect && (!probe.pin || !validModel(model))}
+        disabled={
+          (connect && (!probe.pin || !validModel(model))) ||
+          (!human && skills.length > 0 && !assigned.length)
+        }
         command={(pick) => [
           "agent",
           {
@@ -169,7 +217,9 @@ function AgentEditor({
               : {
                   kind: "agent",
                   runtime,
-                  ...pick("skill"),
+                  ...(assigned.length > 1
+                    ? { skills: JSON.stringify(assigned) }
+                    : { skill: assigned[0] ?? "" }),
                   ...(connect && {
                     codex_model: model || "default",
                     codex_sha256: probe.pin,
@@ -258,12 +308,19 @@ function AgentEditor({
                 )}
               </p>
             )}
-            <Field
-              name="skill"
-              label="Skill"
-              value={a?.skill ?? skills[0]}
+            <SkillChoices
               options={skills}
+              selected={assigned}
+              change={setPicked}
+              label="Assigned skills"
             />
+            <small className="wide">
+              {t(
+                skills.length
+                  ? "The agent chooses which reviewed skills to use for each task. Preview shows the instructions shared with it."
+                  : "Review a skill in Skills before running this agent.",
+              )}
+            </small>
           </>
         )}
         <Field name="goal" label="Goal" value={a?.goal} kind="area" />
@@ -389,15 +446,24 @@ function Work({
     s.agents.find((x) => x.kind === "agent")?.id ||
     "";
   const person = s.agents.find((x) => x.id === agent);
+  const selectionRun = s.runs.find((r) => r.task === a.id && r.picking);
+  const scope = JSON.stringify([agent, person?.skills]);
+  const [limit, setLimit] = useState<{ scope: string; ids: string[] }>();
+  const subset = limit?.scope === scope ? limit.ids : [];
+  const selection = JSON.stringify([scope, subset]);
   const [inspected, show] = useState<{
     token?: string;
+    selection: string;
     result: Responses["preview"];
   }>();
   const preview =
-    inspected?.token === s.window?.token ? inspected?.result : undefined;
+    inspected?.token === s.window?.token && inspected?.selection === selection
+      ? inspected.result
+      : undefined;
   const [error, fail] = useState<unknown>();
   const [key] = useState(() => crypto.randomUUID());
   const args = { agent, task: a.id };
+  const methods = subset.length ? { skills: JSON.stringify(subset) } : {};
   const [checking, setChecking] = useState(false);
   async function inspect() {
     if (checking) return;
@@ -407,8 +473,10 @@ function Work({
     try {
       show({
         token: s.window?.token,
+        selection,
         result: await call(workspace, "preview", {
           ...args,
+          ...methods,
           runtime: person?.runtime ?? "",
           key,
         }),
@@ -445,7 +513,7 @@ function Work({
           .join(" · ")}
       </small>
       <p>{a.criteria}</p>
-      {a.status !== "done" && (
+      {a.status !== "done" && !selectionRun && (
         <>
           <div className="actions">
             <select
@@ -490,6 +558,28 @@ function Work({
               </>
             )}
           </div>
+          {a.status === "claimed" && person?.skills && (
+            <details>
+              <summary>
+                {t("Available skills")} ·{" "}
+                {subset.length ? subset.join(", ") : t("Agent chooses")}
+              </summary>
+              <small>
+                {t(
+                  "Leave all unchecked to offer every assigned skill. Select a subset to limit this run.",
+                )}
+              </small>
+              <SkillChoices
+                label="Limit this run"
+                options={person.skills}
+                selected={subset}
+                change={(ids) => {
+                  setLimit({ scope, ids });
+                  show(undefined);
+                }}
+              />
+            </details>
+          )}
           <Alert error={error} focus />
           {preview && (
             <div className="block">
@@ -504,8 +594,11 @@ function Work({
                 )}
               </p>
               <small>
-                {t("Skill")} · {person?.skill} &nbsp; / &nbsp;{" "}
-                {t("Tool access")} · {t("No tools")}
+                {t("Skills")} ·{" "}
+                {subset.length
+                  ? subset.join(", ")
+                  : (person?.skills?.join(", ") ?? person?.skill)}{" "}
+                &nbsp; / &nbsp; {t("Tool access")} · {t("No tools")}
               </small>
               <Json value={preview.input} />
               <button
@@ -514,6 +607,7 @@ function Work({
                 onClick={() =>
                   save("start", {
                     ...args,
+                    ...methods,
                     runtime: preview.runtime,
                     plan: preview.plan,
                     key,
@@ -527,7 +621,7 @@ function Work({
           )}
         </>
       )}
-      <TaskHandoff key={a.id} s={s} task={a} save={save} />
+      {!selectionRun && <TaskHandoff key={a.id} s={s} task={a} save={save} />}
       {s.runs
         .filter((r) => r.task === a.id)
         .reverse()
@@ -537,6 +631,7 @@ function Work({
             key={r.id}
             onClick={() => open({ kind: "run", record: r })}
           >
+            {r.picking && t("Open decision") + " · "}
             {stamp(r.created)} · {t(runtimeName(r.runtime))}{" "}
             <Badge>{runStatus(r)}</Badge>
           </button>
@@ -558,6 +653,7 @@ function Result({
   const stamp = useStamp();
   const t = useText();
   const { id, fingerprint } = r;
+  const [reported, setReported] = useState<string[]>([]);
   const provider = runtimeOf(s, r);
   // Only explain known worker failures. A draft can contain the very same
   // words and must always be displayed verbatim for human review.
@@ -591,6 +687,46 @@ function Result({
       <small>
         {id} · {stamp(r.created)} · #{r.attempt}
       </small>
+      {r.picking && (
+        <div className="block">
+          <strong>
+            {t("Autonomous task selection")} · {r.picking}
+          </strong>
+          <p>
+            {t(
+              "The worker rechecks this decision before automatically claiming a task. A null task means wait. This response cannot authorize delivery.",
+            )}
+          </p>
+          {r.status === "manual" && (
+            <small>
+              {t(
+                "Return JSON with task (an offered ID or null), reason and optional skills or messages. Check Preview for eligible tasks and teammates.",
+              )}
+            </small>
+          )}
+        </div>
+      )}
+      {r.skill_pins && (
+        <div className="block">
+          <details>
+            <summary>
+              {t("Available skills")} · {Object.keys(r.skill_pins).join(", ")}
+            </summary>
+            {Object.entries(r.skill_pins).map(([skill, digest]) => (
+              <p key={skill}>
+                <bdi>{skill}</bdi> · <small>{digest}</small>
+              </p>
+            ))}
+          </details>
+          {r.status === "succeeded" && (
+            <p>
+              {t("Reported skills")} ·{" "}
+              {r.used_skills?.join(", ") ||
+                t(r.used_skills ? "None" : "Not reported")}
+            </p>
+          )}
+        </div>
+      )}
       <details open={r.status === "manual" && r.runtime !== "codex"}>
         <summary>{t("Preview")}</summary>
         <Json value={r.input} />
@@ -604,11 +740,26 @@ function Result({
       )}
       {r.status === "manual" && r.runtime !== "codex" && (
         <Submit
-          command={(pick) => ["result", { id, ...pick("text") }]}
+          command={(pick) => [
+            "result",
+            {
+              id,
+              ...pick("text"),
+              ...(reported.length ? { skills: JSON.stringify(reported) } : {}),
+            },
+          ]}
           save={save}
           label="Submit result"
         >
           <Field name="text" label="Result" kind="area" required />
+          {r.skill_pins && (
+            <SkillChoices
+              options={Object.keys(r.skill_pins)}
+              selected={reported}
+              change={setReported}
+              label="Reported skills"
+            />
+          )}
         </Submit>
       )}
       {r.status === "manual" && r.runtime === "manual" && (
@@ -957,7 +1108,10 @@ function SkillEditor({
       : t("Unknown");
   const attempts =
     s.attempts?.filter((x) => {
-      if (!a || x.skill_digest !== a.digest) return false;
+      if (!a) return false;
+      const pins = s.runs.find((r) => r.id === x.run)?.skill_pins;
+      if (pins) return pins[a.id] === a.digest;
+      if (x.skill_digest !== a.digest) return false;
       const id = s.skillBindings?.[x.run];
       return id === undefined ? unique : id === a.id;
     }) ?? [];
@@ -1212,20 +1366,29 @@ export function Editor({ panel: p, s, workspace, open, save }: Props) {
     case "task":
       return <TaskEditor record={p.record} {...{ s, save }} />;
     case "work":
-      return <Work record={p.record} {...{ workspace, s, open, save }} />;
+      return (
+        <Work
+          key={JSON.stringify([workspace, p.record.id])}
+          record={p.record}
+          {...{ workspace, s, open, save }}
+        />
+      );
     case "run": {
       const current = s.runs.find((x) => x.id === p.record.id);
       const attempts = s.attempts?.filter((x) => x.run === p.record.id) ?? [];
       const id = s.skillBindings?.[p.record.id];
-      const revision =
-        id && attempts.length
-          ? s.skills.find(
+      const revisions = current?.skill_pins
+        ? s.skills.filter(
+            (x) => x.reviewed && current.skill_pins?.[x.id] === x.digest,
+          )
+        : id && attempts.length
+          ? s.skills.filter(
               (x) =>
                 x.id === id &&
                 x.reviewed &&
                 attempts.every((y) => y.skill_digest === x.digest),
             )
-          : undefined;
+          : [];
       return (
         <>
           {attempts.map((x) => (
@@ -1257,6 +1420,7 @@ export function Editor({ panel: p, s, workspace, open, save }: Props) {
           ))}
           <Supervise {...{ s, workspace, save }} r={current ?? p.record} />
           <Result
+            key={p.record.id}
             s={s}
             workspace={workspace}
             record={
@@ -1269,10 +1433,10 @@ export function Editor({ panel: p, s, workspace, open, save }: Props) {
             }
             save={save}
           />
-          {revision &&
-            current &&
-            ["failed", "succeeded"].includes(current.status) && (
-              <details>
+          {current &&
+            ["failed", "succeeded"].includes(current.status) &&
+            revisions.map((revision) => (
+              <details key={revision.id}>
                 <summary>
                   {t("Propose skill revision")} · {revision.name}
                 </summary>
@@ -1308,7 +1472,7 @@ export function Editor({ panel: p, s, workspace, open, save }: Props) {
                   <ExpectedOutcome />
                 </Submit>
               </details>
-            )}
+            ))}
         </>
       );
     }

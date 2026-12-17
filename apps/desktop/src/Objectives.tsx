@@ -2,11 +2,14 @@ import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ArrowUpRight, Plus, Target } from "lucide-react";
 import { call, useRead, values, type CommandArgs } from "./api";
-import type { ObjectiveBoard, ObjectiveView } from "./generated";
+import type { AgentMessage, ObjectiveBoard, ObjectiveView } from "./generated";
 import type { Open } from "./navigation";
 import { useStamp, useText } from "./i18n";
 import { Alert, Badge } from "./ui";
+import Harness from "./Harness";
 import "./Objectives.css";
+
+const maxRunLimit = 2 ** 32 - 1;
 
 type Props = { workspace: string; open: Open; paused: boolean };
 type Brief = CommandArgs<"objective-preview">;
@@ -30,10 +33,16 @@ function useChange(workspace: string) {
 
 function Assignments({ goal, open }: { goal: ObjectiveView; open?: Open }) {
   const t = useText();
+  const [history, setHistory] = useState(false);
   const names = new Map(goal.steps.map((s) => [s.task.id, s.assigned]));
   return (
     <div className="assignments">
-      {goal.steps.map(
+      {goal.steps.some((step) => step.selection) && (
+        <button type="button" aria-expanded={history} onClick={() => setHistory(!history)}>
+          {history ? t("Hide selection history") : t("Show selection history")}
+        </button>
+      )}
+      {goal.steps.filter((step) => history || !step.selection).map(
         ({ task, runtime, stage, decision, report, planning }) => (
           <div key={task.id} className="assignment">
             <div>
@@ -170,7 +179,7 @@ function Creator({
           </label>
           <label>
             {t("Run limit")}
-            <input type="number" name="limit" min={1} max={100} required />
+            <input type="number" name="limit" min={1} max={maxRunLimit} required />
           </label>
           <label className="stretch check">
             <input type="checkbox" name="supervised" />
@@ -225,6 +234,315 @@ function Creator({
   );
 }
 
+function Conversation({
+  workspace,
+  goal,
+  paused,
+}: Omit<Props, "open"> & { goal: ObjectiveView }) {
+  const t = useText();
+  const stamp = useStamp();
+  const client = useQueryClient();
+  const [reply, setReply] = useState<AgentMessage>();
+  const [sender, setSender] = useState("");
+  const [body, setBody] = useState("");
+  const messages = goal.messages ?? [];
+  const team = goal.eligible ?? [];
+  const from = reply?.to ?? (team.includes(sender) ? sender : team[0]);
+  const send = useMutation({
+    mutationFn: (args: CommandArgs<"message-send">) =>
+      call(workspace, "message-send", args),
+    onSuccess: () => {
+      setBody("");
+      setReply(undefined);
+      return client.invalidateQueries({ queryKey: [workspace, "objectives"] });
+    },
+  });
+  if (!messages.length && team.length < 2) return null;
+  const writable = !paused && goal.status === "active" && team.length > 1;
+  return (
+    <details className="task-selection">
+      <summary>
+        {t("Agent conversation")} · {messages.length}
+      </summary>
+      <p>
+        {t(
+          "Internal messages give teammates context for their next decision. They do not assign work or contact anyone outside this workspace.",
+        )}
+      </p>
+      {messages.map((m) => {
+        const parent = messages.find((x) => x.id === m.reply);
+        return (
+          <article className="selection-row" key={m.id}>
+            <div className="actions">
+              <strong>
+                <bdi>{m.from}</bdi> → <bdi>{m.to}</bdi>
+              </strong>
+              <small>
+                {stamp(m.at)} · {t(m.run ? "Agent decision" : "Manual message")}
+              </small>
+              {writable && team.includes(m.from) && team.includes(m.to) && (
+                <button disabled={send.isPending} onClick={() => setReply(m)}>
+                  {t("Reply")}
+                </button>
+              )}
+            </div>
+            {parent && <blockquote>{parent.text}</blockquote>}
+            <p className="objective-advice">{m.text}</p>
+          </article>
+        );
+      })}
+      {writable && (
+        <form
+          className="objective-grid"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (send.isPending || !body.trim()) return;
+            const to = reply?.from ?? values(e.currentTarget)("to").to;
+            send.mutate({
+              objective: goal.id,
+              from,
+              to,
+              text: body,
+              ...(reply ? { reply: reply.id } : {}),
+            });
+          }}
+        >
+          {reply ? (
+            <div className="wide">
+              <p>
+                {t("Reply")} · {reply.to} → {reply.from}
+              </p>
+              <blockquote>{reply.text}</blockquote>
+              <button type="button" onClick={() => setReply(undefined)}>
+                {t("Cancel")}
+              </button>
+            </div>
+          ) : (
+            <>
+              <label>
+                {t("From agent")}
+                <select
+                  value={from}
+                  onChange={(e) => setSender(e.target.value)}
+                >
+                  {team.map((id) => (
+                    <option key={id}>{id}</option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                {t("To agent")}
+                <select name="to" key={from} required>
+                  {team
+                    .filter((id) => id !== from)
+                    .map((id) => (
+                      <option key={id}>{id}</option>
+                    ))}
+                </select>
+              </label>
+            </>
+          )}
+          <label className="wide">
+            {t("Manual message")}
+            <textarea
+              value={body}
+              onChange={(e) => setBody(e.target.value)}
+              rows={3}
+              required
+              maxLength={1200}
+              disabled={send.isPending}
+            />
+          </label>
+          <button className="primary" disabled={!body.trim() || send.isPending}>
+            {t("Send internally")}
+          </button>
+        </form>
+      )}
+      <Alert error={send.error} focus />
+    </details>
+  );
+}
+
+function TaskSelection({
+  workspace,
+  goal,
+  paused,
+  open,
+}: Props & { goal: ObjectiveView }) {
+  const t = useText();
+  const stamp = useStamp();
+  const client = useQueryClient();
+  const [confirm, setConfirm] = useState(false);
+  const change = useMutation({
+    mutationFn: (
+      args: CommandArgs<"autonomy-enable"> | CommandArgs<"autonomy-disable">,
+    ) =>
+      "limit" in args
+        ? call(workspace, "autonomy-enable", args)
+        : call(workspace, "autonomy-disable", args),
+    onSuccess: () => {
+      setConfirm(false);
+      return client.invalidateQueries({ queryKey: [workspace] });
+    },
+  });
+  const controls = goal.autonomy ?? [];
+  const available =
+    goal.eligible?.filter(
+      (id) => !controls.some((c) => c.enabled && c.agent === id),
+    ) ?? [];
+  const capacity = goal.limit - goal.used;
+  if (!controls.length && (!available.length || goal.status !== "active"))
+    return null;
+  return (
+    <details className="task-selection">
+      <summary>
+        {t("Autonomous task selection")} ·{" "}
+        {controls.filter((c) => c.enabled).length} {t("active")}
+      </summary>
+      <p>
+        {t(
+          "An idle agent can choose an open task for this objective or wait. A valid choice claims the task and prepares work automatically. Each decision and each task costs one run.",
+        )}
+      </p>
+      <small>
+        {t(
+          "Agents can respond once to new messages while the evidence stays the same. Further replies wait for new work, results or manual input. Automatic Codex requests require team authorization in the CLI.",
+        )}
+      </small>
+      {controls.map((c) => {
+        const step = goal.steps.find((s) => s.run_id === c.selection);
+        const task = goal.steps.find((s) => s.task.id === c.task);
+        return (
+          <div key={c.agent} className="selection-row">
+            <div className="actions">
+              <strong>{c.agent}</strong>
+              <Badge>{c.state === "standby" ? t("Delegated work only") : c.state}</Badge>
+              {c.enabled && c.decision_lead && (
+                <small>
+                  {t("Decision lead")} · {c.decision_lead}
+                </small>
+              )}
+              {task && c.decision_lead && task.assigned !== c.agent && (
+                <small>
+                  {t("Assigned to")} · {task.assigned}
+                </small>
+              )}
+              {c.enabled && c.can_create && <Badge>{t("May create tasks")}</Badge>}
+              {c.codex_until && (
+                <small>
+                  {c.enabled ? t("Automatic Codex until") : "Codex"}{" "}
+                  {c.enabled && stamp(c.codex_until)}
+                </small>
+              )}
+              {c.codex_budget != null && (
+                <small>
+                  {t("Codex run ceiling")} · {c.codex_budget}
+                </small>
+              )}
+              {c.state === "standby" ? null : c.until_budget ? (
+                <small>
+                  {t("Shared runs left")} · {c.remaining}
+                </small>
+              ) : (
+                <small>
+                  {t("Decisions left")} · {c.enabled ? c.remaining : 0}
+                </small>
+              )}
+            </div>
+            {c.reason && <p>{c.reason}</p>}
+            {c.state === "blocked" && !c.task && (
+              <small>
+                {t(
+                  "No claim was made. Check the decision, available tasks, permissions and limits before enabling again.",
+                )}
+              </small>
+            )}
+            <div className="actions">
+              {step && (
+                <button
+                  onClick={() => open({ kind: "work", record: step.task })}
+                >
+                  {t("Open decision")}
+                </button>
+              )}
+              {task && (
+                <button
+                  onClick={() => open({ kind: "work", record: task.task })}
+                >
+                  {t("Open task")} · {task.task.id}
+                </button>
+              )}
+              {c.enabled && (
+                <button
+                  disabled={change.isPending}
+                  onClick={() =>
+                    change.mutate({ agent: c.agent, objective: goal.id })
+                  }
+                >
+                  {t("Stop selection")}
+                </button>
+              )}
+            </div>
+          </div>
+        );
+      })}
+      {goal.status === "active" &&
+        available.length > 0 &&
+        (capacity < 2 ? (
+          <p>
+            {t(
+              "At least two remaining runs are needed to start selection.",
+            )}
+          </p>
+        ) : (
+          <form
+            className="objective-grid"
+            key={available.join()}
+            onChange={() => setConfirm(false)}
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!confirm) {
+                setConfirm(true);
+                return;
+              }
+              change.mutate({
+                objective: goal.id,
+                confirm: "select",
+                ...values(e.currentTarget)("agent", "limit"),
+              });
+            }}
+          >
+            <label>
+              {t("Selecting agent")}
+              <select name="agent" required>
+                {available.map((id) => (
+                  <option key={id} value={id}>
+                    {id}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              {t("Decision limit")}
+              <input
+                name="limit"
+                type="number"
+                defaultValue="1"
+                min="1"
+                max="32"
+                required
+              />
+            </label>
+            <button className="primary" disabled={paused || change.isPending}>
+              {t(confirm ? "Confirm automatic claims" : "Enable selection")}
+            </button>
+          </form>
+        ))}
+      <Alert error={change.error} focus />
+    </details>
+  );
+}
+
 function Goal({
   goal: g,
   workspace,
@@ -237,17 +555,22 @@ function Goal({
   const change = useChange(workspace);
   const [confirm, setConfirm] = useState("");
   const [channel, select] = useState("");
+  const [newLimit, setNewLimit] = useState("");
+  const limitKey = `increase-limit/${g.fingerprint}/${newLimit}`;
   const latest = new Map(g.observations.map((o) => [o.channel, o]));
 
   const active = g.status === "active";
   const busy = change.isPending;
-  const done = g.steps.filter((s) => s.task.status === "done").length;
+  const activity = g.activity;
   const current = latest.get(channel);
   const args = { id: g.id, fingerprint: g.fingerprint };
   const planner = g.steps.filter((s) => s.planning).at(-1);
   const reports = g.steps.filter(
     (s) =>
-      !s.planning && s.task.status === "claimed" && s.task.owner === s.assigned,
+      !s.planning &&
+      !s.selection &&
+      s.task.status === "claimed" &&
+      s.task.owner === s.assigned,
   );
   const action = (
     operation: "delegate" | "cancel" | "advance",
@@ -316,8 +639,15 @@ function Goal({
         <div>
           {t("Tasks complete")}
           <b>
-            {done} / {g.steps.length}
+            {activity.completed_tasks} / {activity.work_tasks}
           </b>
+        </div>
+        <div>
+          {t("Work runs")}
+          <b>{activity.work_runs}</b>
+          <small>{t("Task selections")} · {activity.selection_runs}</small>
+          <br />
+          <small>{t("Lead assessments")} · {activity.planning_runs}</small>
         </div>
         <div>
           {t("Run limit")}
@@ -407,6 +737,53 @@ function Goal({
                 </>
               )}
             </>
+          )}
+          {g.limit < maxRunLimit && (
+            <details>
+              <summary>{t("Increase run limit")}</summary>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (confirm !== limitKey) {
+                    setConfirm(limitKey);
+                    return;
+                  }
+                  setConfirm("");
+                  change.mutate(
+                    {
+                      ...args,
+                      operation: "increase-limit",
+                      limit: newLimit,
+                      confirm: "increase-limit",
+                    },
+                    { onSuccess: () => setNewLimit("") },
+                  );
+                }}
+              >
+                <label>
+                  {t("New total run limit")}
+                  <input
+                    type="number"
+                    required
+                    min={g.limit + 1}
+                    max={maxRunLimit}
+                    value={newLimit}
+                    onChange={(e) => {
+                      setNewLimit(e.target.value);
+                      setConfirm("");
+                    }}
+                  />
+                </label>
+                <small>
+                  {t("Previous runs still count. Stopped agents need a new authorization.")}
+                </small>
+                <button disabled={busy || paused}>
+                  {confirm === limitKey
+                    ? `${t("Confirm")} · ${g.limit} → ${newLimit}`
+                    : t("Review limit")}
+                </button>
+              </form>
+            </details>
           )}
           {g.used < g.limit && (
             <details>
@@ -562,6 +939,9 @@ function Goal({
           "Open a task to review its run. Mark it complete to prepare dependent work.",
         )}
       </small>
+      <Harness workspace={workspace} goal={g} paused={paused} />
+      <TaskSelection {...{ workspace, open, paused }} goal={g} />
+      <Conversation {...{ workspace, paused }} goal={g} />
       <Assignments goal={g} open={open} />
       {active && reports.length > 0 && (
         <details>
@@ -617,7 +997,7 @@ function Goal({
 
 export default function Objectives(props: Props) {
   const t = useText();
-  const board = useRead(props.workspace, ["objectives", {}], 15000);
+  const board = useRead(props.workspace, ["objectives", {}], 5000);
   const [creating, create] = useState<boolean>();
   if (!board.data)
     return board.error ? (

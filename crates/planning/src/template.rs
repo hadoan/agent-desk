@@ -41,6 +41,8 @@ struct Role {
     kind: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     skill: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    skills: Vec<String>,
     #[serde(default)]
     schedules: Vec<Start>,
 }
@@ -107,6 +109,7 @@ pub fn template(name: &str) -> Result<Template, String> {
             let mut demo = template("solo")?;
             demo.skills.clear();
             for a in &mut demo.agents {
+                a.skills = None;
                 a.skill = "brief".into();
             }
             Ok(demo)
@@ -196,10 +199,24 @@ impl Definition {
             }
             let human = r.kind == "human";
             let skill = if human {
-                if !r.skill.is_empty() {
+                if !r.skill.is_empty() || !r.skills.is_empty() {
                     return Err("human seats cannot run agent skills".into());
                 }
                 String::new()
+            } else if let Some(first) = r.skills.first() {
+                if (!r.skill.is_empty() && first != &r.skill)
+                    || r.skills.len() > 32
+                    || r.skills.iter().collect::<BTreeSet<_>>().len() != r.skills.len()
+                {
+                    return Err("invalid skill list".into());
+                }
+                for id in &r.skills {
+                    if id != "brief" {
+                        bundled_skill(id).ok_or("unknown built-in skill")?;
+                        skills.insert(id.clone());
+                    }
+                }
+                first.clone()
             } else if r.skill.is_empty() || r.skill == "brief" {
                 "brief".into()
             } else {
@@ -247,6 +264,7 @@ impl Definition {
                 goal: r.goal,
                 runtime: if human { "manual" } else { "demo" }.into(),
                 skill,
+                skills: (r.skills.len() > 1).then_some(r.skills),
                 status: "active".into(),
                 kind: r.kind,
                 department: r.department,
@@ -317,6 +335,14 @@ pub fn export_definition(
         .filter(|a| a.id != "owner")
         .map(|a| {
             let id = aliases[a.id.as_str()].clone();
+            let portable = a
+                .assigned_skills()
+                .iter()
+                .filter(|id| {
+                    a.kind == "agent" && (id.as_str() == "brief" || bundled_skill(id).is_some())
+                })
+                .cloned()
+                .collect::<Vec<_>>();
             Role {
                 id: id.clone(),
                 role: format!("{} {}", a.kind, id),
@@ -328,11 +354,12 @@ pub fn export_definition(
                 department: String::new(),
                 times: vec![],
                 kind: a.kind.clone(),
-                skill: if a.kind == "agent" && bundled_skill(&a.skill).is_some() {
-                    a.skill.clone()
-                } else {
-                    String::new()
-                },
+                skill: portable
+                    .first()
+                    .filter(|id| id.as_str() != "brief")
+                    .cloned()
+                    .unwrap_or_default(),
+                skills: if portable.len() > 1 { portable } else { vec![] },
                 schedules: schedules
                     .iter()
                     .filter(|s| s.agent == a.id)
@@ -388,6 +415,18 @@ pub fn export_definition(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn multi_skill_exports_only_portable_methods() {
+        let mut t = template("solo").unwrap();
+        let a = &mut t.agents[0];
+        a.skill = "local-only".into();
+        a.skills = Some(vec![a.skill.clone(), "brief".into(), "qa-plan".into()]);
+        let exported = export_template(&t.agents, &t.schedules).unwrap();
+        assert!(!exported.contains("local-only"));
+        let copy = import_template(&exported).unwrap();
+        assert_eq!(copy.agents[0].assigned_skills(), ["brief", "qa-plan"]);
+        assert!(import_template(&exported.replace("qa-plan", "local-only")).is_err());
+    }
     #[test]
     fn allowlisted_methods_cannot_be_substituted_or_bind_human_seats() {
         let src = include_str!("../../../templates/solo.json");

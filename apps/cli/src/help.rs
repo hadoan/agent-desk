@@ -4,6 +4,29 @@ use contracts::Action;
 pub(super) fn description(action: Action) -> &'static str {
     use Action::*;
     match action {
+        HarnessStatus => "Show scoped grants, execution evidence and pause state",
+        HarnessCapabilities => "List available tools for one agent",
+        HarnessPolicy => "Inspect an agent's tool grants, limits and pinned recipes",
+        HarnessGrant => {
+            "Authorize a fixed JSON recipe for future objective work. Confirm local, commit or external. Defaults to one use and no automatic completion"
+        }
+        HarnessLearn => {
+            "Save a measured result to role or shared memory after review with --confirm remember"
+        }
+        HarnessRevoke => "Revoke a tool and invalidate unstarted work with its old authorization",
+        ExecutionList => "List durable execution receipts, newest first",
+        ExecutionInspect => "Inspect one execution by ID",
+        ExecutionRecover => "Check an uncertain operation by receipt without repeating a write",
+        ExperimentList => "List measured experiments, newest first",
+        ExperimentResults => {
+            "Show baseline, observed result, target and learning for one experiment"
+        }
+        ObjectiveRun => {
+            "Wake authorized idle participants once within their current objective ceiling"
+        }
+        ObjectiveWatch => {
+            "Read a fresh objective snapshot with task, usage, evidence and decision state"
+        }
         Doctor => "Check local storage and native recovery",
         Workspaces => "List local workspaces",
         Catalog => "List providers and their supported connection modes",
@@ -16,7 +39,9 @@ pub(super) fn description(action: Action) -> &'static str {
         WorkerStop => "Stop the headless worker for the selected workspace",
         Next => "Preview upcoming starts for a schedule",
         SchedulePreview => "List schedule slots for a local date (YYYY-MM-DD)",
-        Agent => "Create or update a human or agent with its role and settings",
+        Agent => {
+            "Create or update a human or agent. Assign reviewed methods with skills (comma-separated IDs or a JSON array)"
+        }
         Task => "Create or update a task and its acceptance criteria",
         Release => "Release a task claim",
         Handoff => "Send work to another participant with context and evidence",
@@ -93,6 +118,22 @@ pub(super) fn description(action: Action) -> &'static str {
             "Group by provider, model, agent, task, day, week or month. Days can be 7, 30, 90 or all"
         }
         Objectives => "List objectives, eligible leads and UTC dates",
+        AutonomyStatus => "Inspect agent choices, reasons, remaining decisions and run IDs",
+        AutonomyCodex => {
+            "Authorize connected Codex agents (comma-separated IDs) to select, discuss and draft for one objective. Use --limit budget for continuing work within the current shared run budget or --limit 1 through 8 for a per-agent decision cap. No hourly expiry. Enables supervised mode. Plan usage applies. Pass --confirm codex-team for existing work or --confirm codex-team-create to also allow new local tasks. With --confirm codex-team-lead include the objective lead and recipients. Only the lead chooses and may assign new local drafts directly to those teammates"
+        }
+        MessageList => {
+            "Read internal conversations on one objective, optionally filtered to a participant"
+        }
+        MessageSend => {
+            "Record a manual agent message on an objective. Use --reply ID to answer a teammate"
+        }
+        AutonomyEnable => {
+            "Allow an idle agent to choose work for one objective. Set a decision limit and --confirm select. Each selection and task consumes a run"
+        }
+        AutonomyDisable => {
+            "Stop new selections and cancel a pending decision. Already claimed tasks stay assigned"
+        }
         ObjectivePreview => {
             "Preview the lead's brief with a UTC due date, run limit and --supervised true or false"
         }
@@ -100,7 +141,7 @@ pub(super) fn description(action: Action) -> &'static str {
             "Repeat the preview fields with its fingerprint and --confirm delegate to prepare only the assessment"
         }
         ObjectiveUpdate => {
-            "Record, report, delegate, reassess, advance or cancel with a fresh objective fingerprint"
+            "Record, report, delegate, reassess, advance, raise the run limit or cancel with a fresh objective fingerprint"
         }
         SpendPreview => "Preview reconciliation against a statement",
         SpendReconcile => "Apply the confirmed statement reconciliation",

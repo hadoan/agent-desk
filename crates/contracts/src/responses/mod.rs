@@ -38,9 +38,110 @@ pub struct ObjectiveBoard {
     pub sunday: String,
     pub objectives: Vec<ObjectiveView>,
 }
+#[derive(Clone, Debug, Default, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct Autonomy {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub decision_lead: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub can_create: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "number")]
+    pub codex_until: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub codex_budget: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub until_budget: Option<bool>,
+    pub objective: String,
+    pub agent: String,
+    pub enabled: bool,
+    pub remaining: u32,
+    pub state: String,
+    pub reason: String,
+    pub selection: String,
+    pub task: String,
+    pub run: String,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct AgentMessage {
+    pub id: String,
+    pub from: String,
+    pub to: String,
+    pub text: String,
+    pub reply: String,
+    pub run: String,
+    #[ts(type = "number")]
+    pub at: i64,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct HarnessGrantView {
+    pub id: String,
+    pub agent: String,
+    pub objective: String,
+    pub description: String,
+    pub capability: String,
+    pub recipe: String,
+    pub remaining: u32,
+    pub complete: bool,
+    pub active: bool,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct ExecutionRecord {
+    pub id: String,
+    pub run: String,
+    pub task: String,
+    pub agent: String,
+    pub objective: String,
+    pub tool: String,
+    pub capability: String,
+    pub status: String,
+    pub hypothesis: String,
+    pub metric: String,
+    pub baseline: String,
+    pub observed: String,
+    pub expected: String,
+    pub evidence: String,
+    pub lesson: String,
+    pub completed: bool,
+    #[ts(type = "number")]
+    pub at: i64,
+}
+#[derive(Debug, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct HarnessView {
+    pub paused: bool,
+    pub grants: Vec<HarnessGrantView>,
+    pub executions: Vec<ExecutionRecord>,
+}
+#[derive(Debug, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct ObjectiveActivity {
+    pub selection_runs: u32,
+    pub planning_runs: u32,
+    pub work_runs: u32,
+    pub work_tasks: u32,
+    pub completed_tasks: u32,
+}
 #[derive(Debug, Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
 pub struct ObjectiveView {
+    pub activity: ObjectiveActivity,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub messages: Option<Vec<AgentMessage>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub eligible: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub autonomy: Option<Vec<Autonomy>>,
     pub base: String,
     pub days_left: u32,
     #[serde(deserialize_with = "Option::deserialize")]
@@ -70,6 +171,9 @@ pub struct ObjectiveView {
 #[derive(Debug, Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
 pub struct ObjectiveStep {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub selection: Option<bool>,
     pub assigned: String,
     pub planning: bool,
     pub report: String,
@@ -164,6 +268,9 @@ pub struct Preview {
     pub input: String,
     pub runtime: String,
     pub plan: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub skill_pins: Option<std::collections::BTreeMap<String, String>>,
 }
 #[derive(Debug, Deserialize, Serialize, TS)]
 #[serde(deny_unknown_fields)]
@@ -478,6 +585,25 @@ replies! {
     SpendView => SpendView,
     UsageReport => UsageReport,
     Objectives => ObjectiveBoard,
+    HarnessStatus => HarnessView,
+    HarnessPolicy => Vec<HarnessGrantView>,
+    HarnessCapabilities => Vec<HarnessGrantView>,
+    HarnessGrant => Ack,
+    HarnessLearn => Ack,
+    HarnessRevoke => Ack,
+    ExecutionList => Vec<ExecutionRecord>,
+    ExecutionInspect => ExecutionRecord,
+    ExecutionRecover => ExecutionRecord,
+    ExperimentList => Vec<ExecutionRecord>,
+    ExperimentResults => ExecutionRecord,
+    ObjectiveRun => Ack,
+    ObjectiveWatch => ObjectiveView,
+    AutonomyStatus => Vec<Autonomy>,
+    AutonomyEnable => Ack,
+    AutonomyCodex => Ack,
+    AutonomyDisable => Ack,
+    MessageList => Vec<AgentMessage>,
+    MessageSend => Receipt,
     ObjectivePreview => ObjectiveView,
     ObjectiveLaunch => Ack,
     ObjectiveUpdate => Ack,
@@ -519,6 +645,12 @@ pub(super) fn declarations() -> String {
         BillingMatch::decl(),
         BillingReview::decl(),
         ObjectiveBoard::decl(),
+        Autonomy::decl(),
+        AgentMessage::decl(),
+        HarnessGrantView::decl(),
+        ExecutionRecord::decl(),
+        HarnessView::decl(),
+        ObjectiveActivity::decl(),
         ObjectiveView::decl(),
         ObjectiveStep::decl(),
         Observation::decl(),
@@ -562,6 +694,7 @@ pub enum TickStatus {
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TickOutcome {
+    Selection,
     Busy,
     Idle,
     Paused,

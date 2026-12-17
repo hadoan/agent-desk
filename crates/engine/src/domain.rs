@@ -25,6 +25,10 @@ fn check(ok: bool, msg: &str) -> Answer<()> {
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Company {
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub autonomy: BTreeMap<String, crate::objectives::autonomy::Enrollment>,
+    #[serde(skip_serializing_if = "crate::harness::Harness::empty")]
+    pub harness: crate::harness::Harness,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub objectives: Vec<crate::objectives::Goal>,
     pub review_dates: Args,
@@ -73,15 +77,16 @@ fn workflow_access<'a>(
 ) -> impl Fn(&str, &str, &str) -> bool + 'a {
     move |actor, task, run| {
         state.agents.iter().any(|a| {
-            a.id == actor
-                && a.status == "active"
-                && (actor != "owner" || a.kind == "human")
-                && policy.allows(
-                    actor,
-                    task,
-                    bindings.get(run).unwrap_or(&a.skill),
-                    access::Capability::Approve,
-                )
+            a.id == actor && a.status == "active" && (actor != "owner" || a.kind == "human") && {
+                let id = bindings.get(run).unwrap_or(&a.skill);
+                let allowed =
+                    |key: &String| policy.allows(actor, task, key, access::Capability::Approve);
+                state
+                    .runs
+                    .iter()
+                    .find(|r| r.id == run)
+                    .map_or_else(|| allowed(id), |r| skill_set::run_ids(r, id).all(allowed))
+            }
         })
     }
 }
@@ -148,6 +153,7 @@ impl Company {
                 check(matches!(kind.as_str(), "human" | "agent"), "invalid seat")?;
                 if member.kind != kind {
                     member.kind = kind;
+                    member.skills = None;
                     member.runtime = "manual".into();
                     member.skill = if member.kind == "agent" {
                         "brief".into()
@@ -344,7 +350,9 @@ impl Company {
         self.worker = None;
         self.board.freeze();
         self.freeze_objectives();
+        self.clear_selection(None);
         self.engineering.freeze();
+        self.harness.freeze();
         self.grants.clear();
         self.connections.clear();
         for agent in &mut self.data.agents {
@@ -363,7 +371,61 @@ impl Company {
         }
         Ok(())
     }
-    fn request(&mut self, a: &Args, time: i64, preview: bool) -> Answer {
+    pub(crate) fn selected_notes(
+        &self,
+        agent: &Agent,
+        task: &str,
+        skills: &[&str],
+        time: i64,
+    ) -> (Vec<&Note>, BTreeMap<String, u32>) {
+        let mut selected = self
+            .data
+            .notes
+            .iter()
+            .rev()
+            .filter(|n| {
+                n.status == "active"
+                    && n.scope != "private"
+                    && !self.note_due(&n.id, time)
+                    && (n.scope == "shared" || n.scope == agent.id)
+                    && !memory::sensitive_note(n)
+            })
+            .filter(|n| {
+                skills.iter().all(|skill| {
+                    self.policy.allows(
+                        &agent.id,
+                        task,
+                        skill,
+                        if n.scope == "shared" {
+                            access::Capability::Shared
+                        } else {
+                            access::Capability::Role
+                        },
+                    )
+                })
+            })
+            .collect::<Vec<_>>();
+        selected.sort_by_key(|n| !n.pinned);
+        selected.truncate(8);
+        let context = selected
+            .iter()
+            .map(|n| {
+                (
+                    n.id.clone(),
+                    self.note_versions.get(&n.id).copied().unwrap_or_default(),
+                )
+            })
+            .collect();
+        (selected, context)
+    }
+
+    pub(crate) fn request(
+        &mut self,
+        a: &Args,
+        time: i64,
+        preview: bool,
+        selection: Option<(&str, &str)>,
+    ) -> Answer {
         let agent = self.agent(required(a, "agent")?)?;
         let task = self
             .data
@@ -394,68 +456,51 @@ impl Company {
             agent.kind == "agent" && (get(a, "runtime").is_empty() || get(a, "runtime") == runtime),
             "runtime mismatch",
         )?;
-        let skill = self.revision(&agent.skill)?;
+        let methods = self.methods(a)?;
+        let skill = methods[0];
         let scheduled = get(a, "key").starts_with("schedule:");
         self.objective_start(task, time, scheduled)?;
-        self.policy
-            .require(&agent.id, &task.id, &agent.skill, runtime, scheduled)?;
-        let mut selected = self
-            .data
-            .notes
-            .iter()
-            .rev()
-            .filter(|n| {
-                n.status == "active"
-                    && n.scope != "private"
-                    && !self.note_due(&n.id, time)
-                    && (n.scope == "shared" || n.scope == agent.id)
-                    && !memory::sensitive_note(n)
-            })
-            .filter(|n| {
-                self.policy.allows(
-                    &agent.id,
-                    &task.id,
-                    &agent.skill,
-                    if n.scope == "shared" {
-                        access::Capability::Shared
-                    } else {
-                        access::Capability::Role
-                    },
-                )
-            })
-            .collect::<Vec<_>>();
-        selected.sort_by_key(|n| !n.pinned);
-        let context = selected
-            .iter()
-            .take(8)
-            .map(|n| {
-                (
-                    n.id.clone(),
-                    self.note_versions.get(&n.id).copied().unwrap_or_default(),
-                )
-            })
-            .collect();
+        if self.is_picker(&task.id) != selection.is_some() {
+            return Err("objective blocked".into());
+        }
+        for method in &methods {
+            self.policy
+                .require(&agent.id, &task.id, &method.id, runtime, scheduled)?;
+        }
+        let skills: Vec<_> = methods.iter().map(|s| s.id.as_str()).collect();
+        let (selected, context) = self.selected_notes(agent, &task.id, &skills, time);
         let notes = selected
             .into_iter()
-            .take(8)
             .map(|n| format!("{}: {}", n.source, n.text))
             .collect::<Vec<_>>()
             .join("\n");
         let mut input = format!(
-            "{} · {}\n{}\n{}\n{}\nRevision {}\n{}",
+            "{} · {}\n{}\n{}\n{}\n{}",
             agent.role,
             agent.goal,
             task.title,
             task.criteria,
-            skill.text,
-            skill.digest,
+            skill_set::instructions(&methods)?,
             notes.chars().take(4000).collect::<String>()
         );
         input.push('\n');
         input.push_str(&planning::manager_evidence(&self.data, &agent.id, time));
         input.push_str(&self.objective_context(task));
+        if let Some((_, brief)) = selection {
+            input.push_str(brief);
+        }
+        let tools = self.offer_tools(agent, task, &mut input);
+        if methods.len() > 1 {
+            skill_set::report_instruction(&mut input);
+        }
+        let skill_pins = agent.skills.is_some().then(|| {
+            methods
+                .iter()
+                .map(|s| (s.id.clone(), s.digest.clone()))
+                .collect::<BTreeMap<_, _>>()
+        });
         check(input.len() <= 60000, "context exceeds limit")?;
-        let plan = if runtime == "codex" {
+        let mut plan = if runtime == "codex" {
             let binding = self.codex_binding(&agent.id)?;
             if self.ledger.view(time)["configured"] != false {
                 return Err("unknown provider cost cannot satisfy a hard budget".into());
@@ -467,8 +512,15 @@ impl Company {
         } else {
             digest(json!([self.workspace, agent, task, skill.digest, input]).to_string())
         };
+        if let Some(pins) = &skill_pins {
+            plan = digest(json!([plan, pins]).to_string());
+        }
         if preview {
-            return Ok(json!({"input":input,"runtime":runtime,"plan":plan}));
+            let mut view = json!({"input":input,"runtime":runtime,"plan":plan});
+            if let Some(pins) = skill_pins {
+                view["skill_pins"] = json!(pins);
+            }
+            return Ok(view);
         }
         check(
             a.get("plan").is_none_or(|x| *x == plan),
@@ -497,10 +549,12 @@ impl Company {
             id: id.clone(),
             agent: agent.id.clone(),
             task: task.id.clone(),
+            skill_pins,
+            picking: selection.map(|(goal, _)| goal.to_owned()),
             input,
             runtime: runtime.clone(),
-            // The first Codex attempt is the explicitly authorized send.
-            // A timer must never start it or produce a synthetic answer.
+            // Only a single-send approval or a matching objective grant
+            // can dispatch this run. The offline worker must skip it.
             status: if runtime == "codex" {
                 "manual"
             } else {
@@ -517,7 +571,7 @@ impl Company {
             ..Default::default()
         };
         let pin = skill.digest.clone();
-        let binding = agent.skill.clone();
+        let binding = skill.id.clone();
         self.context_notes.insert(id.clone(), context);
         self.bindings.insert(id.clone(), binding);
         if scheduled {
@@ -533,6 +587,15 @@ impl Company {
             required(a, "key")?.into(),
             (digest(json!(a).to_string()), id.clone()),
         );
+        if !tools.is_empty() {
+            self.harness.pending.insert(
+                run.id.clone(),
+                crate::harness::Pending {
+                    tools,
+                    issuer: None,
+                },
+            );
+        }
         self.data.runs.push(run);
         Ok(json!({"id":id}))
     }
@@ -632,6 +695,7 @@ impl Company {
                     self.connections.remove(id);
                 }
                 if get(a, "status") != "active" {
+                    self.clear_selection(Some(id));
                     self.board.revoke(id);
                     self.invalidate_reviewer(id);
                     self.clear_slots(id);
@@ -665,9 +729,7 @@ impl Company {
                         ),
                     "unsupported runtime",
                 )?;
-                if !get(a, "skill").is_empty() {
-                    self.revision(get(a, "skill"))?;
-                }
+                let (skill, skills) = skill_set::assignment(self, a)?;
                 let x = Agent {
                     id: id.into(),
                     name: required(a, "name")?.into(),
@@ -683,11 +745,28 @@ impl Company {
                     role: f("role"),
                     goal: f("goal"),
                     department: f("department"),
-                    skill: f("skill"),
+                    skill,
+                    skills,
                     status: f("status"),
                 };
                 if let Some(old) = self.data.agents.iter_mut().find(|y| y.id == id) {
                     check(old.kind == x.kind, "identity kind immutable")?;
+                    // Dropping a method invalidates work that received its instructions.
+                    // A narrower run that never received it stays valid.
+                    for run in self.data.runs.iter_mut().filter(|run| {
+                        run.agent == id
+                            && run.receipt.is_empty()
+                            && run.skill_pins.as_ref().is_some_and(|pins| {
+                                pins.keys().any(|id| !x.assigned_skills().contains(id))
+                            })
+                    }) {
+                        if live(run) {
+                            run.status = "cancelled".into();
+                        }
+                        if matches!(run.decision.as_str(), "pending" | "approved") {
+                            run.decision = "changes".into();
+                        }
+                    }
                     *old = x;
                 } else {
                     self.data.agents.push(x)
@@ -775,6 +854,8 @@ impl Company {
             Action::PauseAll => self.data.paused = true,
             Action::Resume => self.data.paused = false,
             Action::Emergency => {
+                self.clear_selection(None);
+                self.harness.freeze();
                 self.local_slots.clear();
                 self.slot_epoch = uid();
                 self.data.paused = true;
@@ -792,7 +873,7 @@ impl Company {
                     .ok_or("invalid limit")?
             }
             Action::Preview | Action::Start => {
-                return self.request(a, time, action == Action::Preview);
+                return self.request(a, time, action == Action::Preview, None);
             }
             Action::Schedule | Action::Unschedule => {
                 required(a, "id")?;
@@ -858,7 +939,9 @@ impl Company {
                             if action == Action::Result {
                                 r.status == "manual" && r.runtime == "manual"
                             } else {
-                                r.status == "succeeded" && r.receipt.is_empty()
+                                r.status == "succeeded"
+                                    && r.receipt.is_empty()
+                                    && r.picking.is_none()
                             },
                             "not editable",
                         )?;
@@ -882,6 +965,7 @@ impl Company {
                             draft(&self.workspace, r, text, time);
                             history.fingerprint.clone_from(&r.fingerprint);
                         } else {
+                            let text = skill_set::reported(r, text, a.get("skills"))?;
                             draft(&self.workspace, r, text, time);
                         }
                     }
@@ -988,7 +1072,11 @@ pub fn draft(w: &str, r: &mut Run, text: String, time: i64) {
     r.status = "succeeded".into();
     r.text = text;
     r.expires = time + 86400;
-    r.decision = "pending".into();
+    r.decision = if r.picking.is_some() {
+        String::new()
+    } else {
+        "pending".into()
+    };
     r.fingerprint = digest(
         json!([
             "review-draft",
@@ -997,6 +1085,8 @@ pub fn draft(w: &str, r: &mut Run, text: String, time: i64) {
             r.input,
             r.destination,
             r.text,
+            r.skill_pins,
+            r.used_skills,
             r.expires,
             uid()
         ])

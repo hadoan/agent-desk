@@ -121,6 +121,9 @@ impl Desk {
         if lock.try_lock().is_err() {
             return Ok(json!("busy"));
         }
+        if self.selection_tick(w).await? {
+            return Ok(json!("selection"));
+        }
         if let Some(status) = self.idle_tick(w).await? {
             return Ok(status);
         }
@@ -221,25 +224,10 @@ impl Desk {
             return Ok(json!("idle"));
         };
         let r = &c.data.runs[i];
-        let args = Args::from([("agent".into(), r.agent.clone())]);
         let valid = c.context_valid(&r.id, time)
             && c.objective_current(&r.task, time)
-            && c.verify_source(&args).is_ok()
-            && c.agent(&r.agent).is_ok_and(|a| {
-                a.runtime == r.runtime
-                    && c.bindings.get(&r.id).is_none_or(|id| *id == a.skill)
-                    && c.policy
-                        .require(
-                            &r.agent,
-                            &r.task,
-                            &a.skill,
-                            &r.runtime,
-                            c.scheduled.contains(&r.id),
-                        )
-                        .is_ok()
-                    && c.revision(&a.skill)
-                        .is_ok_and(|s| Some(&s.digest) == c.pins.get(&r.id))
-            })
+            && c.verify_run_methods(r).is_ok()
+            && c.agent(&r.agent).is_ok_and(|a| a.runtime == r.runtime)
             && c.data
                 .tasks
                 .iter()

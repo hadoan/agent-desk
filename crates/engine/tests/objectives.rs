@@ -89,6 +89,112 @@ async fn proposal(d: &Desk, g: &Value, decision: Value) -> Answer {
     goal(d).await
 }
 #[tokio::test]
+async fn launch_accepts_a_budget_beyond_one_hundred_runs() -> Answer<()> {
+    let (_tmp, d) = setup().await;
+    let goal = launch(&d, "200").await?;
+    assert_eq!(goal["limit"], 200);
+    assert_eq!(goal["used"], 1);
+    Ok(())
+}
+#[tokio::test]
+async fn increasing_a_full_run_limit_requires_current_owner_intent_and_preserves_history()
+-> Answer<()> {
+    let (_tmp, d) = setup().await;
+    let first = launch(&d, "1").await?;
+    call(&d, "objective-update", record(&first, "a", "1")).await?;
+    let before = goal(&d).await?;
+    assert_eq!(before["used"], before["limit"]);
+    let mut args = update(&before, "increase-limit");
+    args["limit"] = json!("6");
+    assert!(call(&d, "objective-update", args.clone()).await.is_err());
+    args["confirm"] = json!("increase-limit");
+    for bad in ["0", "1", "4294967296", "-1", "bad"] {
+        args["limit"] = json!(bad);
+        assert!(call(&d, "objective-update", args.clone()).await.is_err());
+    }
+    args["limit"] = json!("200");
+    call(&d, "objective-update", args.clone()).await?;
+    let after = goal(&d).await?;
+    assert_eq!(after["limit"], 200);
+    for field in [
+        "used",
+        "id",
+        "observations",
+        "steps",
+        "progress",
+        "autonomy",
+        "usage",
+    ] {
+        assert_eq!(before[field], after[field], "{field}");
+    }
+    args["limit"] = json!("201");
+    assert!(call(&d, "objective-update", args.clone()).await.is_err());
+    call(&d, "objective-update", record(&after, "a", "5")).await?;
+    args["fingerprint"] = goal(&d).await?["fingerprint"].clone();
+    assert!(call(&d, "objective-update", args).await.is_err());
+    Ok(())
+}
+#[tokio::test]
+async fn long_objectives_use_run_budget_for_delegation_selection_and_reassessment() -> Answer<()> {
+    let (_tmp, d) = setup().await;
+    let g = launch(&d, "32").await?;
+    let work: Vec<_> = (0..32)
+        .map(|i| {
+            let after = if i == 0 {
+                vec![]
+            } else {
+                vec![format!("part-{}", i - 1)]
+            };
+            json!({"id":format!("part-{i}"), "agent":"research", "title":format!("Part {i}"),
+               "criteria":"Check evidence", "after":after})
+        })
+        .collect();
+    let g = proposal(&d, &g, json!({"advice":"Review in sequence","work":work})).await?;
+    assert_eq!(g["proposed"].as_array().unwrap().len(), 32);
+    assert_eq!(g["can_delegate"], false);
+    let mut raise = update(&g, "increase-limit");
+    raise["limit"] = json!("40");
+    raise["confirm"] = json!("increase-limit");
+    call(&d, "objective-update", raise).await?;
+    let g = goal(&d).await?;
+    assert_eq!(g["can_delegate"], true);
+    let mut delegate = update(&g, "delegate");
+    delegate["confirm"] = json!("delegate");
+    call(&d, "objective-update", delegate).await?;
+    let g = goal(&d).await?;
+    assert_eq!(g["steps"].as_array().unwrap().len(), 33);
+    assert_eq!(g["used"], 2);
+    d.tick("goals").await?;
+    call(&d, "task", json!({"id":"T","title":"Prepare comparison"})).await?;
+    call(
+        &d,
+        "autonomy-enable",
+        json!({"agent":"editor","objective":g["id"],"limit":"1","confirm":"select"}),
+    )
+    .await?;
+    assert_eq!(d.tick("goals").await?, "selection");
+    d.tick("goals").await?;
+    let pick = call(&d, "autonomy-status", json!({})).await?[0]["selection"].clone();
+    call(
+        &d,
+        "result",
+        json!({"id":pick,"text":json!({"task":"T","reason":"Compare data"}).to_string()}),
+    )
+    .await?;
+    assert_eq!(d.tick("goals").await?, "selection");
+    let g = goal(&d).await?;
+    assert_eq!(g["steps"][34]["task"]["id"], "T");
+    assert_eq!(g["used"], 4);
+    let mut next = update(&g, "reassess");
+    next["confirm"] = json!("prepare");
+    next["evidence"] = json!("A new comparison is available");
+    call(&d, "objective-update", next).await?;
+    let g = goal(&d).await?;
+    assert_eq!(g["steps"][35]["planning"], true);
+    assert_eq!(g["used"], 5);
+    Ok(())
+}
+#[tokio::test]
 async fn reviewed_proposal_drives_assignments_and_shared_results_in_large_workspace() -> Answer<()>
 {
     let (tmp, d) = setup().await;

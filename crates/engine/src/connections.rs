@@ -159,21 +159,13 @@ impl Company {
         {
             return Err("manual run invalidated".into());
         }
-        self.authorize_result(r, contracts::Action::Result)?;
-        let agent = self.agent(&r.agent)?;
-        if !self.policy.allows(
-            &r.agent,
-            &r.task,
-            &agent.skill,
-            access::Capability::Supervised,
-        ) {
+        self.verify_run_methods(r)?;
+        let binding = self.bindings.get(id).ok_or("skill binding changed")?;
+        if !skill_set::run_ids(r, binding).all(|key| {
+            self.policy
+                .allows(&r.agent, &r.task, key, access::Capability::Supervised)
+        }) {
             return Err("supervised drafting disabled".into());
-        }
-        self.verify_source(&Args::from([("agent".into(), r.agent.clone())]))?;
-        if self.pins.get(id) != Some(&self.revision(&agent.skill)?.digest)
-            || self.bindings.get(id) != Some(&agent.skill)
-        {
-            return Err("skill binding changed".into());
         }
         let connection = self
             .connections
@@ -274,6 +266,29 @@ impl Company {
     }
 }
 impl Desk {
+    pub(crate) async fn prepare_autonomous(&self, state: &Company, id: &str) -> Answer<Dispatch> {
+        state.autonomous_preview(id, (self.clock)())?;
+        let run = state
+            .data
+            .runs
+            .iter()
+            .find(|r| r.id == id)
+            .ok_or("unknown run")?;
+        let binding = state.codex_binding(&run.agent)?;
+        let permit = SLOTS.try_acquire().map_err(|_| "restricted host busy")?;
+        let pin = binding.sha256.as_deref().ok_or("codex unavailable")?;
+        let codex = self
+            .prepare_codex(&state.workspace, pin, &binding.model)
+            .await?;
+        let preview = state.autonomous_preview(id, (self.clock)())?;
+        Ok(Dispatch {
+            id: id.into(),
+            preview,
+            scheduled: false,
+            guest: Some((permit, Runner::Codex(codex))),
+        })
+    }
+
     pub(crate) async fn supervise(
         &self,
         w: &str,
@@ -351,6 +366,10 @@ impl Desk {
             guest,
             scheduled,
         } = dispatch;
+        let autonomous = preview.get("autonomous").is_some();
+        if autonomous {
+            state.autonomous_preview(&id, (self.clock)())?;
+        }
         // A local CLI can make a remote request. Preserve uncertainty if
         // interrupted, even if the operating system killed its process.
         let local = matches!(&guest, Some((_, Runner::Native(_) | Runner::Portable(_))));
@@ -410,10 +429,18 @@ impl Desk {
             &mut state,
             if scheduled {
                 "local-slot-consumed"
+            } else if autonomous {
+                "autonomy-codex-sent"
             } else {
                 "supervised-authorized"
             },
-            if scheduled { "scheduler" } else { "owner" },
+            if scheduled {
+                "scheduler"
+            } else if autonomous {
+                "worker"
+            } else {
+                "owner"
+            },
             time,
         )
         .await?;
@@ -523,7 +550,9 @@ impl Desk {
                 }
                 match &result {
                     Ok(output) if valid && now < time + 105 => {
-                        draft(w, r, output.text.clone(), now);
+                        let text = skill_set::reported(r, output.text.clone(), None)
+                            .unwrap_or_else(|_| output.text.clone());
+                        draft(w, r, text, now);
 
                         let _ = attempt.finish(now, execution::Outcome::Succeeded);
                         state.transmissions.get_mut(&id).unwrap()["outcome"] = json!("draft");
@@ -541,6 +570,32 @@ impl Desk {
                     }
                     _ => {
                         r.status = "needs_reconciliation".into();
+                        // Keep provider output and stderr out of the failure
+                        // record. A failed local read cannot prove non-delivery.
+                        if connection.provider == CODEX {
+                            r.text = match result.as_ref().err().map(String::as_str) {
+                                Some("codex tool event") => {
+                                    "Codex returned a tool event in a text-only turn."
+                                }
+                                Some("codex turn failed") => "Codex reported a turn failure.",
+                                Some("codex response too large") => {
+                                    "Codex exceeded the response size limit."
+                                }
+                                Some("codex incomplete turn") => {
+                                    "The Codex stream ended before completion."
+                                }
+                                Some("invalid Codex response") => {
+                                    "Unexpected Codex event or response format."
+                                }
+                                Some("invalid draft") => {
+                                    "The draft failed the sensitive content check."
+                                }
+                                Some("timeout") => "Codex exceeded the time limit.",
+                                Some(_) => "The Codex process was interrupted.",
+                                None => "The request context expired or changed during the turn.",
+                            }
+                            .into();
+                        }
                         let _ = attempt.finish(now, execution::Outcome::Interrupted);
                     }
                 }
@@ -554,9 +609,9 @@ impl Desk {
                 }
             }
         });
-        if scheduled {
+        if scheduled || autonomous {
             job.await.map_err(err)?;
-            return Ok(json!("scheduled"));
+            return Ok(json!(if autonomous { "selection" } else { "scheduled" }));
         }
         Ok(json!({"id":run_id,"status":"supervising"}))
     }
@@ -642,12 +697,14 @@ impl Company {
             .ok_or("pin a local module first")?;
         if agent.runtime != "manual"
             || connection.provider != ISOLATED
-            || !self.policy.allows(
-                &agent.id,
-                &schedule.task,
-                &agent.skill,
-                access::Capability::Supervised,
-            )
+            || !agent.assigned_skills().iter().all(|key| {
+                self.policy.allows(
+                    &agent.id,
+                    &schedule.task,
+                    key,
+                    access::Capability::Supervised,
+                )
+            })
         {
             return Err("only permitted local modules can use this slot".into());
         }

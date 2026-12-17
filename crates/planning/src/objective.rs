@@ -59,10 +59,7 @@ pub fn proposal(
     due: &str,
 ) -> Option<(String, Vec<Task>)> {
     let response: Decision = serde_json::from_str(raw).ok()?;
-    if response.advice.trim().is_empty()
-        || response.advice.len() > 4096
-        || response.work.len() + offset > 32
-    {
+    if response.advice.trim().is_empty() || response.advice.len() > 4096 {
         return None;
     }
     let mut by_key = BTreeMap::<String, String>::new();
@@ -88,7 +85,8 @@ pub fn proposal(
             .map(|id| by_key.get(id).cloned())
             .collect::<Option<Vec<_>>>()?
             .join(",");
-        let id = format!("{}-{}", goal, offset + tasks.len() + 1);
+        let sequence = offset.checked_add(tasks.len())?.checked_add(1)?;
+        let id = format!("{goal}-{sequence}");
         by_key.insert(w.id, id.clone());
         tasks.push(Task {
             id,
@@ -123,6 +121,10 @@ mod tests {
         let (_, tasks) = parse(&p).unwrap();
         assert_eq!(tasks.len(), 2);
         assert_eq!(tasks[1].dependencies, tasks[0].id);
+        let (_, later) = proposal(&p.to_string(), &team, "obj-1", 42, "2027-01-01").unwrap();
+        assert_eq!(later[0].id, "obj-1-43");
+        assert_eq!(later[1].dependencies, later[0].id);
+        assert!(proposal(&p.to_string(), &team, "obj-1", usize::MAX, "2027-01-01").is_none());
         assert!(
             parse(&json!({"advice":"Ask the owner for a baseline."}))
                 .unwrap()

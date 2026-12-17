@@ -10,7 +10,7 @@ Agent Desk is CLI-first. Start with the [CLI and agent guide](docs/cli.md) to co
 
 **Proposed license** · [Apache-2.0](LICENSE.candidate). This local candidate awaits owner approval and redistribution review.
 
-**Providers.** Use `agentdesk provider list` to discover integrations. See [Codex with ChatGPT sign-in](docs/providers.md#codex-with-chatgpt-sign-in), [Claude API](docs/providers.md#claude-api-on-windows) and [usage and spending](docs/spend.md). Review the exact input before each send.
+**Providers.** Use `agentdesk provider list` to discover integrations. See [Codex with ChatGPT sign-in](docs/providers.md#codex-with-chatgpt-sign-in), [Claude API](docs/providers.md#claude-api-on-windows) and [usage and spending](docs/spend.md). Review each send individually or authorize a [bounded Codex team](docs/cli.md#run-a-codex-team-on-one-objective).
 
 Upgrading to 0.1.24? Follow the [schema 12 upgrade steps](docs/guide.md#upgrade-an-existing-desk-to-0124) before opening existing data.
 
@@ -30,6 +30,12 @@ pwsh -NoProfile -File scripts/cli-walkthrough.ps1 -Cli $desk
 To install the local build on your Cargo PATH, use `cargo install --locked --path apps/cli`. For existing data, run `& $desk host` first. If compatible, run `& $desk workspaces` and use the exact slug with `--workspace SLUG brief`. Keep all clients on matching builds.
 
 **Agent integration.** Pipe a single JSON object into `agentdesk --json --envelope request`. Pin the workspace in the argument vector. Use `commands NAME` to discover fields and `schema NAME` to validate input shape. The [agent guide](docs/cli.md#connect-a-controlling-agent) includes Python and PowerShell examples, approval boundaries, replay rules and error handling. Read it offline with `& $desk guide | ConvertFrom-Json`.
+
+**Multiple skills per agent.** [Assign reviewed methods](docs/cli.md#let-an-agent-choose-skills) in the desktop or with `agent set --skills`. Let the agent choose per task or limit a run to a subset. Inspect the exact revisions offered and which skills the agent reported using.
+
+**Autonomous task selection.** [Let agents choose backlog work and discuss evidence](docs/cli.md#let-agents-choose-work-and-talk-to-teammates) within a specific objective. Use `autonomy status` for current decisions and `message list --objective ID` for the conversation. Selection is opt-in. The engine validates and saves the task claim and work run together.
+
+**Execution harness.** [Grant tools and review experiments](docs/cli.md#run-the-execution-harness) from the CLI or **Objectives → Execution harness**. Agents can select an authorized operation, check its result and use the evidence in later decisions. See [tool adapters](docs/harness.md) for local worktrees, saved test results and external integrations.
 
 ## Optional Windows desktop
 

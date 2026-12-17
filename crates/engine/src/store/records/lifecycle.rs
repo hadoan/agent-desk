@@ -446,6 +446,16 @@ impl Desk {
             return Ok(None);
         }
         let (mut root, ..) = validate(&mut tx, w, &body, &raw).await?;
+        // Backlog tasks retain their original IDs when attached to a goal.
+        // Their run caps and completion hooks need the entire objective history.
+        if root.get("objectives").is_some()
+            && matches!(
+                mode,
+                RunRead::Start(..) | RunRead::Task(Action::Complete, _)
+            )
+        {
+            return Ok(None);
+        }
         // Resolve the first due schedule in the same snapshot used for its
         // budget, replay key, active runs, manager evidence and task.
         let mut scheduled = None;

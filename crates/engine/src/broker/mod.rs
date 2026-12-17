@@ -133,6 +133,25 @@ fn allowed(action: Action) -> bool {
             | Action::SpendView
             | Action::UsageReport
             | Action::Objectives
+            | Action::HarnessStatus
+            | Action::HarnessPolicy
+            | Action::HarnessCapabilities
+            | Action::HarnessGrant
+            | Action::HarnessLearn
+            | Action::HarnessRevoke
+            | Action::ExecutionList
+            | Action::ExecutionInspect
+            | Action::ExecutionRecover
+            | Action::ExperimentList
+            | Action::ExperimentResults
+            | Action::ObjectiveRun
+            | Action::ObjectiveWatch
+            | Action::AutonomyStatus
+            | Action::MessageList
+            | Action::MessageSend
+            | Action::AutonomyEnable
+            | Action::AutonomyCodex
+            | Action::AutonomyDisable
             | Action::ObjectivePreview
             | Action::ObjectiveLaunch
             | Action::ObjectiveUpdate
@@ -424,7 +443,13 @@ impl Local {
             identity::verify(&pipe, false, &self.user).map_err(|_| "broker identity rejected")?;
             let pending = Pending::for_operation(&op);
             let id = uid();
-            return timeout(Duration::from_secs(30), async {
+            // A standalone worker tick may wait for one bounded Codex turn.
+            let deadline = if matches!(op, Operation::Tick(_) | Operation::TickAll) {
+                120
+            } else {
+                30
+            };
+            return timeout(Duration::from_secs(deadline), async {
                 write(
                     &mut pipe,
                     Frame {

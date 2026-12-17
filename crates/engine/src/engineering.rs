@@ -242,9 +242,11 @@ impl Desk {
         if company.workspace != w
             || company.data.paused
             || company.agent("owner")?.kind != "human"
-            || !company
-                .policy
-                .allows(&member.id, task, &member.skill, access::Capability::Git)
+            || !member.assigned_skills().iter().all(|key| {
+                company
+                    .policy
+                    .allows(&member.id, task, key, access::Capability::Git)
+            })
         {
             return Err("workspace paused or approval restricted".into());
         }

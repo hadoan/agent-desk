@@ -847,6 +847,36 @@ fieldset {
 .wide {
   grid-column: 1/-1;
 }
+.skill-choices {
+  margin: 8px 0;
+  padding: 8px 12px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.skill-choices legend {
+  padding-inline: 5px;
+  font-weight: 600;
+}
+.skill-choices > div {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
+  gap: 5px;
+  max-height: 220px;
+  overflow: auto;
+}
+.skill-choices label.check {
+  display: flex;
+  align-items: center;
+  padding: 6px;
+  gap: 8px;
+  border-radius: 6px;
+  margin: 0;
+  cursor: pointer;
+}
+.skill-choices label:has(:checked) {
+  background: var(--pale);
+  color: var(--ink);
+}
 .actions,
 .check,
 .card form button {

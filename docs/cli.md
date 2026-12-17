@@ -138,6 +138,28 @@ Start using the reviewed Manual preview and a fresh key, then let a worker prepa
 
 Review the current text, destination and fingerprint via `reviews`. A human decision uses `decide` with the reviewed `id`, `fingerprint` and `decision`. If a draft changes, review it again. Approval leaves the draft in Agent Desk. Record real delivery evidence with `receipt` only after a separate handoff has occurred. Complete the task with `complete` when its acceptance criteria are met.
 
+### Let an agent choose skills
+
+Each agent can have up to 32 distinct reviewed skills. In the desktop, open **Agents**, edit the agent and check **Assigned skills**. In the CLI, supply the whole list with `agent set --skills`. The workspace stores the first ID in the legacy `skill` field. Multiple assignments also appear as an ordered `skills` array. Read an agent's current profile before replacing it.
+
+Continue the offline lab above with its Manual lead and claimed W1 task. This example only edits that lab agent and previews two choices.
+
+```powershell
+& $desk @w skill list | ConvertFrom-Json | Where-Object reviewed | Select-Object id, description
+& $desk @w agent set --id lead --name Lead --manager owner --kind agent --status active --runtime manual --skills 'brief,engineering-delivery'
+$auto = & $desk @w run preview --agent lead --task W1 | ConvertFrom-Json
+if ($LASTEXITCODE) { throw 'Check the assignment and task claim' }
+$auto.skill_pins
+$auto.input
+& $desk @w run preview --agent lead --task W1 --skills brief
+```
+
+By default, the engine offers the agent the reviewed instructions for all assigned skills in one input. The agent chooses what fits the task and can combine methods or use none. The task title, department and skill names never select a method automatically. A Manual run waits for the person or agent processing the handoff. A connected model still requires approval of the exact request. No extra model call is made for selection.
+
+To keep instructions out of a particular request, choose **Available skills** on the claimed task and check only the methods to include. A CLI agent can inspect the reviewed descriptions first, then pass the same `--skills` subset to both `run preview` and `run start` with the returned plan. In JSON requests, `skills` is a string such as `"brief,engineering-delivery"` or a JSON array encoded as a string. Every included skill must pass policy checks. Reduce the subset if the combined input exceeds 60,000 bytes.
+
+The preview and run expose `skill_pins` for multi-skill profiles, mapping available IDs to exact revisions. For a multi-method input the agent can start its response with a line such as `Skills used: ["engineering-delivery"]`, then write the draft or objective JSON on the next line. Agent Desk removes a valid declaration from the draft. In Manual mode you can also check **Reported skills** or use `result --id RUN --text "Draft" --skills engineering-delivery`. The run's `used_skills` list records the agent's declaration. An empty list means no method was used. A missing list means use was unreported. Neither grants new permissions.
+
 ### Coordinate an objective
 
 Select an eligible lead from `objective list`. The lead can ask for more information, recommend stopping, or propose work for people and agents in the actual organization. The following example previews an assessment in the same isolated lab. Replace the example facts with verified context for a real objective.
@@ -166,6 +188,239 @@ $launch | ConvertTo-Json -Compress | & $desk @w objective launch --stdin
 2. Review and approve the current assessment separately. Read `objective list` again. Every `objective update` requires the current objective `id`, `fingerprint` and `operation`. The objective fingerprint differs from the draft fingerprint.
 3. Choose `delegate` to accept reviewed assignments. Use `advance` to prepare ready tasks, `report` to share evidence and complete an assignment, or `reassess` to request a new assessment. Check `objective update --help` for each confirmation. Stop when a decision or evidence is missing.
 4. Use `record` with a stable `channel`, cumulative `count` and `evidence`. Optional `sample` gives a denominator. A new observation replaces that channel's count. Deduplicate across sources. Task completion never counts as a signup. Use `cancel` to stop the objective.
+
+### Increase an objective's run limit
+
+Use **Objectives → Increase run limit** or the owner CLI to raise the total for an active objective. The new total must exceed the current limit. Both creation and increases accept positive integers through 4,294,967,295. Previous runs, drafts, observations and messages stay in place. The number of past steps does not limit new work. The workspace monthly limit, monetary controls and deadline still apply. Authorize the team again to use the added capacity.
+
+```powershell
+$current = (& $desk @w objective list | ConvertFrom-Json).objectives |
+  Where-Object id -eq $objectiveId
+if (!$current -or $current.status -ne 'active') { throw 'Check the objective' }
+$newTotal = $current.limit + 8
+& $desk @w objective update --id $current.id --fingerprint $current.fingerprint `
+  --operation increase-limit --limit $newTotal --confirm increase-limit
+if ($LASTEXITCODE) { throw 'Refresh the objective and check the new total' }
+& $desk @w autonomy status
+```
+
+New Codex team grants capture the run ceiling when authorized. A later increase cannot expand that grant or restart stopped agents. To use the additional capacity, check current usage and issue a new [Codex team authorization](#run-a-codex-team-on-one-objective) once the previous grant has stopped.
+
+### Let agents choose work and talk to teammates
+
+Open **Objectives → Autonomous task selection** or use the following commands. Enable only the agents you want to participate. Each agent can select for one active objective at a time. This gives it authority to claim eligible local work and send short internal messages. Provider requests, deployment, external delivery and review decisions still require their usual approvals.
+
+```powershell
+& $desk @w objective list
+& $desk @w autonomy status
+# Set $objectiveId and $agentId to an active objective and an ID in its eligible list.
+& $desk @w autonomy enable --objective $objectiveId --agent $agentId --limit 2 --confirm select
+& $desk @w autonomy status
+```
+
+Keep the desktop or a foreground worker running. In an isolated shell, repeat `worker once` to move through a decision, handoff and claim. The worker considers active Manual agents and eligible Codex agents within the lead's team. It skips busy agents. An offer includes the objective, the agent's role, reviewed skills, existing work, inbox, teammates and eligible open tasks. The agent judges which work will help. There is no keyword or priority scoring. The bounded offer contains up to 100 tasks and 24,000 bytes of task summaries in workspace order. Task details may be shortened.
+
+Each decision consumes one run and each selected task consumes another. At least two free objective runs are needed to begin. The decision limit is independent of the objective and monthly run limits. Enabling selection does not authorize unattended model calls.
+
+Read the current `selection` run ID from `autonomy status`. Open the decision in the desktop or read `state --view run --record ID`. A supervised model receives the decision through the usual send-once flow. In Manual mode a person or trusted CLI agent reads the input and supplies a JSON decision through `result`. For example, an agent can ask for evidence before choosing work.
+
+```json
+{"task":null,"reason":"The report has no cutoff.","messages":[{"to":"analyst","text":"Which reporting period is complete?"}]}
+```
+
+The recipient can answer and choose a task in the same decision. Use actual IDs from the offer and conversation.
+
+```json
+{"task":"W7","reason":"The missing source is blocking the review.","skills":["brief"],"messages":[{"to":"lead","reply":"MESSAGE_ID","text":"Only the prior week is complete. I will check the gap."}]}
+```
+
+For a Manual response, pipe the decision as a string inside the result. The following assumes `$decision` is the parsed object returned by the agent.
+
+```powershell
+@{id=$selectionId; text=($decision | ConvertTo-Json -Depth 6 -Compress)} |
+  ConvertTo-Json -Compress | & $desk @w result --stdin
+& $desk @w autonomy status
+& $desk @w message list --objective $objectiveId --agent $agentId
+```
+
+The next worker check validates the exact task, dependencies, owner, objective evidence, capacity, skill list and policy. A successful claim, outgoing messages and work run are saved together. A stale or invalid selection stops without taking the task. Inspect the reason and original decision before enabling again. An idle agent waits for changed evidence, a new eligible task or a relevant message. Manual and fixed-limit participants wait for task completion after a claim. Continuing Codex participants can take remaining backlog work while a draft awaits review. The work draft follows normal review. Stop future choices with `autonomy disable --objective ID --agent AGENT`. Stopping cancels a pending decision and leaves previously claimed work in place.
+
+**Agent conversation** shows internal messages and replies on each objective. A decision may include up to three messages, each up to 1,200 UTF-8 bytes. The engine sets the sender from the decision run. Each agent sees up to ten recent messages involving it in subsequent objective inputs. The workspace owner can inspect the conversation and record a manual reply with `message send --objective ID --from AGENT --to PEER --reply MESSAGE_ID --text "…"`. Omit `--reply` to start a thread. Replies must reverse the original participants. Keep credentials and personal information out. Messages establish no task ownership, approval or measured progress.
+
+To let two agents exchange questions, enable both for the same objective. Allow at least two decisions for the agent asking a question if it should reconsider after the reply. A teammate message can wake an idle agent once while the underlying work and evidence stay the same. Further replies stay in the conversation for the next useful turn. This survives restarts. A manual message can still wake its recipient. A disabled recipient can still receive a message. Check `autonomy status` before expecting an answer. Each objective allows up to 64 manual messages. Agent messages are bounded separately by the decision count and three messages per decision. Codex receives short reply references for its current inbox. The engine resolves them to the stored IDs and validates both participants. CLI users still use the permanent IDs from `message list`.
+
+### Run a Codex team on one objective
+
+The local owner can authorize automatic Codex decisions and drafts within the objective's current run budget. New grants have no hourly cutoff. Follow [workspace sign-in](providers.md#codex-with-chatgpt-sign-in) first. Check the executable, workspace, accounts, objective and eligible backlog. Codex receives task summaries, roles, skills, applicable memory and recent internal messages. Selected work sends its own context. ChatGPT plan limits or credits apply. A configured monetary ceiling blocks this mode.
+
+Use the IDs of active agents without active runs or enabled schedules. The example uses two agent IDs and the workspace CLI default model. Binding changes each agent's normal provider. Skip the connection loop for agents already connected with the intended model and executable.
+
+```powershell
+$profileInfo = & $desk @w provider codex-status | ConvertFrom-Json
+if (!$profileInfo.available -or !$profileInfo.authenticated) { throw 'Check workspace login' }
+$team = @($firstAgentId, $secondAgentId)
+foreach ($member in $team) {
+  & $desk @w provider codex-connect --agent $member --model default --sha256 $profileInfo.sha256
+  if ($LASTEXITCODE) { throw 'Connection failed' }
+}
+& $desk @w autonomy codex --objective $objectiveId --agents ($team -join ',') --limit 2 --confirm codex-team
+& $desk @w autonomy status
+& $desk @w message list --objective $objectiveId
+& $desk @w usage-report --group agent --days 7
+```
+
+Keep the desktop or `worker start` running. The command enables supervised work on the objective and authorizes only new selection runs and their selected work for the named agents. Earlier drafts, unrelated work and calendar runs are excluded. Agents choose whom to involve, which eligible task to claim, or whether to wait. With two runs left an agent can still choose and draft a task. With one run left the worker can answer an incoming message. It skips unrequested summaries.
+
+Choose a numeric `--limit` from 1 to 8 for a per-agent decision cap. Each decision may initiate one additional draft. For continuing work, use `--limit budget` instead. Agents take turns and can consider independent work while their drafts await review. Among agents with the same number of decisions, new messages get priority. An idle agent can leave budget unused. The worker does not spend runs polling for changes.
+
+```powershell
+& $desk @w autonomy codex --objective $objectiveId --agents ($team -join ',') --limit budget --confirm codex-team-create
+& $desk @w autonomy status
+```
+
+In this mode, `codex_budget` is the authorized objective total. When `until_budget` is true, `remaining` shows the same shared runs left for each enabled agent. Never add those numbers together. The desktop displays both values under **Objectives → Autonomous task selection**. Grants issued by older versions retain their original `codex_until` timestamps.
+
+The objective deadline, completion conditions, monthly run limit and existing permissions still apply. Use **Stop selection** or `autonomy disable --objective ID --agent AGENT` for each participant to stop future selections and sends. A request already transmitted may consume credits. Inspect interrupted transmissions before granting again. Reconnecting, signing out or changing a profile invalidates its authorization. Stopping leaves the provider connection, supervised objective mode and existing task ownership in place. Drafts remain pending review. This grants no deployment, publication, customer contact or authority to record progress.
+
+### Give the objective lead decision authority
+
+Use `codex-team-lead` when one agent should choose the next experiment and assign it to a teammate without a round of individual planning. The objective's existing lead must be in the list along with at least one recipient. Every participant needs an active Codex connection. Check that the selected agents are allowed to share task descriptions and acceptance criteria. End any earlier selection for those agents before switching modes.
+
+```powershell
+$board = & $desk @w objective list | ConvertFrom-Json -Depth 80
+$goal = $board.objectives | Where-Object id -eq $objectiveId
+$team = @($goal.lead, $firstAgentId, $secondAgentId) | Select-Object -Unique
+& $desk @w autonomy codex --objective $goal.id --agents ($team -join ',') --limit budget --confirm codex-team-lead
+& $desk @w autonomy status
+```
+
+Only the lead chooses. Recipients show `standby` in the CLI and **Delegated work only** on the desktop. Both display the decision lead. Recipients spend no runs waiting. A numeric decision limit applies to the lead. In budget mode the whole group shares the original objective ceiling.
+
+The lead can wait, take an eligible task, create its own local task or give a new task to one authorized recipient. To delegate, its decision sets `task` to null, supplies `new_task` with a title and criteria, and adds a top-level `delegate` with an eligible agent ID. The recipient chooses its own skills. A message alone assigns no work. The selection and the resulting draft each cost one run. The lead's status links to that work run and the assignment shows the actual recipient.
+
+The engine rechecks both profiles, permissions and provider bindings. Each team authorization is distinct. Stopping a recipient revokes it for future handoffs. Stopping the lead ends the group. Requests already sent can still consume credits. Existing approvals, external delivery, release controls and recording measured progress remain separate. This mode does not approve any draft automatically.
+
+```powershell
+& $desk @w autonomy disable --objective $goal.id --agent $goal.lead
+```
+
+### Run the execution harness
+
+The local CLI, desktop and background worker share one Rust execution engine. A tool permission binds an objective, agent, profile, reviewed skills, policy, maximum uses and exact recipe. A tool grant by itself never requests a model response. Provider and task selection permissions remain separate. Use the existing [lead mode](#give-the-objective-lead-decision-authority) to put one agent in charge of delegating the work.
+
+#### Measure a result
+
+Start with a disposable workspace and an active objective. Replace the ID and agent below with values from `objective list`. The following example authorizes a local aggregate read. It never credits progress toward the business objective.
+
+```powershell
+$w = @('--workspace', 'lab')
+$goal = (& $desk @w objective list | ConvertFrom-Json -Depth 80).objectives[0]
+$id = $goal.id
+$agent = 'reader'
+$path = Join-Path ([IO.Path]::GetTempPath()) ("measure-" + [guid]::NewGuid() + ".json")
+[IO.File]::WriteAllText($path, '{"accepted":4}')
+$recipe = @{
+    tool = @{kind='measure'; path=$path; pointer='/accepted'}
+    metric='accepted'; comparison='gte'; target=3; baseline=1
+} | ConvertTo-Json -Compress -Depth 6
+
+& $desk @w harness grant --agent $agent --objective $id --id acceptance --description 'Check the number of accepted cases' --recipe $recipe --uses 1 --complete true --confirm local
+& $desk @w harness status --objective $id
+& $desk @w harness capabilities --agent $agent
+& $desk @w harness policy --agent $agent
+```
+
+The desktop equivalent is **Objectives → Execution harness → Authorize a tool**. Review the agent, destination, evidence test, use count and completion switch before confirming. Programs registered as bridges run with local user permissions. Authorize only trusted installations. The desktop does not need to be open if a worker is running.
+
+#### Run and observe
+
+An authorized selection can choose a task normally. For an existing idle enrollment, wake it once with `objective run`. The command does not raise an exhausted budget, renew an expired authorization or enable a stopped participant. Keep a worker or the desktop running. Use `worker once` for one transition in a disposable workspace.
+
+```powershell
+& $desk @w objective run --id $id
+& $desk @w objective watch --id $id
+& $desk @w objective watch --id $id --follow
+```
+
+The watch command returns a snapshot by default. With `--follow` it polls every two seconds and prints changed snapshots as JSON lines. Ctrl+C ends the watcher. To stop the team, disable its lead or the relevant independent agents. Revoke a particular tool with `harness revoke --id acceptance`. Grants apply to future work inputs only. Reusing an ID after revocation creates a distinct authorization. Pausing suspends dispatch. Emergency stop and restoring a backup clear tool authority.
+
+When preparing a work result the provider may choose one offered tool and return only the following JSON, or return ordinary prose for review. Selection responses use their separate protocol. The worker also accepts this work format from a Manual handoff or a supervised provider. No executable, argument list, destination, authority or receipt comes from the model.
+
+```json
+{"tool":"acceptance","hypothesis":"The revised flow will pass at least three cases"}
+```
+
+A tool request consumes one of the owner's allowed uses when reserved. The worker saves the intent before dispatch, verifies the offered revision and permissions again, and checks the measured value against the owner's rule. Passing can complete that exact assignment if `--complete true` was set. The default keeps completion manual. No check approves a draft, advances a human review gate or credits a signup. Use verified objective observations for business results.
+
+#### Inspect, recover and learn
+
+```powershell
+$rows = & $desk @w execution list --objective $id | ConvertFrom-Json
+$execution = @($rows)[0].id
+& $desk @w execution inspect --id $execution
+& $desk @w experiment list --agent $agent
+& $desk @w experiment results --id $execution
+& $desk @w harness learn --id $execution --scope shared --confirm remember
+```
+
+Experiments show the hypothesis, baseline when available, observed value, target, execution ID, evidence receipt and task completion. Denied requests appear in the execution log. The worker includes recent measured lessons and failures in later decisions for the worker and lead. To retain a verified lesson for other teams, use a role ID or `shared` as the memory scope. The saved note includes a reference and the measured result. It excludes raw adapter output and model recommendations.
+
+A failed test stays failed. After an interrupted write, the worker checks the same execution ID and does not replay the effect. If a receipt is missing, investigate the target. For a held operation with the original authorization still available, queue another receipt check with `execution recover --id ID`. Watch `execution inspect` for settlement. Interrupted model transmissions are separate from tool receipts. A tool recovery never resends a model request.
+
+If a measurement misses the target, the task remains open. A Manual participant with a claimed task waits for completion. An eligible lead can still receive the failed measurement in its next decision. If the lead has an unfinished Manual handoff, resolve that handoff first. Check `autonomy status` for the current state and `objective watch --id ID` for remaining capacity.
+
+#### Tool recipes
+
+All recipes use an integer `target`, a `metric`, comparison `eq`, `gte` or `lte`, and an optional integer `baseline`. Keep credentials and personal information out of every field. An agent sees the purpose, measurement and edit context needed to choose the tool. The owner can inspect the complete policy.
+
+| Tool kind | Owner-supplied fields in tool | Behavior |
+|---|---|---|
+| `measure` | absolute local JSON `path`, JSON `pointer` | Read a single integer from up to 64 KiB, record a digest of the input |
+| `inspect` | trusted local `repo`, immutable `base` commit, tracked `file`, literal `contains` | Measure occurrences at the pinned revision |
+| `patch` | same as inspect plus separate worktree `parent`, unused positive `issue` and unique literal `find` | Offer a single replacement, create an isolated ticket branch, stage only that file and compare occurrence counts |
+| `bridge` | absolute `executable`, `sha256`, `capability`, `target` and SHA-256 `artifact` | Send a fixed request to a trusted tool and verify its receipt |
+
+For a patch, the response also supplies `replacement` as literal text. The checkout uses the existing local ticket conventions. Review the staged worktree under `parent/ticket-ISSUE`. Only a passing check with the owner's exact resulting Git blob content SHA-256 in `commit_sha256` and `--confirm commit` permits a local commit. Without that field, use `--confirm local` and the change remains staged. The primary checkout is untouched. A literal check is a narrow experiment. Use a separate test adapter for functional acceptance. Patch and external grants are single-use.
+
+#### Provider-independent bridges
+
+For a monitored aggregate, public HTTPS health check or a fresh browser journey, see [live read-only observations](harness.md#live-read-only-observations). Each grant selects one reviewed probe. The agent chooses whether to request it.
+
+Register a vetted executable implementing the [bridge protocol](harness.md). The supported scopes are `test`, `browser`, `analytics`, `research`, `pull_request`, `release`, `rollback` and `publish`. The last four require `--confirm external` for a specific target and immutable artifact. Use the separate release and communication controls for any required approvals. Supplying a skill, issue, account name or model response never configures a live connector.
+
+### Do, measure and align
+
+- **Do**. Agents choose a deliverable they can produce immediately. An experiment should identify the uncertainty, the change to test and the result that would justify keeping, revising or stopping it. Agents can select existing tasks while reviews are pending. Producing a draft alone cannot justify inventing another task.
+- **Measure**. Use `objective update --operation record` with verified cumulative counts and a consistent channel. Agents see the latest and previous counts and any recorded denominators. A repeated count and denominator with a different timestamp or reference alone does not wake the team. No raw evidence reference is sent with these numbers. Drafts, reviews and conversations never advance the metric.
+- **Align**. Messages are optional. Share a result that changes someone’s next action or ask for a fact that blocks work. A new or changed eligible task, changed measured values, visible task completion, a review of the agent’s work, changed visible notes or manual input allow fresh consideration. A teammate claiming a task or creating an unreviewed draft does not restart the team.
+
+Compare activity with outcomes through the same objective data the desktop displays.
+
+```powershell
+$board = & $desk @w objective list | ConvertFrom-Json -Depth 80
+$goal = $board.objectives | Where-Object id -eq $objectiveId
+$goal | Select-Object progress, target, metric, used, limit
+$goal.activity
+$goal.observations | Select-Object channel, count, sample, at -Last 5
+```
+
+`selection_runs`, `planning_runs` and `work_runs` divide the consumed budget, including failed or cancelled runs. `completed_tasks` and `work_tasks` count actual assignments only. A work run can be a draft awaiting review. Use the measured objective to judge whether a change worked. In the desktop, **Show selection history** reveals the decision records.
+
+### Let agents propose their own follow-up work
+
+When existing work is blocked, the owner can explicitly allow each participating Codex agent to create a local task for itself. Use the same connection checks and IDs as above. Choose this authorization instead of the standard team grant when starting the team.
+
+```powershell
+& $desk @w autonomy codex --objective $objectiveId --agents ($team -join ',') --limit 1 --confirm codex-team-create
+& $desk @w autonomy status
+& $desk @w reviews
+```
+
+The desktop shows **May create tasks** for these active grants. The usual `codex-team` grant only permits choosing existing tasks and exchanging messages. With creation enabled, agents can consider independent work even when no eligible task exists. The agent can return `task: null` with a `new_task` object containing only `title` and `criteria`. The engine assigns an ID and the agent itself as owner. It checks for duplicate titles, changed context, authority, available skills and budget before saving the task, claim, messages and prepared run together. One decision and one draft use two runs. A new task has no external issue, branch, dependencies or delivery privileges. A final reply-only turn cannot start work.
+
+If a draft shows `needs_reconciliation`, the affected request stays on hold and can still consume credits. Teammates continue independently. In budget mode, an interrupted request or invalid decision allows one fresh selection within the existing authorization. The agent can choose other work, send an internal message or wait. A second consecutive failure blocks only that agent. An accepted idle decision or successful work draft clears the recovery state. Check `autonomy status` and Activity for the agent, run and reason. A recovery decision also consumes a run.
+
+Inspect the transmission and account before replacing the interrupted work. The worker never resends the original transmission. For a separately authorized replacement, refresh the local task with verified acceptance criteria and dated evidence, keeping its owner and other fields. Use a fresh preview and a distinct stable run key on the same task. Check the resulting draft in reviews.
 
 ### Keep a worker running
 

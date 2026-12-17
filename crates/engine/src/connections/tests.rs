@@ -14,9 +14,16 @@ fn request(action: &str, data: Value) -> Request {
     }
 }
 async fn sample() -> Answer<(tempfile::TempDir, Desk, String)> {
+    sample_for("demo").await
+}
+async fn sample_for(template: &str) -> Answer<(tempfile::TempDir, Desk, String)> {
     let dir = tempfile::tempdir().unwrap();
     let d = Desk::at(dir.path().into(), || NOW).await?;
-    d.call(request("init", json!({"template":"demo"}))).await?;
+    d.call(request("init", json!({"template":template})))
+        .await?;
+    if template == "solo" {
+        d.call(request("agent", json!({"id":"cpo","name":"Product","kind":"agent","runtime":"manual","status":"active","skills":"product-delivery,brief"}))).await?;
+    }
     let (mut c, v) = d.load(W).await?.unwrap();
     c.bind_codex("cpo", &"a".repeat(64), "default");
     c.data
@@ -43,6 +50,603 @@ async fn sample() -> Answer<(tempfile::TempDir, Desk, String)> {
             .is_err()
     );
     Ok((dir, d, id))
+}
+#[tokio::test]
+async fn supervised_model_can_choose_a_non_primary_method_without_an_extra_send() -> Answer<()> {
+    let (_tmp, d, id) = sample_for("solo").await?;
+    let (c, v) = d.load(W).await?.unwrap();
+    let approval = consent(&c, &id)?;
+    send(&d, c, v, &approval, |input, flag| {
+        assert!(input.contains("Skills used:") && input.contains("product-delivery"));
+        assert!(!input.contains("## Offline check"));
+        let mut output = complete(input, flag)?;
+        output.text = "Skills used: [\"brief\"]\nReview the calendar.".into();
+        Ok(output)
+    })
+    .await?;
+    let state = finish(&d).await?;
+    let r = &state.data.runs[0];
+    assert_eq!(r.text, "Review the calendar.");
+    assert_eq!(r.used_skills.as_ref().unwrap(), &["brief"]);
+    assert_eq!(r.skill_pins.as_ref().unwrap().len(), 2);
+    assert_eq!(r.decision, "pending");
+    assert_eq!(state.attempts.len(), 1);
+    Ok(())
+}
+async fn selection_team(limit: &str) -> Answer<(tempfile::TempDir, Desk, Value)> {
+    let (_tmp, d, id) = sample_for("solo").await?;
+    d.call(request("cancel", json!({"id":id}))).await?;
+    d.call(request("agent",json!({"id":"chief","name":"Lead","kind":"agent","runtime":"manual","status":"active","manager":"owner","skill":"brief"}))).await?;
+    let (mut c, v) = d.load(W).await?.unwrap();
+    c.data
+        .agents
+        .iter_mut()
+        .find(|a| a.id == "cpo")
+        .unwrap()
+        .manager = "chief".into();
+    d.save(W, v, &mut c, "agent", "owner", NOW).await?;
+    d.call(request(
+        "task",
+        json!({"id":"evidence","title":"Review shared calendar usage"}),
+    ))
+    .await?;
+    let board = d.call(request("objectives", json!({}))).await?;
+    let mut args = json!({"lead":"chief","target":"2","metric":"trials","due":board["sunday"],"supervised":"true","limit":limit,"title":"Confirm demand"});
+    let preview = d.call(request("objective-preview", args.clone())).await?;
+    args["fingerprint"] = preview["fingerprint"].clone();
+    args["confirm"] = json!("delegate");
+    d.call(request("objective-launch", args)).await?;
+    d.tick(W).await?;
+    Ok((_tmp, d, preview))
+}
+
+#[tokio::test]
+async fn supervised_choice_claims_and_messages_without_sending_the_followup() -> Answer<()> {
+    let (_tmp, d, preview) = selection_team("4").await?;
+    d.call(request(
+        "autonomy-enable",
+        json!({"objective":preview["id"],"agent":"cpo","limit":"1","confirm":"select"}),
+    ))
+    .await?;
+    d.tick(W).await?;
+    let (c, v) = d.load(W).await?.unwrap();
+    let choice = c.selections(None)[0].selection.clone();
+    let approval = consent(&c, &choice)?;
+    send(&d,c,v,&approval,|input,flag|{
+        assert!(input.contains("Eligible tasks"));
+        let mut output=complete(input,flag)?;
+        output.text=json!({"task":"evidence","reason":"Review usage","skills":["brief"],"messages":[{"to":"chief","text":"I will check coverage."}]}).to_string();
+        Ok(output)
+    }).await?;
+    for _ in 0..200 {
+        d.tick(W).await?;
+        let (c, _) = d.load(W).await?.unwrap();
+        let state = &c.selections(None)[0];
+        if state.state == "claimed" {
+            assert_eq!(state.task, "evidence");
+            let work = c.data.runs.iter().find(|r| r.id == state.run).unwrap();
+            assert_eq!(work.status, "manual");
+            assert_eq!(c.transmissions.len(), 1);
+            assert_eq!(
+                d.call(request("message-list", json!({"objective":preview["id"]})))
+                    .await?[0]["from"],
+                "cpo"
+            );
+            return Ok(());
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    Err("No selection".into())
+}
+async fn autonomous_turn(d: &Desk, id: &str, f: Fixture) -> Answer<()> {
+    let (c, v) = d.load(W).await?.unwrap();
+    assert!(c.autonomous_preview(id, NOW + 7200).is_ok());
+    let now = (d.clock)();
+    let preview = c.autonomous_preview(id, now)?;
+    let dispatch = Dispatch {
+        id: id.into(),
+        preview,
+        scheduled: false,
+        guest: Some((SLOTS.acquire().await.unwrap(), Runner::Fixture(f))),
+    };
+    d.dispatch_draft(W, c, v, now, dispatch).await?;
+    let (c, _) = d.load(W).await?.unwrap();
+    assert!(c.autonomous_preview(id, NOW).is_err());
+    Ok(())
+}
+
+async fn connected_team(
+    limit: &str,
+    confirm: &str,
+) -> Answer<(tempfile::TempDir, Desk, Value, String)> {
+    configured_team(limit, confirm, "1").await
+}
+
+async fn configured_team(
+    limit: &str,
+    confirm: &str,
+    decisions: &str,
+) -> Answer<(tempfile::TempDir, Desk, Value, String)> {
+    let (_tmp, d, preview) = selection_team(limit).await?;
+    let args = json!({"objective":preview["id"], "agents":"cpo,chief", "limit":decisions, "confirm":confirm});
+    // A mixed group must leave no partial grant.
+    assert!(
+        d.call(request("autonomy-codex", args.clone()))
+            .await
+            .is_err()
+    );
+    let (mut c, v) = d.load(W).await?.unwrap();
+    assert!(c.autonomy.is_empty());
+    let lead = c
+        .data
+        .runs
+        .iter()
+        .find(|r| r.agent == "chief")
+        .unwrap()
+        .id
+        .clone();
+    c.data
+        .runs
+        .iter_mut()
+        .find(|r| r.id == lead)
+        .unwrap()
+        .status = "cancelled".into();
+    c.bind_codex("chief", &"b".repeat(64), "default");
+    c.data
+        .agents
+        .iter_mut()
+        .find(|a| a.id == "chief")
+        .unwrap()
+        .runtime = CODEX.into();
+    d.save(W, v, &mut c, "codex-connect", "owner", NOW).await?;
+    d.call(request("autonomy-codex", args)).await?;
+    d.tick(W).await?;
+    Ok((_tmp, d, preview, lead))
+}
+
+#[tokio::test]
+async fn budget_mode_reconsiders_only_evidence_visible_to_the_idle_agent() -> Answer<()> {
+    let (_tmp, d, preview, _) = configured_team("6", "codex-team-create", "budget").await?;
+    d.call(request(
+        "autonomy-disable",
+        json!({"objective":preview["id"],"agent":"chief"}),
+    ))
+    .await?;
+    let (c, _) = d.load(W).await?.unwrap();
+    let first = c
+        .selections(None)
+        .into_iter()
+        .find(|s| s.agent == "cpo")
+        .unwrap()
+        .selection;
+    autonomous_turn(&d, &first, |_, _| {
+        Ok(Draft {
+            text: json!({"task":null,"reason":"Need observations"}).to_string(),
+            ..Default::default()
+        })
+    })
+    .await?;
+    d.tick(W).await?;
+    assert_eq!(d.tick(W).await?, "idle");
+    for scope in ["private", "chief"] {
+        d.call(request(
+            "note",
+            json!({"id":scope,"scope":scope,"text":"Unrelated","status":"active"}),
+        ))
+        .await?;
+        assert_eq!(d.tick(W).await?, "idle");
+    }
+    d.call(request("note",json!({"id":"product-source","scope":"cpo","text":"Relevant observation","status":"active"}))).await?;
+    assert_eq!(d.tick(W).await?, "selection");
+    let (c, _) = d.load(W).await?.unwrap();
+    let next = c
+        .selections(None)
+        .into_iter()
+        .find(|s| s.agent == "cpo")
+        .unwrap();
+    assert_eq!(next.state, "choosing");
+    assert_ne!(next.selection, first);
+    let input = &c
+        .data
+        .runs
+        .iter()
+        .find(|r| r.id == next.selection)
+        .unwrap()
+        .input;
+    assert!(input.contains("Relevant observation") && !input.contains("Unrelated"));
+    Ok(())
+}
+
+#[tokio::test]
+async fn budget_grant_survives_restart_and_stops_at_its_original_ceiling() -> Answer<()> {
+    let (dir, d, preview, _) = configured_team("4", "codex-team-create", "budget").await?;
+    drop(d);
+    let d = Desk::at(dir.path().into(), || NOW + 7200).await?;
+    let (mut c, _) = d.load(W).await?.unwrap();
+    let state = c
+        .selections(None)
+        .into_iter()
+        .find(|s| s.agent == "cpo")
+        .unwrap();
+    assert_eq!(state.codex_budget, Some(4));
+    assert_eq!(state.codex_until, None);
+    assert_eq!(state.remaining, 2);
+    assert!(c.autonomous_preview(&state.selection, NOW + 7200).is_ok());
+    // A grant persisted by an older client cannot be silently extended.
+    let mut legacy = json!(&c.autonomy["cpo"]);
+    let info = legacy["status"].as_object_mut().unwrap();
+    info.remove("codex_budget");
+    info.remove("until_budget");
+    info.insert("codex_until".into(), json!(NOW + 3600));
+    c.autonomy
+        .insert("cpo".into(), serde_json::from_value(legacy).unwrap());
+    assert!(c.autonomous_preview(&state.selection, NOW + 7200).is_err());
+    let board = d.call(request("objectives", json!({}))).await?;
+    d.call(request("objective-update",json!({"id":preview["id"],"fingerprint":board["objectives"][0]["fingerprint"],"operation":"increase-limit","limit":"9","confirm":"increase-limit"}))).await?;
+    autonomous_turn(&d, &state.selection, |_, _| {
+        Ok(Draft {
+            text: json!({"task":"evidence","reason":"Review now"}).to_string(),
+            ..Default::default()
+        })
+    })
+    .await?;
+    d.tick(W).await?;
+    let (c, _) = d.load(W).await?.unwrap();
+    let work = c
+        .selections(None)
+        .into_iter()
+        .find(|s| s.agent == "cpo")
+        .unwrap()
+        .run;
+    autonomous_turn(&d, &work, |_, _| {
+        Ok(Draft {
+            text: "Pending review".into(),
+            ..Default::default()
+        })
+    })
+    .await?;
+    d.tick(W).await?;
+    d.tick(W).await?;
+    // One unused run cannot fund a task and no teammate asked a question.
+    for _ in 0..3 {
+        d.tick(W).await?;
+    }
+    let (c, _) = d.load(W).await?.unwrap();
+    assert!(
+        c.selections(None)
+            .iter()
+            .all(|s| !s.enabled && s.remaining == 0)
+    );
+    assert_eq!(c.transmissions.len(), 2);
+    assert_eq!(
+        c.data.runs.iter().find(|r| r.id == work).unwrap().decision,
+        "pending"
+    );
+    assert_eq!(
+        d.call(request("objectives", json!({}))).await?["objectives"][0]["used"],
+        3
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn follow_up_is_opt_in_atomic_and_limited_to_local_drafts() -> Answer<()> {
+    for (mode, outcome) in [
+        ("codex-team", "forbidden"),
+        ("codex-team-create", "stale"),
+        ("codex-team-create", "duplicate"),
+        ("codex-team-create", "ok"),
+    ] {
+        let (_tmp, d, preview, _) = connected_team("4", mode).await?;
+        let (c, _) = d.load(W).await?.unwrap();
+        let selector = c
+            .selections(None)
+            .into_iter()
+            .find(|s| s.agent == "cpo")
+            .unwrap();
+        let input = &c
+            .data
+            .runs
+            .iter()
+            .find(|r| r.id == selector.selection)
+            .unwrap()
+            .input;
+        assert_eq!(input.contains("new_task"), outcome != "forbidden");
+        let before = c.data.tasks.len();
+        let answer: Fixture = if outcome == "duplicate" {
+            |_, _| {
+                Ok(Draft {text:json!({"task":null,"reason":"New task","new_task":{"title":" REVIEW  shared calendar usage ","criteria":"Check coverage."}}).to_string(), ..Default::default()})
+            }
+        } else {
+            |_, _| {
+                Ok(Draft {text:json!({"task":null,"reason":"Address missing evidence","new_task":{"title":"Map missing observations","criteria":"List independent checks for missing data."},"messages":[{"to":"chief","text":"I will map the gaps."}]}).to_string(), ..Default::default()})
+            }
+        };
+        autonomous_turn(&d, &selector.selection, answer).await?;
+        if outcome == "stale" {
+            d.call(request(
+                "task",
+                json!({"id":"evidence","title":"Changed evidence"}),
+            ))
+            .await?;
+        }
+        d.tick(W).await?;
+        let (c, _) = d.load(W).await?.unwrap();
+        let state = c
+            .selections(None)
+            .into_iter()
+            .find(|s| s.agent == "cpo")
+            .unwrap();
+        let messages = d
+            .call(request("message-list", json!({"objective":preview["id"]})))
+            .await?;
+        if outcome != "ok" {
+            assert_eq!(state.state, "blocked");
+            assert_eq!(c.data.tasks.len(), before);
+            assert_eq!(messages, json!([]));
+            continue;
+        }
+        assert_eq!(state.state, "claimed");
+        assert_eq!(messages[0]["from"], "cpo");
+        let task = c.data.tasks.iter().find(|t| t.id == state.task).unwrap();
+        assert_eq!(task.owner, "cpo");
+        assert_eq!(task.title, "Map missing observations");
+        assert!(task.link.is_empty() && task.branch.is_empty() && task.dependencies.is_empty());
+        autonomous_turn(&d, &state.run, |input, _| {
+            assert!(input.contains("List independent checks"));
+            Ok(Draft {
+                text: "Only a draft".into(),
+                ..Default::default()
+            })
+        })
+        .await?;
+        let (c, _) = d.load(W).await?.unwrap();
+        assert_eq!(
+            c.data
+                .runs
+                .iter()
+                .find(|r| r.id == state.run)
+                .unwrap()
+                .decision,
+            "pending"
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn codex_team_short_discussion_preserves_reply_and_stops_at_budget() -> Answer<()> {
+    let (_tmp, d, _, _) = connected_team("3", "codex-team").await?;
+    let (c, _) = d.load(W).await?.unwrap();
+    let id = c
+        .selections(None)
+        .into_iter()
+        .find(|s| s.agent == "cpo")
+        .unwrap()
+        .selection;
+    autonomous_turn(&d,&id,|input,_| {
+        assert!(input.contains("Review shared calendar usage") && !input.contains("two-person exchange"));
+        Ok(Draft {text:json!({"task":null,"reason":"Need review","messages":[{"to":"chief","text":"Review this approach."}]}).to_string(), ..Default::default()})
+    }).await?;
+    d.tick(W).await?;
+    d.tick(W).await?;
+    let (c, _) = d.load(W).await?.unwrap();
+    let reply = c
+        .selections(None)
+        .into_iter()
+        .find(|s| s.agent == "chief")
+        .unwrap()
+        .selection;
+    autonomous_turn(&d, &reply, |input, _| {
+        assert!(input.contains("Review this approach.") && input.contains("Final discussion turn"));
+        Err("interrupted".to_owned())
+    })
+    .await?;
+    d.tick(W).await?;
+    let (c, _) = d.load(W).await?.unwrap();
+    assert!(
+        !c.selections(None)
+            .iter()
+            .find(|s| s.agent == "chief")
+            .unwrap()
+            .enabled
+    );
+    assert_eq!(c.transmissions[&reply]["outcome"], "uncertain");
+    d.tick(W).await?;
+    assert_eq!(d.tick(W).await?, "idle");
+    Ok(())
+}
+
+#[tokio::test]
+async fn malformed_choice_recovers_once_without_replaying_messages() -> Answer<()> {
+    let (_tmp, d, preview, _) = configured_team("6", "codex-team-create", "budget").await?;
+    d.call(request(
+        "autonomy-disable",
+        json!({"objective":preview["id"],"agent":"chief"}),
+    ))
+    .await?;
+    let selection = |c: &Company| {
+        c.selections(None)
+            .into_iter()
+            .find(|s| s.agent == "cpo")
+            .unwrap()
+    };
+    let first = selection(&d.load(W).await?.unwrap().0).selection;
+    autonomous_turn(&d, &first, |_, _| {
+        Ok(Draft {
+            text: json!({"task":null,"reason":"","messages":[{"to":"chief","text":"Discard me"}]})
+                .to_string(),
+            ..Default::default()
+        })
+    })
+    .await?;
+    d.tick(W).await?;
+    d.tick(W).await?;
+    let second = selection(&d.load(W).await?.unwrap().0).selection;
+    assert_ne!(first, second);
+    autonomous_turn(&d, &second, |input, _| {
+        assert!(input.contains("Recovery decision"));
+        Ok(Draft {
+            text: json!({"task":null,"reason":"Waiting for evidence"}).to_string(),
+            ..Default::default()
+        })
+    })
+    .await?;
+    d.tick(W).await?;
+    let (c, _) = d.load(W).await?.unwrap();
+    assert_eq!(selection(&c).state, "idle");
+    assert_eq!(c.transmissions.len(), 2);
+    assert_eq!(
+        d.call(request("message-list", json!({"objective":preview["id"]})))
+            .await?,
+        json!([])
+    );
+    assert_eq!(d.tick(W).await?, "idle");
+    Ok(())
+}
+
+#[tokio::test]
+async fn rejected_work_is_held_while_peer_and_owner_choose_independently() -> Answer<()> {
+    let (_tmp, d, _, _) = configured_team("10", "codex-team-create", "budget").await?;
+    let selection = |c: &Company, who: &str| {
+        c.selections(None)
+            .into_iter()
+            .find(|s| s.agent == who)
+            .unwrap()
+    };
+    let first = selection(&d.load(W).await?.unwrap().0, "cpo").selection;
+    autonomous_turn(&d, &first, |_, _| {
+        Ok(Draft {
+            text: json!({"task":"evidence","reason":"Check records"}).to_string(),
+            ..Default::default()
+        })
+    })
+    .await?;
+    d.tick(W).await?;
+    let work = selection(&d.load(W).await?.unwrap().0, "cpo").run;
+    const MARKER: &str = "discard-this-fixture";
+    autonomous_turn(&d, &work, |_, _| {
+        Ok(Draft {
+            text: format!("password={MARKER}"),
+            ..Default::default()
+        })
+    })
+    .await?;
+    d.tick(W).await?;
+    let (c, _) = d.load(W).await?.unwrap();
+    assert_eq!(selection(&c, "cpo").state, "waiting");
+    assert!(selection(&c, "chief").enabled);
+    let held = c.data.runs.iter().find(|r| r.id == work).unwrap();
+    assert_eq!(held.status, "needs_reconciliation");
+    assert!(!held.text.contains(MARKER));
+    assert_eq!(c.transmissions[&work]["outcome"], "uncertain");
+    d.tick(W).await?;
+    let peer = selection(&d.load(W).await?.unwrap().0, "chief").selection;
+    autonomous_turn(&d, &peer, |_, _| {
+        Ok(Draft {
+            text: json!({"task":null,"reason":"Wait"}).to_string(),
+            ..Default::default()
+        })
+    })
+    .await?;
+    d.tick(W).await?;
+    d.tick(W).await?;
+    let next = selection(&d.load(W).await?.unwrap().0, "cpo").selection;
+    assert_ne!(first, next);
+    autonomous_turn(&d, &next, |input, _| {
+        assert!(input.contains("Recovery decision") && input.contains("\"held\":true"));
+        assert!(!input.contains("discard-this-fixture"));
+        Err("interrupted".to_owned())
+    })
+    .await?;
+    d.tick(W).await?;
+    let (c, _) = d.load(W).await?.unwrap();
+    assert_eq!(selection(&c, "cpo").state, "blocked");
+    assert!(selection(&c, "chief").enabled);
+    assert_eq!(
+        c.data.runs.iter().filter(|r| r.task == "evidence").count(),
+        1
+    );
+    assert_eq!(c.transmissions.len(), 4);
+    Ok(())
+}
+
+#[tokio::test]
+async fn codex_team_conserves_budget_for_draft_and_reply() -> Answer<()> {
+    let (_tmp, d, preview, lead) = connected_team("4", "codex-team").await?;
+    let (mut c, _) = d.load(W).await?.unwrap();
+    let choice = c
+        .selections(None)
+        .into_iter()
+        .find(|s| s.agent == "cpo")
+        .unwrap()
+        .selection;
+    assert!(c.autonomous_preview(&lead, NOW).is_err());
+    c.invalidate_codex_previews();
+    assert!(c.autonomous_preview(&choice, NOW).is_err());
+    autonomous_turn(&d,&choice, |input,_| {
+        assert!(input.contains("Participating teammates"));
+        Ok(Draft{text:json!({"task":"evidence","reason":"Review usage","messages":[{"to":"chief","text":"Which cutoff?"}]}).to_string(), ..Default::default()})
+    }).await?;
+    d.tick(W).await?;
+    let (c, _) = d.load(W).await?.unwrap();
+    let work = c
+        .selections(None)
+        .into_iter()
+        .find(|s| s.agent == "cpo")
+        .unwrap()
+        .run;
+    autonomous_turn(&d, &work, |input, _| {
+        assert!(input.contains("text-only handoff") && input.contains("Do not use tools"));
+        Ok(Draft {
+            text: "Draft".into(),
+            ..Default::default()
+        })
+    })
+    .await?;
+    d.tick(W).await?;
+    d.tick(W).await?;
+    let (c, _) = d.load(W).await?.unwrap();
+    let reply = c
+        .selections(None)
+        .into_iter()
+        .find(|s| s.agent == "chief")
+        .unwrap()
+        .selection;
+    autonomous_turn(&d, &reply, |input, _| {
+        assert!(
+            input.contains("Which cutoff?")
+                && input.contains(r#""id":"M1""#)
+                && input.contains("Final discussion turn")
+                && input.contains("Eligible tasks: []")
+        );
+        Ok(Draft {
+            text:
+                json!({"task":null,"reason":"Answered","messages":[{"to":"cpo","text":"Today.","reply":"M1"}]})
+                    .to_string(),
+            ..Default::default()
+        })
+    })
+    .await?;
+    d.tick(W).await?;
+    let (c, _) = d.load(W).await?.unwrap();
+    assert!(c.selections(None).iter().all(|s| !s.enabled));
+    assert_eq!(c.transmissions.len(), 3);
+    let thread = d
+        .call(request("message-list", json!({"objective":preview["id"]})))
+        .await?;
+    assert_eq!(thread[1]["reply"], thread[0]["id"]);
+    assert_ne!(thread[1]["reply"], "M1");
+    assert_eq!(
+        c.data.runs.iter().find(|r| r.id == work).unwrap().decision,
+        "pending"
+    );
+    assert_eq!(
+        d.call(request("message-list", json!({"objective":preview["id"]})))
+            .await?[1]["from"],
+        "chief"
+    );
+    Ok(())
 }
 fn consent(c: &Company, id: &str) -> Answer<Args> {
     let preview = c.preview_supervised(id, NOW)?;
@@ -178,6 +782,10 @@ async fn failed_subscription_does_not_retry_or_fall_back() -> Answer<()> {
     send(&d, c, v, &a, |_, _| Err("not for persistence".into())).await?;
     let saved = finish(&d).await?;
     assert_eq!(saved.data.runs[0].status, "needs_reconciliation");
+    assert_eq!(
+        saved.data.runs[0].text,
+        "The Codex process was interrupted."
+    );
     assert_eq!(saved.transmissions[&id]["outcome"], "uncertain");
     assert!(!saved.view()?.to_string().contains("not for persistence"));
     assert_eq!(d.tick(W).await?, "idle");
@@ -273,5 +881,386 @@ async fn hard_budget_blocks_even_a_previously_authorized_preview() -> Answer<()>
         "unknown provider cost cannot satisfy a hard budget"
     );
     assert!(state.transmissions.is_empty());
+    Ok(())
+}
+
+async fn current_choice(d: &Desk, who: &str) -> String {
+    let (c, _) = d.load(W).await.unwrap().unwrap();
+    let state = c
+        .selections(None)
+        .into_iter()
+        .find(|s| s.agent == who)
+        .unwrap();
+    assert_eq!(state.state, "choosing");
+    state.selection
+}
+
+async fn record_trials(d: &Desk, count: &str, source: &str) -> Answer<()> {
+    let board = d.call(request("objectives", json!({}))).await?;
+    let g = &board["objectives"][0];
+    d.call(request(
+        "objective-update",
+        json!({
+            "id":g["id"], "fingerprint":g["fingerprint"], "operation":"record",
+            "channel":"Pilot", "count":count, "evidence":source
+        }),
+    ))
+    .await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn chat_cannot_sustain_itself_and_new_measurements_restore_action() -> Answer<()> {
+    let (dir, d, _, _) = configured_team("400", "codex-team-create", "budget").await?;
+    // Even if both models insist on replying, their conversation settles.
+    for who in ["cpo", "chief", "cpo", "chief"] {
+        let id = current_choice(&d, who).await;
+        autonomous_turn(&d, &id, |input, _| {
+            assert!(input.contains("Default to no messages"));
+            let to = if input.contains("You are cpo.") {
+                "chief"
+            } else {
+                "cpo"
+            };
+            Ok(Draft {
+                text: json!({"task":null,"reason":"Blocked",
+                "messages":[{"to":to,"text":"Still waiting."}]})
+                .to_string(),
+                ..Default::default()
+            })
+        })
+        .await?;
+        d.tick(W).await?;
+        d.tick(W).await?;
+    }
+    drop(d);
+    let d = Desk::at(dir.path().into(), || NOW + 60).await?;
+    assert_eq!(d.tick(W).await?, "idle");
+    let (c, _) = d.load(W).await?.unwrap();
+    assert_eq!(c.transmissions.len(), 4);
+    assert!(
+        c.selections(None)
+            .iter()
+            .all(|s| s.enabled && s.state == "idle")
+    );
+    record_trials(&d, "0", "Initial reading").await?;
+    for _ in 0..2 {
+        assert_eq!(d.tick(W).await?, "selection");
+        let (c, _) = d.load(W).await?.unwrap();
+        let id = c
+            .selections(None)
+            .into_iter()
+            .find(|s| s.state == "choosing")
+            .unwrap()
+            .selection;
+        autonomous_turn(&d, &id, |_, _| {
+            Ok(Draft {
+                text: json!({"task":null,"reason":"Need a trial"}).to_string(),
+                ..Default::default()
+            })
+        })
+        .await?;
+        d.tick(W).await?;
+    }
+    record_trials(&d, "0", "Later check").await?;
+    assert_eq!(d.tick(W).await?, "idle");
+    record_trials(&d, "1", "Private reference").await?;
+    assert_eq!(d.tick(W).await?, "selection");
+    let id = current_choice(&d, "cpo").await;
+    autonomous_turn(&d, &id, |input, _| {
+        assert!(input.contains("Previous Pilot: 0 trials.") && input.contains("Pilot: 1 trials."));
+        assert!(!input.contains("Private reference"));
+        Ok(Draft {
+            text: json!({"task":"evidence","reason":"Compare usage after the change."}).to_string(),
+            ..Default::default()
+        })
+    })
+    .await?;
+    d.tick(W).await?;
+    let (c, _) = d.load(W).await?.unwrap();
+    let work = c
+        .selections(None)
+        .into_iter()
+        .find(|s| s.agent == "cpo")
+        .unwrap()
+        .run;
+    autonomous_turn(&d, &work, |input, _| {
+        assert!(input.contains("Deliver the artifact") && input.contains("recorded baseline"));
+        Ok(Draft {
+            text: "Comparison for review".into(),
+            ..Default::default()
+        })
+    })
+    .await?;
+    assert_eq!(
+        d.call(request("objectives", json!({}))).await?["objectives"][0]["progress"],
+        1
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn pending_experiment_does_not_restart_the_team_but_a_review_wakes_its_owner() -> Answer<()> {
+    let (_dir, d, _, _) = configured_team("40", "codex-team-create", "budget").await?;
+    let id = current_choice(&d, "cpo").await;
+    autonomous_turn(&d, &id, |_, _| {
+        Ok(Draft {
+            text: json!({"task":null,"reason":"Waiting"}).to_string(),
+            ..Default::default()
+        })
+    })
+    .await?;
+    d.tick(W).await?;
+    d.tick(W).await?;
+    let id = current_choice(&d, "chief").await;
+    autonomous_turn(&d,&id,|_,_|Ok(Draft{text:json!({"task":null,"reason":"Measure dropoff","new_task":{"title":"Trial copy","criteria":"Compare completion by variant"}}).to_string(),..Default::default()})).await?;
+    d.tick(W).await?;
+    let (c, _) = d.load(W).await?.unwrap();
+    let work = c
+        .selections(None)
+        .into_iter()
+        .find(|s| s.agent == "chief")
+        .unwrap()
+        .run;
+    autonomous_turn(&d, &work, |_, _| {
+        Ok(Draft {
+            text: "Variant for review".into(),
+            ..Default::default()
+        })
+    })
+    .await?;
+    d.tick(W).await?;
+    assert_eq!(d.tick(W).await?, "idle");
+    let (c, _) = d.load(W).await?.unwrap();
+    let board = d.call(request("objectives", json!({}))).await?;
+    assert_eq!(
+        board["objectives"][0]["activity"],
+        json!({
+            "work_tasks":1,"completed_tasks":0,"planning_runs":1,"selection_runs":2,"work_runs":1
+        })
+    );
+    assert_eq!(c.transmissions.len(), 3);
+    let run = c.data.runs.iter().find(|r| r.id == work).unwrap();
+    d.call(request(
+        "decide",
+        json!({"id":work,"fingerprint":run.fingerprint,"decision":"changes"}),
+    ))
+    .await?;
+    assert_eq!(d.tick(W).await?, "selection");
+    let id = current_choice(&d, "chief").await;
+    let (c, _) = d.load(W).await?.unwrap();
+    let input = &c.data.runs.iter().find(|r| r.id == id).unwrap().input;
+    assert!(input.contains(r#""decision":"changes""#) && !input.contains("Variant for review"));
+    Ok(())
+}
+
+#[tokio::test]
+async fn last_two_slots_can_fund_a_task_instead_of_mandatory_discussion() -> Answer<()> {
+    let (_dir, d, _, _) = connected_team("3", "codex-team").await?;
+    let id = current_choice(&d, "cpo").await;
+    autonomous_turn(&d, &id, |_, _| {
+        Ok(Draft {
+            text: json!({"task":"evidence","reason":"Compare results"}).to_string(),
+            ..Default::default()
+        })
+    })
+    .await?;
+    d.tick(W).await?;
+    let (c, _) = d.load(W).await?.unwrap();
+    let work = c
+        .selections(None)
+        .into_iter()
+        .find(|s| s.agent == "cpo")
+        .unwrap()
+        .run;
+    autonomous_turn(&d, &work, |_, _| {
+        Ok(Draft {
+            text: "Comparison".into(),
+            ..Default::default()
+        })
+    })
+    .await?;
+    d.tick(W).await?;
+    d.tick(W).await?;
+    let (c, _) = d.load(W).await?.unwrap();
+    assert_eq!(c.transmissions.len(), 2);
+    assert!(c.selections(None).iter().all(|s| !s.enabled));
+    Ok(())
+}
+
+fn assign_experiment(input: &str, _: &std::sync::atomic::AtomicBool) -> Answer<Draft> {
+    assert!(input.contains("top-level delegate") && input.contains("cpo"));
+    Ok(Draft {
+        text: json!({"task":null,"delegate":"cpo","reason":"Test the difference in completion",
+            "new_task":{"title":"Trial welcome variant","criteria":"Deliver a shorter variant and specify when to revert."}}).to_string(),
+        ..Default::default()
+    })
+}
+
+#[tokio::test]
+async fn lead_assigns_work_without_another_selection_and_rechecks_both_grants() -> Answer<()> {
+    for revoke in ["none", "recipient", "lead"] {
+        let (dir, d, g, _) = configured_team("10", "codex-team-lead", "budget").await?;
+        let pick = current_choice(&d, "chief").await;
+        let (c, _) = d.load(W).await?.unwrap();
+        let member = c
+            .selections(None)
+            .into_iter()
+            .find(|s| s.agent == "cpo")
+            .unwrap();
+        assert_eq!(member.state, "standby");
+        assert!(member.selection.is_empty());
+        autonomous_turn(&d, &pick, assign_experiment).await?;
+        d.tick(W).await?;
+        drop(d);
+        let d = Desk::at(dir.path().into(), || NOW + 10).await?;
+        let (c, _) = d.load(W).await?.unwrap();
+        let lead = c
+            .selections(None)
+            .into_iter()
+            .find(|s| s.agent == "chief")
+            .unwrap();
+        assert_eq!(lead.state, "claimed");
+        let work = c.data.runs.iter().find(|r| r.id == lead.run).unwrap();
+        assert_eq!(work.agent, "cpo");
+        assert!(work.picking.is_none());
+        assert_eq!(
+            c.data
+                .tasks
+                .iter()
+                .find(|t| t.id == work.task)
+                .unwrap()
+                .owner,
+            "cpo"
+        );
+        assert!(c.autonomous_preview(&work.id, NOW + 10).is_ok());
+        if revoke != "none" {
+            let agent = if revoke == "lead" { "chief" } else { "cpo" };
+            d.call(request(
+                "autonomy-disable",
+                json!({"objective":g["id"],"agent":agent}),
+            ))
+            .await?;
+            let (after, _) = d.load(W).await?.unwrap();
+            assert!(after.autonomous_preview(&work.id, NOW + 10).is_err());
+            assert_eq!(after.transmissions.len(), 1);
+            if revoke == "lead" {
+                assert!(after.selections(None).iter().all(|s| !s.enabled));
+            }
+            continue;
+        }
+        autonomous_turn(&d, &work.id, |input, _| {
+            assert!(input.contains("Trial welcome variant") && input.contains("product-delivery"));
+            Ok(Draft {
+                text: "Shorter onboarding copy".into(),
+                ..Default::default()
+            })
+        })
+        .await?;
+        d.tick(W).await?;
+        assert_eq!(d.tick(W).await?, "idle");
+        let board = d.call(request("objectives", json!({}))).await?;
+        let goal = &board["objectives"][0];
+        assert_eq!(goal["activity"]["selection_runs"], 1);
+        assert_eq!(goal["activity"]["work_runs"], 1);
+        assert_eq!(goal["steps"][2]["assigned"], "cpo");
+        assert_eq!(goal["steps"][2]["decision"], "pending");
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn delegation_requires_the_exact_lead_and_recipient_authorization() -> Answer<()> {
+    for mode in ["codex-team-create", "codex-team-lead"] {
+        let (_dir, d, g, _) = configured_team("7", mode, "1").await?;
+        let (who, other) = if mode == "codex-team-lead" {
+            ("chief", "cpo")
+        } else {
+            ("cpo", "chief")
+        };
+        let id = current_choice(&d, who).await;
+        if mode == "codex-team-lead" {
+            d.call(request(
+                "autonomy-disable",
+                json!({"objective":g["id"],"agent":other}),
+            ))
+            .await?;
+            d.call(request("autonomy-codex",json!({"objective":g["id"],"agents":other,"limit":"1","confirm":"codex-team-create"}))).await?;
+            autonomous_turn(&d, &id, assign_experiment).await?;
+        } else {
+            autonomous_turn(&d,&id,|_,_|Ok(Draft{
+                text:json!({"task":null,"delegate":"chief","reason":"Out of scope","new_task":{"title":"Unapproved","criteria":"Do work"}}).to_string(),..Default::default()
+            })).await?;
+        }
+        d.tick(W).await?;
+        let (c, _) = d.load(W).await?.unwrap();
+        assert!(
+            c.selections(None)
+                .iter()
+                .any(|s| s.agent == who && s.state == "blocked")
+        );
+        assert!(
+            !c.data
+                .tasks
+                .iter()
+                .any(|t| matches!(t.title.as_str(), "Unapproved" | "Trial welcome variant"))
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn codex_tool_uses_only_offered_authority_and_verified_outcome() -> Answer<()> {
+    for revoke in [true, false] {
+        let (dir, d, g, _) = configured_team("8", "codex-team", "budget").await?;
+        let path = dir.path().join("scores.json");
+        std::fs::write(&path, r#"{"score":7}"#).unwrap();
+        let recipe = json!({"tool":{"kind":"measure","path":path,"pointer":"/score"},"comparison":"gte","target":6,"metric":"score"});
+        d.call(request("harness-grant",json!({"id":"score","objective":g["id"],"agent":"cpo",
+            "description":"Verify score","recipe":recipe.to_string(),"complete":"true","confirm":"local"}))).await?;
+        let id = current_choice(&d, "cpo").await;
+        autonomous_turn(&d, &id, |_, _| {
+            Ok(Draft {
+                text: json!({"task":"evidence","reason":"Check verified score"}).to_string(),
+                ..Default::default()
+            })
+        })
+        .await?;
+        d.tick(W).await?;
+        let (c, _) = d.load(W).await?.unwrap();
+        let work = c
+            .selections(None)
+            .into_iter()
+            .find(|e| e.agent == "cpo")
+            .unwrap()
+            .run;
+        autonomous_turn(&d, &work, |input, _| {
+            assert!(input.contains("Verify score") && !input.contains("scores.json"));
+            Ok(Draft {
+                text: json!({"tool":"score","hypothesis":"Meets threshold"}).to_string(),
+                ..Default::default()
+            })
+        })
+        .await?;
+        if revoke {
+            d.call(request(
+                "autonomy-disable",
+                json!({"agent":"cpo","objective":g["id"]}),
+            ))
+            .await?;
+        }
+        d.tick(W).await?;
+        let report = d
+            .call(request("execution-list", json!({"objective":g["id"]})))
+            .await?;
+        assert_eq!(
+            report[0]["status"],
+            if revoke { "denied" } else { "passed" },
+            "{report}"
+        );
+        assert_eq!(report[0]["completed"], !revoke);
+        let (c, _) = d.load(W).await?.unwrap();
+        assert_eq!(c.transmissions.len(), 2);
+    }
     Ok(())
 }

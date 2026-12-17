@@ -174,7 +174,12 @@ impl Company {
                                 .map(|x| x.skill.as_str())
                         })
                         .unwrap_or("");
-                    if self.policy.allows(&run.agent, &run.task, skill, capability) {
+                    if self.policy.allows(&run.agent, &run.task, skill, capability)
+                        && run.skill_pins.as_ref().is_none_or(|pins| {
+                            pins.keys()
+                                .all(|id| self.policy.allows(&run.agent, &run.task, id, capability))
+                        })
+                    {
                         continue;
                     }
                     let affected = match capability {
@@ -213,20 +218,28 @@ impl Company {
         if self.pins.get(&r.id) != Some(&self.revision(skill)?.digest) {
             return Err("skill revision changed, request a new run".into());
         }
-        self.policy.require(
-            &r.agent,
-            &r.task,
-            skill,
-            &r.runtime,
-            self.scheduled.contains(&r.id),
-        )?;
-        if matches!(action, Action::Decide | Action::Receipt)
-            && !self.policy.allows(&r.agent, &r.task, skill, Approve)
-        {
-            return Err("review denied".into());
-        }
-        if action == Action::Receipt && !self.policy.allows(&r.agent, &r.task, skill, Receipt) {
-            return Err("delivery receipt denied".into());
+        for skill in crate::skill_set::run_ids(r, skill) {
+            if let Some(pins) = &r.skill_pins
+                && (!agent.assigned_skills().contains(skill)
+                    || pins.get(skill) != Some(&self.revision(skill)?.digest))
+            {
+                return Err("skill revision changed, request a new run".into());
+            }
+            self.policy.require(
+                &r.agent,
+                &r.task,
+                skill,
+                &r.runtime,
+                self.scheduled.contains(&r.id),
+            )?;
+            if matches!(action, Action::Decide | Action::Receipt)
+                && !self.policy.allows(&r.agent, &r.task, skill, Approve)
+            {
+                return Err("review denied".into());
+            }
+            if action == Action::Receipt && !self.policy.allows(&r.agent, &r.task, skill, Receipt) {
+                return Err("delivery receipt denied".into());
+            }
         }
         Ok(())
     }

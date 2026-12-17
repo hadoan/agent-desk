@@ -92,10 +92,12 @@ impl Desk {
             "SELECT version,json_extract(counts,'$.tasks'),json_extract(counts,'$.messages')
              FROM workspace_layout JOIN spaces USING(slug)
              WHERE slug=? AND task_safe=1
+             AND (?=0 OR json_type(snapshot,'$.objectives') IS NULL)
              AND json_extract(snapshot,'$.workspace')=slug
              AND json_extract(snapshot,'$.board.workspace')=slug",
         )
         .bind(w)
+        .bind(action == Action::Complete)
         .fetch_optional(&mut *read)
         .await
         .map_err(err)?;

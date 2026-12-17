@@ -31,7 +31,7 @@ try {
     foreach ($w in 'first','second') {
         $profile = Invoke-SubscriptionCheck $w codex-status
         if (!$profile.available -or $profile.authenticated -or $profile.sha256 -cnotmatch '^[a-f0-9]{64}$' -or
-            $profile.version -ne '0.177.4' -or !$profile.login_command.Contains("codex-$w.local") -or
+            $profile.version -notin @('0.177.4','0.178.0-alpha.5') -or !$profile.login_command.Contains("codex-$w.local") -or
             !$profile.login_command.Contains('forced_login_method="chatgpt"') -or
             !$profile.login_command.Contains('cli_auth_credentials_store="keyring"')) { throw 'Unexpected subscription state' }
         if ((Get-FileHash -LiteralPath $profile.path).Hash -ne $profile.sha256) { throw 'Store identity mismatch' }

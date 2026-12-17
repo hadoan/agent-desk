@@ -45,7 +45,7 @@ An objective starts with a question for an active agent. The lead makes a recomm
 
 ### Lead decision protocol
 
-The response must be one JSON object. Its `advice` field is a nonempty string with the decision or questions. The optional `work` array contains only proposed assignments. Each item must have a unique string `id`, an eligible roster ID in `agent`, a `title` and `criteria`. Optional `after` lists earlier IDs in the proposal. This ordering prevents cycles. Unknown fields, unavailable staff, stale decisions and malformed responses cannot trigger delegation. The owner may revise the draft and review again. A response never supplies a tool, credential, permission or destination. Each objective supports 32 tasks including assessments and 128 observations. A workspace can store 64 objectives.
+The response must be one JSON object. Its `advice` field is a nonempty string with the decision or questions. The optional `work` array contains only proposed assignments. Each item must have a unique string `id`, an eligible roster ID in `agent`, a `title` and `criteria`. Optional `after` lists earlier IDs in the proposal. This ordering prevents cycles. Unknown fields, unavailable staff, stale decisions and malformed responses cannot trigger delegation. The owner may revise the draft and review again. A response never supplies a tool, credential, permission or destination. Proposed agent assignments must fit the remaining objective run budget. There is no separate step ceiling. Each objective supports 128 observations. A workspace can store 64 objectives.
 
 ### CLI
 

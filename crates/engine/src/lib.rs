@@ -6,6 +6,7 @@ mod connections;
 mod domain;
 mod draft_history;
 mod engineering;
+use objectives::harness;
 mod execution;
 mod knowledge;
 mod mcp;
@@ -15,6 +16,7 @@ mod pages;
 mod publishers;
 mod selection;
 mod skill_review;
+mod skill_set;
 mod spend;
 mod store;
 mod team_access;
@@ -36,6 +38,7 @@ pub type Answer<T = Value> = Result<T, String>;
 pub type Args = BTreeMap<String, String>;
 #[derive(Clone)]
 pub struct Desk {
+    selection_seen: std::sync::Arc<std::sync::Mutex<BTreeMap<String, (i64, i64)>>>,
     pool: SqlitePool,
     pages: pages::Cache,
     basis: store::BasisCache,
@@ -89,7 +92,7 @@ impl Desk {
             return serde_json::to_value(reply).map_err(err);
         }
         let expected = Self::expected(&request, actor);
-        let raw = self.execute(request, actor).await?;
+        let raw = Box::pin(self.execute(request, actor)).await?;
         let result = expected
             .decode(raw)
             .map_err(|_| format!("invalid {:?} response", expected.action))?;
@@ -121,7 +124,7 @@ impl Desk {
             CommandRequest::check_size(&args)?;
             return expected.decode(self.team_call(&q.workspace, args).await?);
         }
-        let result = self.execute(q, actor).await?;
+        let result = Box::pin(self.execute(q, actor)).await?;
         expected.decode(result)
     }
     async fn execute(&self, q: CommandRequest, actor: &str) -> Answer {
@@ -171,6 +174,25 @@ impl Desk {
                 Action::CodexStatus
                     | Action::UsageReport
                     | Action::Objectives
+                    | Action::HarnessStatus
+                    | Action::HarnessPolicy
+                    | Action::HarnessCapabilities
+                    | Action::HarnessGrant
+                    | Action::HarnessLearn
+                    | Action::HarnessRevoke
+                    | Action::ExecutionList
+                    | Action::ExecutionInspect
+                    | Action::ExecutionRecover
+                    | Action::ExperimentList
+                    | Action::ExperimentResults
+                    | Action::ObjectiveRun
+                    | Action::ObjectiveWatch
+                    | Action::AutonomyStatus
+                    | Action::MessageList
+                    | Action::MessageSend
+                    | Action::AutonomyEnable
+                    | Action::AutonomyCodex
+                    | Action::AutonomyDisable
                     | Action::ObjectivePreview
                     | Action::ObjectiveLaunch
                     | Action::ObjectiveUpdate
@@ -459,7 +481,34 @@ impl Desk {
             Action::SpendEntry => return state.ledger.entry(required(&args, "run")?),
             Action::SpendView => return Ok(state.ledger.view(time)),
             Action::UsageReport => return usage::report(&state, &args, time),
+            Action::HarnessStatus
+            | Action::HarnessPolicy
+            | Action::HarnessCapabilities
+            | Action::HarnessGrant
+            | Action::HarnessLearn
+            | Action::HarnessRevoke
+            | Action::ExecutionList
+            | Action::ExecutionInspect
+            | Action::ExecutionRecover
+            | Action::ExperimentList
+            | Action::ExperimentResults
+            | Action::ObjectiveRun
+            | Action::ObjectiveWatch => {
+                return Box::pin(self.harness_action(&w, state, v, a, &args, time)).await;
+            }
             Action::Objectives => return state.objective_board(time),
+            Action::AutonomyStatus => return Ok(json!(state.selections(None))),
+            Action::MessageList => return state.agent_messages(&args),
+            Action::MessageSend => {
+                let id = state.manual_message(&args, time)?;
+                self.save(&w, v, &mut state, a.name(), actor, time).await?;
+                return Ok(json!({"id":id}));
+            }
+            Action::AutonomyEnable | Action::AutonomyDisable | Action::AutonomyCodex => {
+                state.configure_selection(a, &args, time)?;
+                self.save(&w, v, &mut state, a.name(), actor, time).await?;
+                return Ok(json!({"ok":true}));
+            }
             Action::ObjectivePreview => return state.objective_preview(&args, time),
             Action::ObjectiveLaunch | Action::ObjectiveUpdate => {
                 state.change_objective(a, &args, time)?;
