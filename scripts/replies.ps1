@@ -43,6 +43,9 @@ Invoke-ReplyCheck state @{actor='private-marker'} invalid_fields
 Invoke-ReplyCheck next @{id='private-marker'} not_found
 $null=Invoke-ReplyCheck skill @{id='source';text="---`nname: proof`ndescription: Check evidence.`n---`nRead the notes.`n"}
 $null=Invoke-ReplyCheck review-skill @{id='source';digest=$manifest.digest}
+$export=Invoke-ReplyCheck export-skill @{id='source';digest=$manifest.digest}
+if($export.source_digest -cne $manifest.digest -or $export.files.'SKILL.md' -cnotmatch 'Read the notes'){throw 'Wrong skill revision'}
+Invoke-ReplyCheck export-skill @{id='source';digest=('0'*64)} refresh_required
 $file=Invoke-ReplyCheck archive-skill @{id='source';digest=$manifest.digest;parent=$env:AGENTDESK_DATA_DIR}
 $check=@{archive=$file.path;manifest=($manifest | ConvertTo-Json -Compress);public_key=$key}
 $proof=Invoke-ReplyCheck verify-publisher $check
@@ -69,6 +72,11 @@ if($policy.revision -ne 2 -or $policy.revoked.Count -ne 1 -or $policy.revoked[0]
 $state=Invoke-ReplyCheck state
 if($state.skills.Count -ne 2 -or $state.skills[1].reviewed -or $state.skills[1].digest -cne $proof.digest -or $state.runs.Count){
     throw 'Verification must not grant approval or start work'
+}
+$package=$state.manifests.($manifest.digest)
+if($package.sources.source.trust -cne 'unreviewed' -or
+   $package.sources.checked.origin.archive -cne $file.path -or $package.origin.archive){
+    throw 'Package provenance crossed skill identities'
 }
 $first=Invoke-ReplyCheck state @{page_size='1'}
 if($first.page.index -ne 0 -or !$first.page.next -or $first.page.unchanged -or $first.page.workspace -cne 'replies'){throw 'Invalid first page'}
