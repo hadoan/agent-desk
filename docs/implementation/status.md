@@ -1464,4 +1464,33 @@ pwsh -NoProfile -File scripts/workspaces.ps1 -Desktop -Portable -Cli .\target\re
 
 **Desktop regression.** The first full run had one failed test. The parallel graph fixture omitted the owner that the local engine creates. With a required actor field, an empty selection correctly prevented submission. Updated the fixture to provide the local owner and checked both branches under different actors. A separate test verifies that an archived assignee leaves the draft unassigned until the operator explicitly chooses an active replacement. The 23 targeted app and planning tests, lint and type checking passed.
 
-**Resume here.** Record the release verification totals and checksums. Keep Windows Sandbox deferred.
+**Final local verification.** Code 466e816 and fixture cbb324d and regression bcf94e3. The full script passed with 277 ordinary Rust tests and 216 frontend tests across 29 files. Separate opt-in Windows shortcut conflict, temporary Credential Manager enrollment and long HTTP deadline tests passed. Windows restricted worker termination, profile and staging cleanup, lease expiry and no replay passed. All fourteen archived comparisons passed against the release CLI, including collection views, review transitions, search, Activity and Inbox. Concurrent builds make this run unsuitable for speed claims.
+
+The upgrade rehearsal from 0.1.20 to 0.1.21 retained a pending review and its receipt. Verified 45 typed replies, offline Solo demo, pause and resume, headless workload with seven drafts and one cancellation, index scan of 326 entries, 19 source-review fixtures, path and artifact checks and installer inspection without installation. Validated both CycloneDX reports with 416 source components and four artifacts. The offline inventory matched 407 Rust and nine frontend packages. The notice collector reported 755 files and 282 distinct texts with no missing packages. Review redistribution separately.
+
+**Unsigned local release.** Paths relative to `target/release`. Rebuilt after separating the template preview from the startup bundle. The installer contains the desktop with its NSIS bundle marker.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| agentdesk-desktop.exe | `EA2795BA0F637BCFE8C5585A29676F4BE617C9CA64974F919B51E4629F1BCF37` |
+| bundle/nsis/Agent Desk_0.1.21_x64-setup.exe | `AFFBA7552D4CFB5D6FA38AF98E18773A27E60BDD4F07053E9A6E48BAA175B2F6` |
+| agentdesk.exe | `DDBAF6DB23A9399FD37970C73E03F64ED5BDD144354ED3F56F7ECB89718766B8` |
+| agentdesk-team-server.exe | `607C364944FBC0ABD2D58F2F24EABCB85280D5315A8CC1FCD5EB501C21C0526A` |
+| Desktop inside the installer | `57A4CCD6D19750722BF27E3F8DC08A67985834B52A6B42FA00EFA118763AB29C` |
+
+**Reproduction.** Use a fresh PowerShell session in the project root and quit the desktop before packaging. The upgrade trial uses the retained 0.1.20 release. The portable example is in [templates](../../templates/research-review.json).
+
+~~~powershell
+pwsh -NoProfile -File scripts/verify.ps1
+$env:CARGO_ENCODED_RUSTFLAGS = @("--remap-path-prefix=$env:USERPROFILE=/user","--remap-path-prefix=$PWD=/source") -join [char]31
+cargo build --locked --release -p agentdesk-cli -p agentdesk-team-server
+Remove-Item Env:CARGO_ENCODED_RUSTFLAGS
+pwsh -NoProfile -File scripts/package.ps1
+pwsh -NoProfile -File scripts/artifacts.ps1
+pwsh -NoProfile -File scripts/release-test.ps1 -SelfTest
+pwsh -NoProfile -File scripts/release-test.ps1 -Inspect
+pwsh -NoProfile -File scripts/release-test.ps1 -RehearseCli -BaselineRoot target/baseline-0.1.20
+pwsh -NoProfile -File scripts/restricted.ps1 -Native -ForceExit -WaitForLease -Cli .\target\release\agentdesk.exe
+~~~
+
+**Resume here.** On an interactive Windows session, repeat the portable desktop fixture and inspect the template review and Edit a copy screens. The phase and AD tables above distinguish automated, native, simulated and outstanding results. Keep Windows Sandbox and the installed lifecycle deferred. Further Windows validation needs a suitable environment for real OS notifications, screen readers, DPI, system contrast, physical shortcut focus, tray-menu Quit, sign-in, separate logins, sleep, reboot and power interruptions. Do not access business workspaces or enable remote effects by default. Vendor CLI supervision and cloud dispatch remain unavailable. Live loopback inference, external billing feeds, remote team and tool deployment, Git automation and business pilots need authorized environments. Fixtures do not establish secure erasure, universal redaction or model-based assessment quality. Apache-2.0 is proposed. Confirm licensing, redistribution, signing, security contact and website deployment with the owner before distribution. The earlier hosted CI account limit was not retested. No push or live setup was performed.
