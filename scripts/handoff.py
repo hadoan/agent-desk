@@ -47,7 +47,13 @@ def seed(root):
             data["agents"].append(dict(agent, id=name, name=name, runtime="manual"))
         for task in TASKS:
             data["tasks"].append(
-                dict(data["tasks"][0], id=task, title=f"Receive {task}", owner=ORIGIN, criteria="Two findings")
+                dict(
+                    data["tasks"][0],
+                    id=task,
+                    title=f"Receive {task}",
+                    owner=ORIGIN,
+                    criteria="Two findings",
+                )
             )
         for message in data["messages"]:
             message["ack"] = message["id"] in unread.ACKED
@@ -126,7 +132,11 @@ def check_target(reply, tasks, acknowledged):
 
 def compare(pair, generated, *fields):
     replies = [
-        canonical(call(*client, "action", "state", *fields)[0], ids, enriched=client[0] == CANDIDATE)
+        canonical(
+            call(*client, "action", "state", *fields)[0],
+            ids,
+            enriched=client[0] == CANDIDATE,
+        )
         for client, ids in zip(pair, generated, strict=True)
     ]
     assert replies[0] == replies[1], fields
@@ -185,7 +195,11 @@ def resident(pair, control):
                 mid = first["messages"][-1]["id"]
                 assert UUID(mid).version == 4 and mid not in generated[index].values()
                 generated[index][task] = mid
-                replies.append(canonical(first, generated[index], enriched=index == 1 and not control))
+                replies.append(
+                    canonical(
+                        first, generated[index], enriched=index == 1 and not control
+                    )
+                )
                 if i:
                     for values, duration in zip(
                         samples.values(), [write_ms, search_ms, repeat_ms], strict=True
@@ -265,7 +279,7 @@ if __name__ == "__main__":
         schema, revision = versions(baseline)
         assert schema == 10 and versions(candidate) == (schema, revision)
         info, _ = call(cli, candidate, "doctor")
-        version, target = ("0.1.13", 10) if control else ("0.1.21", 12)
+        version, target = ("0.1.13", 10) if control else ("0.1.22", 12)
         assert (info["version"], info["schema"], info["health"]) == (
             version,
             target,

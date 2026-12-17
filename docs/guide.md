@@ -1,6 +1,8 @@
 # Operating the local desk
 
-## Upgrade an existing desk to 0.1.21
+## Upgrade an existing desk to 0.1.22
+
+Version 0.1.22 keeps schema 12. Quit the old desktop and stop old workers before updating all clients together. The skill editor checks the reviewed digest on export and keeps source information separate for identical packages. Older clients may reject the additional source metadata or omit these checks. Check the [skill source guidance](skills.md) if a legacy origin appears as Unknown. Automatic archival increments the note revision. Refresh any open edits. Restarting the team server drops outstanding device leases. Read the current tasks before requesting another.
 
 Version 0.1.21 adds [portable workflow drafts and restrictions](planning.md#copy-a-workspace-definition) without changing schema 12. Earlier clients cannot read the new workflow draft status. Update the desktop, worker, CLI and team server together before importing a version 2 template. Keep the pre-upgrade backup for rollback.
 

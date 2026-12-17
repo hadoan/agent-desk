@@ -92,7 +92,9 @@ def check_write(root, counts, base, rid, key, step, history=False):
     if history and step == 4:
         evidence = fields.pop(("draft_history", rid, version))
         record = records[("runs", counts["runs"], rid, version)]
-        assert evidence["id"] == rid and evidence["fingerprint"] == record["fingerprint"]
+        assert (
+            evidence["id"] == rid and evidence["fingerprint"] == record["fingerprint"]
+        )
         assert evidence["revisions"] == []
         assert evidence["review"]["actor"] == "owner"
         assert evidence["review"]["decision"] == record["decision"]
@@ -168,7 +170,7 @@ def cycle(client, base, counts, index, decision):
 def measure(pair, control):
     schemas = (11, 11 if control else 12)
     for (cli, root), schema, version in zip(
-        pair, schemas, ("0.1.15", "0.1.15" if control else "0.1.21"), strict=True
+        pair, schemas, ("0.1.15", "0.1.15" if control else "0.1.22"), strict=True
     ):
         info, _ = call(cli, root, "doctor")
         assert (info["version"], info["schema"], info["health"]) == (

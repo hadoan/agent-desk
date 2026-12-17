@@ -2,7 +2,7 @@
 
 Local delivery · main · Windows x64 · 2026-12-17. The scope was ALL. This ledger distinguishes working subsets from incomplete acceptance criteria. Application tests use synthetic data without live company integrations or company checkouts. Repository publication is recorded separately below.
 
-See [current build evidence and remaining work](#native-template-review) at the end. Older builds are historical.
+See [current build evidence and remaining work](#windows-release-0122) at the end. Older builds are historical.
 
 ## First verified slice
 
@@ -38,8 +38,8 @@ Commit e9121c5 integrated the shell, commands and independent modules. Git 2.38.
 | AD-08 | simulated · two roles, real local Git bare remote, dirty checkout preserved, failed check refused and ambiguous draft reconciled once per branch over synthetic HTTP |
 | AD-09 | simulated · release gate, copy changes and manual publication receipt tested. No external send |
 | AD-10 | implemented and verified · bounded WebAssembly execution, concurrent monthly run count, cancelled command tree, late answer fencing. Concurrent monetary holds and preservation through restore verified. Large ledger and full reader agree across monthly boundaries, outstanding liabilities, inherited limits and wide totals. Paid dispatch gated |
-| AD-11 | implemented and verified · isolated restore, migration v1 and activity redelivery. Verified v1 upgrade, workflow restore and resume, grant reset, reauthorization, denial retention, clock rollback and no repeated slot. Schema 5 promotion, rollback on audit failure, row restore and return to inline storage passed. Schema 6 backfill preserved revision and response parity. Schemas 7 through 12 preserved revisions and response parity. Pending reviews and receipts survived CLI upgrades through 0.1.21. Both historical final newline variants of migrations 1 and 5 passed. Changed SQL and an unknown checksum were rejected |
-| AD-12 | implemented and verified · server integration uses actual loopback HTTP, two claimants and authenticated reviewer. Expiry unit test, offline refusal and workspace-scoped Windows Credential Manager enrollment and negative authorization over pinned TLS passed |
+| AD-11 | implemented and verified · isolated restore, migration v1 and activity redelivery. Verified v1 upgrade, workflow restore and resume, grant reset, reauthorization, denial retention, clock rollback and no repeated slot. Schema 5 promotion, rollback on audit failure, row restore and return to inline storage passed. Schema 6 backfill preserved revision and response parity. Schemas 7 through 12 preserved revisions and response parity. Pending reviews and receipts survived CLI upgrades through 0.1.22. Both historical final newline variants of migrations 1 and 5 passed. Changed SQL and an unknown checksum were rejected |
+| AD-12 | implemented and verified · server integration uses actual loopback HTTP, two claimants and authenticated reviewer. Worker-only lease issuance, expiry at completion, reassignment, stale relinquishment, device and workspace isolation, replay, offline refusal and workspace-scoped Windows Credential Manager enrollment and negative authorization over pinned TLS passed |
 | AD-13 | implemented and verified · native startup and close, second launch restored original process, NSIS built. In-app Quit verified. 0.1.0 and 0.1.1 unpacked applications verified. Tray menu Quit and installed lifecycle deferred. Native indexed screens and reduced Settings passed in a separate test instance. 0.1.13 and 0.1.14 passed standalone interactive refresh, 24 offline jobs, tray close, single-instance restore and in-app Quit. 0.1.16 passed tray close, single-instance restoration, in-app Quit, cold reopening and 48-job dispatch through storage promotion. 0.1.17 verified a scheduled run, blocked workflow evidence, shortcut restoration from a second application and relaunch from tray. 0.1.18 confirmed the corrected Inbox after evidence invalidation and cross-client workspace discovery. 0.1.19 verified native draft comparisons, decision ordering, linked message details and three isolated workspaces. 0.1.20 verified native schedule filtering outside the first page, the member's latest run and linked review evidence. Physical DPI and OS contrast remain open |
 | AD-14 | implemented and verified · tracked path review and synthetic screenshots. Initial release path scan found compiler home path. Rebuild and scan with scripts/package.ps1 before distribution. Direct release artifact scan and automated Git index review passed. Source notices and schema-validated CycloneDX reports generated. Final redistribution review pending |
 
@@ -1494,7 +1494,11 @@ pwsh -NoProfile -File scripts/restricted.ps1 -Native -ForceExit -WaitForLease -C
 ~~~
 
 
-## Native template review
+## Windows release 0.1.22
+
+Schema 12, local unsigned Windows x64 build. Changes from 058bb3e include native template verification e652a9f, team authority f86152f, memory and recovery 36beed6, skill identity and export b8a9f71, native workload 35fd458 and interface checks d9b5b8b.
+
+### Native template review
 
 Retried the blocked interactive check with the verified 0.1.21 release on the Windows host. Ran `scripts/workspaces.ps1 -Desktop -Portable -Cli .\target\release\agentdesk.exe` against five synthetic workspaces. In portable, both imported workflows remained drafts with zero pending reviews and zero enabled schedules. Edit a copy showed the mapped role, original approval rule and empty task and evidence selectors. Discard left both drafts intact. In onboarding, creation was disabled before review. The bundled research template preview showed four roles, one schedule, one workflow, both denied capabilities, parallel steps and the final human gate. Canceled creation and quit. No installer or Sandbox trial.
 
@@ -1512,4 +1516,36 @@ Across 173 log samples the count changed through 25 distinct values. The longest
 
 **Release interface checks.** `pwsh -NoProfile -File scripts/replies.ps1 -Cli .\target\release\agentdesk.exe` passed 47 versioned replies, including an exact Markdown export, stale digest refusal, typed faults and distinct provenance for a signed alias. `scripts/workspaces.ps1 -Portable` with the same CLI passed template isolation, retry, ninth role and human-led organization checks.
 
-**Resume here.** Complete the full verification rerun and record final release hashes. The phase and AD tables above distinguish automated, native, simulated and outstanding results. Keep Windows Sandbox and the installed lifecycle deferred. Further Windows validation needs a suitable environment for real OS notifications, screen readers, DPI, system contrast, physical shortcut focus, tray-menu Quit, sign-in, separate logins, sleep, reboot and power interruptions. Do not access business workspaces or enable remote effects by default. Vendor CLI supervision and cloud dispatch remain unavailable. Live loopback inference, external billing feeds, remote team and tool deployment, Git automation and business pilots need authorized environments. Fixtures do not establish secure erasure, universal redaction or model-based assessment quality. Apache-2.0 is proposed. Confirm licensing, redistribution, signing, security contact and website deployment with the owner before distribution. The earlier hosted CI account limit was not retested. No push or live setup was performed.
+**Integrated verification.** The first full run picked up the earlier shared-skill test without its assigned tasks. The corrected full rerun passed with 287 standard Rust tests and 219 frontend tests across 29 files. Separate opt-in Windows shortcut conflict, temporary Credential Manager enrollment and long HTTP deadline tests passed. The Windows restricted worker trial with the final CLI verified forced exit, profile and staging cleanup, real lease expiry and no replay. Verified schema 12 health, offline Solo demo, duplicate receipt, pause, resume, headless status and stop. Repeated the portable desktop trial on 0.1.22. Practice showed one review and the portable workspace showed zero. Both imported workflows remained drafts. The copy editor showed the remapped seat and approval rule, with no inherited task or evidence.
+
+All 14 historical comparisons passed again with the final CLI, including cold, incremental, history, large ledger, Activity, retry-heavy Activity, collection views, Inbox, unread, search, handoff, run search, run writes and transitions. Use the archived binaries and commands in [desktop verification](../desktop.md). These trials overlapped other checks and establish parity. For example, the first search after a decision took a median 75.6 ms on the candidate and 350.9 ms on 0.1.14. Repeating the unchanged query took 60.8 ms and 42.7 ms respectively. Do not infer a general speed improvement from these samples. Ruff lint and formatting passed on all eight updated Python drivers.
+
+The 0.1.21 to 0.1.22 CLI upgrade rehearsal preserved a pending review and its receipt. Verified installer extraction and offline harness guards without installation. Reviewed 328 index entries, 19 source-review fixtures, local path and artifact checks. Both CycloneDX reports validated with 416 source components and four artifacts. Inventory matched 407 Rust and nine frontend packages. The notice collector reported 755 files and 282 distinct texts with no missing packages. Review redistribution separately.
+
+**Unsigned local release.** Paths relative to `target/release`. NSIS adds a bundle marker to the embedded desktop.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| agentdesk-desktop.exe | `EC3064D144D07B31486C25095D069E5A141743293A6576C755F07F51AD28FFCE` |
+| bundle/nsis/Agent Desk_0.1.22_x64-setup.exe | `00D59AD5033063534113B040CEE47BF0D66539BBC28724D4736C941B8567F361` |
+| agentdesk.exe | `45B94BE624F7448C0E625F2A018ABB822210386B55D125E0EE0718CE55EF41AE` |
+| agentdesk-team-server.exe | `567F03A641E4657ADDB422DF4CFE64EEEF3CC715B5327FC5CBB5BA408614EBB4` |
+| Desktop inside the installer | `97D26F203977D65EF99628769B3D8AC6D9A1C17FFD7C0E03B17E69E2FA45DAB3` |
+
+**Reproduction.** Quit the desktop before packaging. The upgrade trial uses the retained 0.1.21 release.
+
+~~~powershell
+pwsh -NoProfile -File scripts/verify.ps1
+$env:CARGO_ENCODED_RUSTFLAGS = @("--remap-path-prefix=$env:USERPROFILE=/user","--remap-path-prefix=$PWD=/source") -join [char]31
+cargo build --locked --release -p agentdesk-cli -p agentdesk-team-server
+Remove-Item Env:CARGO_ENCODED_RUSTFLAGS
+pwsh -NoProfile -File scripts/package.ps1
+pwsh -NoProfile -File scripts/artifacts.ps1
+pwsh -NoProfile -File scripts/release-test.ps1 -SelfTest
+pwsh -NoProfile -File scripts/release-test.ps1 -Inspect
+pwsh -NoProfile -File scripts/release-test.ps1 -RehearseCli -BaselineRoot target/baseline-0.1.21
+pwsh -NoProfile -File scripts/restricted.ps1 -Native -ForceExit -WaitForLease -Cli .\target\release\agentdesk.exe
+pwsh -NoProfile -File scripts/workspaces.ps1 -Desktop -Portable -Cli .\target\release\agentdesk.exe
+~~~
+
+**Resume here.** The local acceptance checks above are complete. The phase and AD tables above distinguish automated, native, simulated and outstanding results. Keep Windows Sandbox and the installed lifecycle deferred. Further Windows validation needs a suitable environment for real OS notifications, screen readers, DPI, system contrast, physical shortcut focus, tray-menu Quit, sign-in, separate logins, sleep, reboot and power interruptions. Do not access business workspaces or enable remote effects by default. Vendor CLI supervision and cloud dispatch remain unavailable. Live loopback inference, external billing feeds, remote team and tool deployment, Git automation and business pilots need authorized environments. Fixtures do not establish secure erasure, universal redaction or model-based assessment quality. Apache-2.0 is proposed. Confirm licensing, redistribution, signing, security contact and website deployment with the owner before distribution. The earlier hosted CI account limit was not retested. No push or live setup was performed.

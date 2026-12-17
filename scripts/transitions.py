@@ -171,11 +171,16 @@ def check_writes(client, due, counts, prior, times):
         assert fields.pop(("draft_history", draft["id"])) == {
             "id": draft["id"],
             "fingerprint": edited["fingerprint"],
-            "revisions": [dict(
-                text=draft["text"], destination=draft["destination"],
-                fingerprint=draft["fingerprint"], decision="pending",
-                edited_at=at, editor="owner",
-            )],
+            "revisions": [
+                dict(
+                    text=draft["text"],
+                    destination=draft["destination"],
+                    fingerprint=draft["fingerprint"],
+                    decision="pending",
+                    edited_at=at,
+                    editor="owner",
+                )
+            ],
         }
         assert not fields
     assert not records and edited["fingerprint"] != draft["fingerprint"]
@@ -277,7 +282,7 @@ def compare(directory, control):
             shutil.copytree(left, right)
             pair = ((BASELINE, left), (cli, right))
             info, _ = call(cli, right, "doctor")
-            assert info["version"] == ("0.1.16" if control else "0.1.21")
+            assert info["version"] == ("0.1.16" if control else "0.1.22")
             assert info["health"] == "ok" and versions(right) == versions(left) == (
                 12,
                 7,
