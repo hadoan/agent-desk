@@ -170,7 +170,7 @@ def cycle(client, base, counts, index, decision):
 def measure(pair, control):
     schemas = (11, 11 if control else 12)
     for (cli, root), schema, version in zip(
-        pair, schemas, ("0.1.15", "0.1.15" if control else "0.1.23"), strict=True
+        pair, schemas, ("0.1.15", "0.1.15" if control else "0.1.24"), strict=True
     ):
         info, _ = call(cli, root, "doctor")
         assert (info["version"], info["schema"], info["health"]) == (

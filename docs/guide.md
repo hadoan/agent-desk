@@ -1,6 +1,8 @@
 # Operating the local desk
 
-## Upgrade an existing desk to 0.1.23
+## Upgrade an existing desk to 0.1.24
+
+Version 0.1.24 adds automatic status checks after ChatGPT sign-in and a [workspace sign-out button](providers.md#codex-with-chatgpt-sign-in). It retains schema 12, workspace data and per-agent Codex settings. Quit the old desktop and stop old headless workers before upgrading the CLI and desktop together.
 
 Version 0.1.23 adds [subscription drafting through Codex CLI](providers.md#codex-with-chatgpt-sign-in) without changing schema 12. Quit the old desktop and stop old headless workers. Update the desktop and CLI together before creating a Codex connection. Older clients do not support the new runtime or the additional executable identity field. Existing agents keep their chosen runtimes. Sign-in and assignment are opt-in.
 

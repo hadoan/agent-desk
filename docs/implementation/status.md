@@ -1599,4 +1599,16 @@ cargo test --locked -p adapters --lib codex:: -- --include-ignored
 
 **Desktop.** Sign-in opens a five-minute window for checking the CLI. Returning focus to the desktop or making the window visible triggers a check. Checks do not overlap and stop at success, unmount or timeout. A per-workspace marker in session storage allows reopening the panel to resume a pending check. It contains no credentials or account details. Sign-out has a separate confirmation, leaves agent choices intact and refreshes the actual session even on failure. Passed 13 focused React tests with mocked IPC via `pnpm --dir apps/desktop test CodexProvider.test.tsx`, plus type checking and lint. Updated the [operator guide](../providers.md#codex-with-chatgpt-sign-in).
 
-**Resume here.** Verify the rebuilt desktop and installer, then record the final 0.1.24 checks. Keep the Windows Sandbox trial deferred.
+**Windows release 0.1.24.** `scripts/verify.ps1` passed with 303 Rust tests and 233 desktop tests across 30 files. Of four opt-in Rust tests, the Store CLI with an empty home, Windows shortcut and Credential Manager checks also passed separately. The long socket deadline test was skipped. Verified 47 CLI replies, offline demo, workload, native recovery, 0.1.23 to 0.1.24 CLI upgrade with a pending review, installer contents, SBOMs and artifact hashes. No installer was run.
+
+The rebuilt desktop retained the signed-in workspace. After one initial **Check Codex CLI** in the new app session, navigating to Today and back to Settings restored **Signed in with ChatGPT** and **Sign out** automatically. Simulated browser return and sign-out in tests. No live sign-in, sign-out or model request was performed.
+
+| Unsigned artifact under `target/release` | SHA-256 |
+| --- | --- |
+| agentdesk-desktop.exe | `CD4235C8AAB7148CE6183C3DACF451B534FBAE17F30535F2F83CB896A76AE540` |
+| bundle/nsis/Agent Desk_0.1.24_x64-setup.exe | `1F79043E870BFAAA88C834A7651B4F2AE94EDE1AC9230F70DC63B71A8160DE24` |
+| agentdesk.exe | `4E74ACEF3CC616BB628EA274E00DF4DA62BFC78DEC35042196F69CD4DDBEA940` |
+| agentdesk-team-server.exe | `6CDA09E83072584B7548D550C7CBA68A82282BC6194AD2AC13EEAF42A82EE083` |
+| Desktop inside the installer | `177D7A19C284504CD8B3AEDADF5802006B734D05465884641493F4DA2A8D79D9` |
+
+**Resume here.** The verified 0.1.24 build is complete. A live sign-in and sign-out round trip still requires an authorized test account. Keep Windows Sandbox and the installed lifecycle trial deferred. Live inference remains owner-approved only.
