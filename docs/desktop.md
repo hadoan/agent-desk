@@ -286,6 +286,8 @@ Wait for packaging to finish before launching a trial. Windows locks the executa
 
 Append `--handoff` to test a two-step transfer through the same desktop broker. With `--billing --handoff` expect a final badge of 10,003, including five decisions. Search for `custodyprobe`, open the task, then expand **Hand off** and **Message details**. Check that the parent matches the correlation ID, the chain depth is two, the evidence is `Custody note 19` and the criteria are `Verify two examples`. The transfer is already recorded. Leave the new form unsent.
 
+In **Schedules** open **New schedule**. The task filter should show 50 of 1,002 after the transfer. Filter for `custodyprobe` and check for the single matching choice. Close without saving. In **Agents** open `offline-producer`. Its assigned work should include `runprobe`. Select **Activity** to load the latest result and confirm it shows `Offline revision`, the pending decision and the original attempt. Leave it pending.
+
 For an optional shortcut trial, add `--shortcut Ctrl+Shift+F11` to the Python command. This writes the preference only to the new temporary data directory. Verify the registration in Settings first. Close the window to the tray, press the selected combination from a separate test window and check that the original desktop reappears. Quit to release the shortcut.
 
 ## Verify workspace discovery

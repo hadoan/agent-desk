@@ -133,6 +133,61 @@ def exercise(root, host, digest, prior, due):
     )
 
 
+def verify_choices(client, host):
+    """Check editor inputs and the full review behind the latest run link."""
+    wait_for_host(client, host)
+    initial = versions(client[1])
+    dashboard, _ = call(*client, "action", "state", "view=dashboard")
+    known = "known=" + dashboard["window"]["token"]
+
+    def read(view, *extra):
+        page, _ = call(*client, "action", "state", f"view={view}", known, *extra)
+        assert page["window"]["scope"] == view and not page["window"].get("more")
+        assert page["board"]["workspace"] == "large"
+        return page
+
+    fresh = read("roster")
+    assigned = read("roster", f"record={run_search.AGENT}")
+    schedule_options = read("schedule_options")
+    for page in [fresh, assigned, schedule_options]:
+        assert not any(
+            page[key]
+            for key in [
+                "attempts",
+                "messages",
+                "notes",
+                "transmissions",
+                "skillBindings",
+            ]
+        )
+        assert [a["id"] for a in page["agents"]] == [
+            a["id"] for a in dashboard["agents"]
+        ]
+        assert all(not a["goal"] for a in page["agents"])
+    assert not fresh["tasks"] and not fresh["runs"] and not fresh["grants"]
+    assert assigned["skills"] == fresh["skills"]
+    assert any(s["id"] == "brief" for s in assigned["skills"])
+    assert all(
+        s["reviewed"] and not s["text"] and not s["path"] for s in assigned["skills"]
+    )
+    assert [t["id"] for t in assigned["tasks"]] == [run_search.TASK]
+    assert not schedule_options["runs"] and not schedule_options["skills"]
+    schedule_tasks = schedule_options["tasks"]
+    assert len(schedule_tasks) == 1001 and schedule_tasks[-1]["id"] == run_search.TASK
+    assert all(not t["title"] and not t["criteria"] for t in schedule_tasks)
+    (link,) = assigned["runs"]
+    assert link["status"] == "succeeded" and not link["text"] and not link["input"]
+    full = read("run", f"record={link['id']}")
+    (draft,) = full["runs"]
+    assert draft["id"] == link["id"] and draft["text"] == "Offline revision"
+    assert draft["decision"] == "pending" and full["attempts"][0]["run"] == link["id"]
+    assert versions(client[1]) == initial
+    wait_for_host(client, host)
+    print(
+        "PASS member choices, 1,001 schedule options and latest review evidence at one revision"
+    )
+
+
 def verify_statement(client, host):
     """Match one prior unknown in the archived ledger through the Windows broker."""
     wait_for_host(client, host)
@@ -284,6 +339,7 @@ if __name__ == "__main__":
     )
     print("Desktop PID:", host.pid)
     exercise(root, host, digest, prior, due)
+    verify_choices((CANDIDATE, root), host)
     if args.billing:
         verify_statement((CANDIDATE, root), host)
     if args.handoff:
