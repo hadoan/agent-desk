@@ -35,7 +35,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useWorkspace, useExpanded, useRecord, useSection } from "./workspace";
-import { call, type Command } from "./api";
+import { call, type Command, type Snapshot } from "./api";
 import { Alert, Avatar, Brand, Modal } from "./ui";
 import { Locale, useText } from "./i18n";
 import { Pages } from "./Pages";
@@ -250,7 +250,25 @@ export function Desk({
           go("Activity");
           filter("");
         }
-        notify("Saved");
+        if (command[0] === "start" && command[1].runtime === "codex") {
+          // Use the freshly loaded dashboard record to open the existing
+          // detail query. Never manufacture a draft or send during navigation.
+          const current = client.getQueriesData<Snapshot>({
+            queryKey: [workspace, "state"],
+            type: "active",
+          })[0]?.[1];
+          const run = current?.runs.find(
+            (r) =>
+              typeof result === "object" &&
+              result &&
+              "id" in result &&
+              r.id === result.id &&
+              r.runtime === "codex" &&
+              r.status === "manual",
+          );
+          if (run) set({ kind: "run", record: run });
+          else notify("Open the run in Activity to review the Codex request.");
+        } else notify("Saved");
       }
     } catch (e) {
       fail(e);
@@ -583,6 +601,17 @@ function PanelEditor(props: ComponentProps<typeof Editor>) {
         />
       </fieldset>
     );
+  }
+  if (panel.kind === "agent" && panel.record?.id) {
+    // Roster choices contain IDs only. Compare the pinned member with
+    // the live dashboard before an old editor can overwrite a runtime switch.
+    const live = s.agents.find((a) => a.id === panel.record?.id);
+    if (live?.runtime && live.runtime !== panel.record.runtime)
+      return (
+        <p role="alert">
+          {t("This agent’s runtime changed. Reopen the agent before editing.")}
+        </p>
+      );
   }
   return <Editor {...props} s={source?.data ?? s} />;
 }

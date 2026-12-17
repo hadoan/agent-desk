@@ -158,6 +158,69 @@ No active notes in this scope|Keine aktiven Notizen in diesem Bereich|Không có
 Local Git|Lokales Git|Git cục bộ
 MCP echo|MCP-Echotest|Kiểm tra phản hồi MCP
 Connections|Verbindungen|Kết nối
+AI Providers|KI-Anbieter|Nhà cung cấp AI
+Codex CLI · ChatGPT|Codex CLI · ChatGPT|Codex CLI · ChatGPT
+Codex CLI / ChatGPT|Codex CLI / ChatGPT|Codex CLI / ChatGPT
+OpenAI / Codex CLI / ChatGPT subscription|OpenAI / Codex CLI / ChatGPT-Abonnement|OpenAI / Codex CLI / Gói ChatGPT
+remote|Entfernt|Từ xa
+ChatGPT plan usage. Limits or credits may apply.|Nutzung des ChatGPT-Tarifs. Es können Limits gelten oder Guthaben verbraucht werden.|Sử dụng gói ChatGPT. Có thể áp dụng hạn mức hoặc dùng tín dụng.
+Codex CLI with ChatGPT sign-in. Ephemeral read-only draft, no enabled agent tools. No API key fallback.|Codex CLI mit ChatGPT-Anmeldung. Temporärer Entwurf mit Lesezugriff ohne aktivierte Agentenwerkzeuge. Kein Ausweichen auf API-Schlüssel.|Codex CLI với đăng nhập ChatGPT. Bản nháp tạm thời chỉ đọc, không bật công cụ tác nhân. Không chuyển sang khóa API.
+Windows Store Codex. Sign in with ChatGPT per workspace and approve each draft. Plan limits apply. No API keys.|Codex aus dem Windows Store. Melden Sie sich je Arbeitsbereich mit ChatGPT an und genehmigen Sie jeden Entwurf. Es gelten die Tariflimits. Keine API-Schlüssel.|Codex từ Windows Store. Đăng nhập ChatGPT riêng cho từng không gian làm việc và phê duyệt từng bản nháp. Áp dụng hạn mức gói. Không dùng khóa API.
+Check the Codex installation and ChatGPT sign-in in AI Providers, then reconnect this agent.|Prüfen Sie unter KI-Anbieter die Codex-Installation und ChatGPT-Anmeldung und verbinden Sie den Agenten erneut.|Kiểm tra cài đặt Codex và đăng nhập ChatGPT trong Nhà cung cấp AI, rồi kết nối lại tác nhân.
+Cancel active work and disable this agent's schedules before switching runtimes.|Brechen Sie laufende Arbeiten ab und deaktivieren Sie die Zeitpläne dieses Agenten, bevor Sie die Laufzeit wechseln.|Hủy công việc đang chạy và tắt lịch của tác nhân này trước khi đổi môi trường chạy.
+Use the official local Codex CLI with ChatGPT sign-in. Agent Desk does not use API keys or API billing for this connection.|Verwenden Sie die offizielle lokale Codex CLI mit ChatGPT-Anmeldung. Agent Desk verwendet für diese Verbindung weder API-Schlüssel noch API-Abrechnung.|Dùng Codex CLI chính thức trên máy và đăng nhập bằng ChatGPT. Agent Desk không dùng khóa API hoặc tính phí API cho kết nối này.
+Review the command, run it in PowerShell, choose ChatGPT sign-in, then check again.|Prüfen Sie den Befehl, führen Sie ihn in PowerShell aus, wählen Sie die ChatGPT-Anmeldung und prüfen Sie den Status erneut.|Kiểm tra lệnh, chạy trong PowerShell, chọn đăng nhập ChatGPT rồi kiểm tra lại.
+Copy sign-in command|Anmeldebefehl kopieren|Sao chép lệnh đăng nhập
+Command copied|Befehl kopiert|Đã sao chép lệnh
+Select the command above and copy it manually.|Markieren Sie den obigen Befehl und kopieren Sie ihn manuell.|Chọn lệnh ở trên và sao chép thủ công.
+Not checked|Noch nicht geprüft|Chưa kiểm tra
+Checking Codex…|Codex wird geprüft…|Đang kiểm tra Codex…
+CLI unavailable|CLI nicht verfügbar|CLI không khả dụng
+Signed in with ChatGPT|Mit ChatGPT angemeldet|Đã đăng nhập bằng ChatGPT
+Sign-in required|Anmeldung erforderlich|Cần đăng nhập
+Check Codex CLI|Codex CLI prüfen|Kiểm tra Codex CLI
+Check again|Erneut prüfen|Kiểm tra lại
+Checks the installed CLI and its sign-in status. No task is sent.|Prüft die installierte CLI und den Anmeldestatus. Es wird keine Aufgabe gesendet.|Kiểm tra CLI đã cài đặt và trạng thái đăng nhập. Không gửi nhiệm vụ nào.
+The Microsoft Store version of Codex is required. Install it, then check again.|Die Microsoft Store-Version von Codex ist erforderlich. Installieren Sie diese und prüfen Sie erneut.|Cần phiên bản Codex từ Microsoft Store. Cài đặt rồi kiểm tra lại.
+Sign in manually with PowerShell|Manuell mit PowerShell anmelden|Đăng nhập thủ công bằng PowerShell
+Sign in with ChatGPT|Mit ChatGPT anmelden|Đăng nhập bằng ChatGPT
+Opens Codex and your browser to sign in with ChatGPT.|Öffnet Codex und Ihren Browser für die Anmeldung mit ChatGPT.|Mở Codex và trình duyệt để đăng nhập bằng ChatGPT.
+Complete sign-in in your browser, then select Check again.|Schließen Sie die Anmeldung im Browser ab und wählen Sie dann „Erneut prüfen“.|Hoàn tất đăng nhập trong trình duyệt, rồi chọn Kiểm tra lại.
+Codex model|Codex-Modell|Mô hình Codex
+CLI default|CLI-Standard|Mặc định của CLI
+Leave blank for the CLI default. Enter a model ID only, never an API key.|Leer lassen für den CLI-Standard. Geben Sie nur die Modell-ID ein, niemals einen API-Schlüssel.|Để trống để dùng mặc định của CLI. Chỉ nhập mã mô hình, tuyệt đối không nhập khóa API.
+Start with a letter or digit. Only letters, digits, dots, underscores and hyphens are allowed.|Beginnen Sie mit einem Buchstaben oder einer Ziffer. Nur Buchstaben, Ziffern, Punkte, Unterstriche und Bindestriche sind erlaubt.|Bắt đầu bằng chữ cái hoặc chữ số. Chỉ dùng chữ cái, chữ số, dấu chấm, gạch dưới và gạch nối.
+The executable has changed. Check the new path and hash before reconnecting.|Die Programmdatei hat sich geändert. Prüfen Sie vor der erneuten Verbindung den neuen Pfad und Hashwert.|Tệp thực thi đã thay đổi. Kiểm tra đường dẫn và mã băm mới trước khi kết nối lại.
+Check your ChatGPT sign-in to enable connection.|Prüfen Sie Ihre ChatGPT-Anmeldung, um die Verbindung zu ermöglichen.|Kiểm tra trạng thái đăng nhập ChatGPT để kết nối.
+Assign Codex to an agent|Codex einem Agenten zuweisen|Gán Codex cho tác nhân
+Each send needs your approval and uses your ChatGPT plan limits. Scheduled runs are unavailable.|Jedes Senden muss genehmigt werden und zählt zum Nutzungslimit Ihres ChatGPT-Tarifs. Geplante Läufe sind nicht verfügbar.|Mỗi lần gửi cần được bạn phê duyệt và dùng hạn mức gói ChatGPT. Không hỗ trợ chạy theo lịch.
+Codex agent|Codex-Agent|Tác nhân Codex
+Choose an active agent|Aktiven Agenten auswählen|Chọn tác nhân đang hoạt động
+Create or activate an agent in Agents first.|Erstellen oder aktivieren Sie zuerst unter Agenten einen Agenten.|Trước tiên, tạo hoặc kích hoạt một tác nhân trong mục Tác nhân.
+Agents using Codex|Agenten mit Codex|Tác nhân dùng Codex
+This cancels active work and returns the agent to Manual. You stay signed in to Codex CLI.|Bricht laufende Arbeiten ab und stellt den Agenten auf Manuell zurück. Sie bleiben bei Codex CLI angemeldet.|Hủy công việc đang chạy và đưa tác nhân về chế độ thủ công. Bạn vẫn đăng nhập Codex CLI.
+After Run now, open the run in Activity to preview the request and approve one send.|Öffnen Sie nach „Jetzt starten“ den Lauf unter Aktivität, um die Anfrage zu prüfen und einmalig freizugeben.|Sau khi chọn Chạy ngay, mở lần chạy trong Hoạt động để xem trước yêu cầu và duyệt gửi một lần.
+Local providers use Manual agents. For Codex CLI, open AI Providers.|Lokale Anbieter verwenden manuelle Agenten. Für Codex CLI öffnen Sie KI-Anbieter.|Nhà cung cấp cục bộ sử dụng tác nhân thủ công. Để dùng Codex CLI, mở Nhà cung cấp AI.
+This check identifies the executable only. Set up Codex in AI Providers.|Diese Prüfung identifiziert lediglich die Programmdatei. Richten Sie Codex unter KI-Anbieter ein.|Thao tác kiểm tra này chỉ nhận diện tệp thực thi. Thiết lập Codex trong Nhà cung cấp AI.
+Saving keeps your Codex connection. Change the model or reconnect in Settings → AI Providers.|Ihre Codex-Verbindung bleibt beim Speichern erhalten. Unter Einstellungen → KI-Anbieter können Sie das Modell ändern oder sich erneut verbinden.|Khi lưu, kết nối Codex được giữ nguyên. Đổi mô hình hoặc kết nối lại trong Cài đặt → Nhà cung cấp AI.
+codex-login|Codex-Anmeldung|Đăng nhập Codex
+This agent’s runtime changed. Reopen the agent before editing.|Die Laufzeit dieses Agenten hat sich geändert. Öffnen Sie ihn vor dem Bearbeiten erneut.|Môi trường chạy của tác nhân đã thay đổi. Mở lại tác nhân trước khi chỉnh sửa.
+Run now prepares a request. Open it in Activity to review and send once with Codex. ChatGPT plan limits apply.|„Jetzt starten“ bereitet eine Anfrage vor. Prüfen Sie sie unter Aktivität und senden Sie sie einmalig mit Codex. Die Limits Ihres ChatGPT-Tarifs gelten.|Chạy ngay sẽ chuẩn bị yêu cầu. Mở trong Hoạt động để kiểm tra và gửi một lần bằng Codex. Áp dụng hạn mức gói ChatGPT.
+Open the run in Activity to review the Codex request.|Öffnen Sie den Lauf unter Aktivität, um die Codex-Anfrage zu prüfen.|Mở lần chạy trong Hoạt động để kiểm tra yêu cầu Codex.
+Awaiting send approval|Wartet auf Sendefreigabe|Chờ duyệt gửi
+ChatGPT plan limits apply|Limits des ChatGPT-Tarifs gelten|Áp dụng hạn mức gói ChatGPT
+Review Codex request|Codex-Anfrage prüfen|Kiểm tra yêu cầu Codex
+Preview the exact input before sending it to Codex through your ChatGPT account.|Prüfen Sie die genaue Eingabe vor dem Versand an Codex über Ihr ChatGPT-Konto.|Xem trước chính xác nội dung trước khi gửi đến Codex qua tài khoản ChatGPT của bạn.
+Preview Codex request|Vorschau der Codex-Anfrage|Xem trước yêu cầu Codex
+Processing|Verarbeitung|Xử lý
+Isolation|Isolation|Cách ly
+Usage|Nutzung|Mức sử dụng
+Sending shares this input with Codex for one draft. No agent tools are granted. Review the result separately.|Beim Senden erhält Codex diese Eingabe für einen Entwurf. Es werden keine Agentenwerkzeuge freigegeben. Prüfen Sie das Ergebnis separat.|Khi gửi, Codex nhận nội dung này để tạo một bản nháp. Không cấp công cụ cho tác nhân. Kiểm tra kết quả riêng.
+Codex is not connected. Reconnect in Settings → AI Providers and prepare a new run.|Codex ist nicht verbunden. Stellen Sie die Verbindung unter Einstellungen → KI-Anbieter wieder her und bereiten Sie einen neuen Lauf vor.|Codex chưa kết nối. Kết nối lại trong Cài đặt → Nhà cung cấp AI và chuẩn bị lần chạy mới.
+Resume this workspace before sending a Codex request.|Setzen Sie den Arbeitsbereich fort, bevor Sie eine Codex-Anfrage senden.|Tiếp tục hoạt động của không gian làm việc trước khi gửi yêu cầu Codex.
+A spending limit blocks Codex because ChatGPT credits may be used and the cost is unknown.|Ein Ausgabenlimit blockiert Codex, da ChatGPT-Guthaben verbraucht werden kann und die Kosten unbekannt sind.|Hạn mức chi tiêu chặn Codex vì có thể dùng tín dụng ChatGPT và chưa xác định được chi phí.
+codex-connect|Codex verbinden|Kết nối Codex
+codex-status|Codex-Status|Trạng thái Codex
 Choose a provider|Anbieter auswählen|Chọn nhà cung cấp
 Provider fee|Anbietergebühr|Phí nhà cung cấp
 No provider fee|Keine Anbietergebühr|Không mất phí nhà cung cấp

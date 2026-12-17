@@ -23,7 +23,12 @@ export function decisions(s: Snapshot): Decision[] {
         panel: { kind: "run", record: r },
         expires: r.expires,
         subject: r.task + " · " + r.agent,
-        kind: r.status === "manual" ? "Submit result" : "Review",
+        kind:
+          r.status === "manual"
+            ? r.runtime === "codex"
+              ? "Review Codex request"
+              : "Submit result"
+            : "Review",
       });
     }
   }

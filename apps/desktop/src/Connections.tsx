@@ -11,6 +11,7 @@ import { costFor } from "./usage";
 
 const providers = ["wasm-v1", "native-v1", "ollama", "lm-studio"] as const;
 const labels: Record<string, string> = {
+  codex: "Codex CLI · ChatGPT",
   "native-v1": "Windows AppContainer · stdio v1",
   "wasm-v1": "Restricted local module · WebAssembly v1",
   ollama: "Ollama · 127.0.0.1:11434",
@@ -224,7 +225,7 @@ export function Connections({ s, workspace, save }: Props) {
     <Card title="Connections">
       <p>
         {t(
-          "Only Manual agents can use supervised drafting. No automatic sends.",
+          "Local providers use Manual agents. For Codex CLI, open AI Providers.",
         )}
       </p>
       <label>
@@ -244,38 +245,40 @@ export function Connections({ s, workspace, save }: Props) {
           {...{ s, workspace, save, provider }}
         />
       )}
-      {entries(s.connections).map(([agent, c]) => (
-        <div key={agent} className="block">
-          <strong>
-            {agent} · {t(labels[c.provider] ?? c.provider)}
-          </strong>
-          <small>{c.model}</small>
-          <p>{costFor(t, c.provider)}</p>
-          <details>
-            <summary>
-              {t("Disconnect")} · {agent}
-            </summary>
-            <p>
-              {t(
-                "Disconnecting cancels active supervised work and removes scheduled module grants.",
-              )}
-            </p>
-            <Submit
-              command={() => ["disconnect", { agent }]}
-              save={save}
-              label="Disconnect"
-              confirm
-            />
-          </details>
-        </div>
-      ))}
+      {entries(s.connections)
+        .filter(([, c]) => c.provider !== "codex")
+        .map(([agent, c]) => (
+          <div key={agent} className="block">
+            <strong>
+              {agent} · {t(labels[c.provider] ?? c.provider)}
+            </strong>
+            <small>{c.model}</small>
+            <p>{costFor(t, c.provider)}</p>
+            <details>
+              <summary>
+                {t("Disconnect")} · {agent}
+              </summary>
+              <p>
+                {t(
+                  "Disconnecting cancels active supervised work and removes scheduled module grants.",
+                )}
+              </p>
+              <Submit
+                command={() => ["disconnect", { agent }]}
+                save={save}
+                label="Disconnect"
+                confirm
+              />
+            </details>
+          </div>
+        ))}
       <LocalSlots {...{ s, workspace, save }} />
       <Mcp {...{ s, workspace }} />
       <details>
         <summary>{t("Identify CLI executable")}</summary>
         <small>
           {t(
-            "Checks the selected executable. Vendor CLI jobs still require manual handoff.",
+            "This check identifies the executable only. Set up Codex in AI Providers.",
           )}
         </small>
         <Submit
@@ -610,6 +613,7 @@ function Approval({
         plan.provider !== provider ||
         plan.model !== model ||
         plan.input !== r.input ||
+        (provider === "codex" && (!plan.processing || !plan.isolation)) ||
         !plan.destination ||
         !plan.fingerprint ||
         !Array.isArray(plan.tools) ||
@@ -647,7 +651,8 @@ function Approval({
       wait(false);
     }
   };
-  const native = provider === "native-v1",
+  const codex = provider === "codex",
+    native = provider === "native-v1",
     wasm = provider === "wasm-v1";
   const decision = (module?: string) =>
     preview && (
@@ -668,11 +673,20 @@ function Approval({
       />
     );
   return (
-    <details>
-      <summary>{t("Supervised drafting")}</summary>
+    <details open={codex}>
+      <summary>
+        {t(codex ? "Review Codex request" : "Supervised drafting")}
+      </summary>
       <p>{t(labels[provider] ?? provider)}</p>
+      {codex && (
+        <p>
+          {t(
+            "Preview the exact input before sending it to Codex through your ChatGPT account.",
+          )}
+        </p>
+      )}
       <button onClick={inspect} disabled={busy}>
-        {t(busy ? "Loading…" : "Preview")}
+        {t(busy ? "Loading…" : codex ? "Preview Codex request" : "Preview")}
       </button>
       <Alert error={error} />
       {preview && (
@@ -689,13 +703,27 @@ function Approval({
                     : "Model",
               )}
             </dt>
-            <dd>{preview.model}</dd>
-            <dt>{t("Provider fee")}</dt>
+            <dd>
+              {codex && preview.model === "default"
+                ? t("CLI default")
+                : preview.model}
+            </dd>
+            {codex && (
+              <>
+                <dt>{t("Processing")}</dt>
+                <dd>{t(preview.processing)}</dd>
+                <dt>{t("Isolation")}</dt>
+                <dd>{t(preview.isolation)}</dd>
+              </>
+            )}
+            <dt>{t(codex ? "Usage" : "Provider fee")}</dt>
             <dd>
               {t(
-                wasm && preview.cost === "no provider fee"
-                  ? "No provider fee"
-                  : "Unknown",
+                codex
+                  ? "ChatGPT plan usage. Limits or credits may apply."
+                  : wasm && preview.cost === "no provider fee"
+                    ? "No provider fee"
+                    : "Unknown",
               )}
             </dd>
             <dt>{t("Tool access")}</dt>
@@ -708,7 +736,13 @@ function Approval({
           <p>{t("Input")}</p>
           <Json value={preview.input} />
           <small>{preview.fingerprint}</small>
-          {native ? (
+          {codex ? (
+            <p className="warn">
+              {t(
+                "Sending shares this input with Codex for one draft. No agent tools are granted. Review the result separately.",
+              )}
+            </p>
+          ) : native ? (
             <p className="warn">
               {t(
                 "Run the pinned executable once. No network capabilities or child processes. Windows resources and private package storage may be available.",
@@ -739,9 +773,7 @@ function Approval({
 // The evidence panel below still shows the original transmission.
 function outcomeLabel(t: (source: string) => string, outcome: string) {
   const suffix = outcome.match(/ \((?:[\da-f]+|Some\(\d+\)|None)\)$/i)?.[0];
-  return suffix
-    ? t(outcome.slice(0, -suffix.length)) + suffix
-    : t(outcome);
+  return suffix ? t(outcome.slice(0, -suffix.length)) + suffix : t(outcome);
 }
 
 export function Supervise({ s, workspace, save, r }: { r: Run } & Props) {
@@ -756,9 +788,15 @@ export function Supervise({ s, workspace, save, r }: { r: Run } & Props) {
           <dd>{t(labels[tx.provider] ?? tx.provider)}</dd>
           <dt>{t("Destination")}</dt>
           <dd>{t(tx.destination)}</dd>
-          <dt>{t("Provider fee")}</dt>
+          <dt>{t(tx.provider === "codex" ? "Usage" : "Provider fee")}</dt>
           <dd>
-            {t(tx.provider === "wasm-v1" ? "No provider fee" : "Unknown")}
+            {t(
+              tx.provider === "codex"
+                ? "ChatGPT plan limits apply"
+                : tx.provider === "wasm-v1"
+                  ? "No provider fee"
+                  : "Unknown",
+            )}
           </dd>
           <dt>{t("Received bytes")}</dt>
           <dd>{tx.received_bytes ?? t("Unknown")}</dd>
@@ -772,6 +810,23 @@ export function Supervise({ s, workspace, save, r }: { r: Run } & Props) {
       </details>
     );
   const connection = s.connections?.[r.agent];
+  if (r.status === "manual" && r.runtime === "codex") {
+    if (connection?.provider !== "codex" || !connection.sha256)
+      return (
+        <p className="warn" role="alert">
+          {t(
+            "Codex is not connected. Reconnect in Settings → AI Providers and prepare a new run.",
+          )}
+        </p>
+      );
+    if (s.paused)
+      return (
+        <p className="warn">
+          {t("Resume this workspace before sending a Codex request.")}
+        </p>
+      );
+  }
+  if (connection?.provider === "codex" && r.runtime !== "codex") return null;
   if (!connection || r.status !== "manual" || s.paused) return null;
   if (
     !("configured" in s.spend) ||
@@ -779,7 +834,11 @@ export function Supervise({ s, workspace, save, r }: { r: Run } & Props) {
   )
     return (
       <p className="warn">
-        {t("A spending limit blocks this unpriced provider.")}
+        {t(
+          connection.provider === "codex"
+            ? "A spending limit blocks Codex because ChatGPT credits may be used and the cost is unknown."
+            : "A spending limit blocks this unpriced provider.",
+        )}
       </p>
     );
   return (

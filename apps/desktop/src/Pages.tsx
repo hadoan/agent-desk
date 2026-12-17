@@ -25,7 +25,7 @@ import { HandoffRecord } from "./TaskHandoff";
 import { Pilot } from "./Pilot";
 import { Brief, DecisionRow, decisions, type Decision } from "./Brief";
 import { ActivityHistory } from "./ActivityHistory";
-import { costFor, runtimeOf } from "./usage";
+import { costFor, runtimeName, runtimeOf, runStatus } from "./usage";
 import { useWindowRows, type RowScope } from "./workspace";
 import { Pagination, combine, rows, type RowSource } from "./Pagination";
 
@@ -354,7 +354,7 @@ function PageBody({
             .join(" / ")}
         </small>
       </span>
-      <Badge>{a.kind === "human" ? "human" : a.runtime}</Badge>
+      <Badge>{a.kind === "human" ? "human" : runtimeName(a.runtime)}</Badge>
       <Badge>{a.status}</Badge>
       <ChevronRight />
     </button>
@@ -376,11 +376,11 @@ function PageBody({
         <span className="grow">
           {r.task} · {r.agent}
           <small>
-            {stamp(r.created)} · {t(runtime)} · #{r.attempt} ·{" "}
+            {stamp(r.created)} · {t(runtimeName(runtime))} · #{r.attempt} ·{" "}
             {costFor(t, runtime, attempt?.cost)}
           </small>
         </span>
-        <Badge>{r.status}</Badge>
+        <Badge>{runStatus(r)}</Badge>
         <Badge>{r.decision}</Badge>
         <ChevronRight />
       </button>

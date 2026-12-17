@@ -62,7 +62,7 @@ afterEach(() => {
   vi.resetAllMocks();
   localStorage.clear();
 });
-function fixture(spaces: string[] = []) {
+function fixture(spaces: string[] = [], runtime: "demo" | "codex" = "demo") {
   const requests: { workspace: string; action: string; args: object }[] = [];
   const s: Snapshot = {
     ...emptySnapshot(),
@@ -73,7 +73,7 @@ function fixture(spaces: string[] = []) {
         manager: "owner",
         role: "CPO",
         goal: "Design",
-        runtime: "demo",
+        runtime,
         skill: "brief",
         status: "active",
         kind: "agent",
@@ -121,6 +121,22 @@ function fixture(spaces: string[] = []) {
     expires: 9999999999,
     attempt: 1,
   };
+  if (runtime === "codex") {
+    s.connections.cpo = {
+      provider: "codex",
+      model: "default",
+      revision: "fixture",
+      sha256: "a".repeat(64),
+    };
+    Object.assign(run, {
+      runtime,
+      status: "manual",
+      decision: "",
+      fingerprint: "",
+      text: "",
+      expires: 0,
+    });
+  }
   vi.mocked(invoke).mockImplementation(async (cmd, params) => {
     expect(cmd).toBe("desk");
     if (
@@ -157,7 +173,7 @@ function fixture(spaces: string[] = []) {
       case "brief":
         return { summary: "Morning summary", decision: "", risks: [] };
       case "preview":
-        return { input: "Demo input", runtime: "demo", plan: "test-digest" };
+        return { input: run.input, runtime, plan: "test-digest" };
       case "start":
         s.runs = [run];
         return { id: run.id };
@@ -403,6 +419,38 @@ describe("desktop actions", () => {
         version: "7",
       },
     });
+  });
+  it("opens the prepared Codex request without launching login, previewing a send or sending automatically", async () => {
+    const { user, requests } = fixture(["demo"], "codex");
+    await user.click(
+      await screen.findByRole("button", { name: /Review calendar/ }),
+    );
+    await user.click(
+      await screen.findByRole("button", {
+        name: /Preview · Codex CLI · ChatGPT/,
+      }),
+    );
+    expect(await screen.findByText(/Run now prepares a request/)).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Run now" }));
+    expect(
+      await screen.findByRole("button", { name: "Preview Codex request" }),
+    ).toBeTruthy();
+    const review = within(screen.getByRole("dialog"));
+    expect(review.getByText("Awaiting send approval")).toBeTruthy();
+    expect(review.queryByText("Manual")).toBeNull();
+    expect(review.queryByText("Submit result")).toBeNull();
+    expect(requests.find((r) => r.action === "start")?.args).toMatchObject({
+      runtime: "codex",
+      plan: "test-digest",
+      agent: "cpo",
+      task: "DEMO-1",
+    });
+    expect(
+      requests.filter(
+        (r) =>
+          r.action.startsWith("codex-") || r.action.startsWith("supervise"),
+      ),
+    ).toEqual([]);
   });
   it("creates the offline demo, previews before starting and binds review to the displayed fingerprint", async () => {
     const { user, requests } = fixture();

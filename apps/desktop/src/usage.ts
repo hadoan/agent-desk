@@ -1,5 +1,14 @@
 import type { Snapshot } from "./api";
 import type { Run } from "./generated";
+export function runtimeName(runtime: string) {
+  return runtime === "codex" ? "Codex CLI · ChatGPT" : runtime;
+}
+
+export function runStatus(r: Run) {
+  return r.runtime === "codex" && r.status === "manual"
+    ? "Awaiting send approval"
+    : r.status;
+}
 
 // Use the historical transmission or completed attempt. A later change to
 // the agent's connection must not relabel an earlier run.
@@ -27,6 +36,7 @@ export function feeLabel(runtime?: string) {
   )
     return "No provider fee";
   if (provider === "manual") return "Manual handoff";
+  if (provider === "codex") return "ChatGPT plan limits apply";
   return "Cost unknown";
 }
 

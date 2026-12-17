@@ -1558,4 +1558,6 @@ pwsh -NoProfile -File scripts/workspaces.ps1 -Desktop -Portable -Cli .\target\re
 
 **Engine and broker.** Approved registrations are local to the workspace. A Codex run waits for a one-time send decision. Scheduled execution and manual response injection are denied. Changing the digest, model, input, policy or expiry invalidates the plan. Failures with possible remote effects require reconciliation. Only a conflicted local result save can be retried. Disconnect and restore revoke the binding. Ran `cargo test --locked -p engine --test codex` for seven tests and `cargo test --locked -p engine --lib connections::tests` for five more. The latter supplied a synthetic provider result to the real approval, dispatch, persistence, token reporting, cancellation and draft review paths. Strict Clippy passed after simplifying a nested condition.
 
-**Resume here.** Finish desktop settings, release verification and subscription onboarding. Keep the Windows Sandbox trial deferred.
+**Desktop.** Settings now exposes AI Providers. Codex availability and subscription sign-in are checked explicitly. The active agent and model are selected separately. Agent edits preserve existing bindings and duplicated agents require a new check. Run now opens the matching draft for review. Passed 73 focused React tests across eight suites, including login, assignment, approval and workspace changes with simulated IPC, plus TypeScript and ESLint.
+
+**Resume here.** Verify the release binaries and update onboarding. Keep the Windows Sandbox trial deferred.

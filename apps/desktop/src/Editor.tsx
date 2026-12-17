@@ -23,7 +23,13 @@ import {
   useOutcomeText,
 } from "./SkillOutcome";
 import { Supervise } from "./Connections";
-import { costFor, runtimeOf } from "./usage";
+import {
+  CodexCheck,
+  CodexModel,
+  useCodexCheck,
+  validModel,
+} from "./CodexProvider";
+import { costFor, runtimeName, runtimeOf, runStatus } from "./usage";
 import { MemoryEditor } from "./Memory";
 import { PublisherCheck } from "./PublisherCheck";
 import { DraftHistory } from "./DraftHistory";
@@ -41,12 +47,14 @@ export function Submit({
   children,
   save,
   confirm,
+  disabled = false,
 }: {
   command: (pick: Fields) => Command;
   label?: string;
   children?: ReactNode;
   save: Save;
   confirm?: boolean;
+  disabled?: boolean;
 }) {
   const t = useText();
   const [check, ask] = useState(false);
@@ -56,6 +64,7 @@ export function Submit({
       onChange={() => ask(false)}
       onSubmit={(e) => {
         e.preventDefault();
+        if (disabled) return;
         const request = command(values(e.currentTarget));
         if (
           (confirm ||
@@ -75,7 +84,7 @@ export function Submit({
             {t("Cancel")}
           </button>
         )}
-        <button className={check ? "danger" : "primary"}>
+        <button disabled={disabled} className={check ? "danger" : "primary"}>
           {t(check ? "Confirm" : label)}
         </button>
       </div>
@@ -99,8 +108,19 @@ function AgentEditor({
   save,
   open,
   human,
-}: { record?: Agent; human?: boolean } & Pick<Props, "s" | "save" | "open">) {
+  workspace,
+}: { record?: Agent; human?: boolean } & Pick<
+  Props,
+  "s" | "save" | "open" | "workspace"
+>) {
   const t = useText();
+  const [runtime, selectRuntime] = useState(a?.runtime || "manual");
+  const [model, setModel] = useState("");
+  const probe = useCodexCheck(workspace);
+  // The roster view intentionally omits connection metadata. Preserve the
+  // existing binding on profile edits, but never copy it to a new agent.
+  const configured = !!a?.id && a.runtime === "codex";
+  const connect = !human && runtime === "codex" && !configured;
   const last = s.runs.filter((r) => r.agent === a?.id).at(-1);
   if (a?.id === "owner") return <Json value={a} />;
   const skills = Array.from(
@@ -131,6 +151,7 @@ function AgentEditor({
       )}
       <Submit
         save={save}
+        disabled={connect && (!probe.pin || !validModel(model))}
         command={(pick) => [
           "agent",
           {
@@ -145,7 +166,15 @@ function AgentEditor({
             ),
             ...(human
               ? { kind: "human", runtime: "manual" }
-              : { kind: "agent", ...pick("runtime", "skill") }),
+              : {
+                  kind: "agent",
+                  runtime,
+                  ...pick("skill"),
+                  ...(connect && {
+                    codex_model: model || "default",
+                    codex_sha256: probe.pin,
+                  }),
+                }),
           },
         ]}
       >
@@ -170,23 +199,65 @@ function AgentEditor({
         />
         {!human && (
           <>
-            <Field
-              name="runtime"
-              label="Runtime"
-              value={a?.runtime || "manual"}
-              options={[
-                "manual",
-                "demo",
-                "demo-cli",
-                "demo-local",
-                "demo-failure",
-                "demo-timeout",
-                "demo-partial",
-                "demo-malformed",
-                "demo-tool",
-              ]}
-              required
-            />
+            <label>
+              {t("Runtime")} *
+              <select
+                name="runtime"
+                required
+                value={runtime}
+                onChange={(e) => selectRuntime(e.target.value)}
+              >
+                {[
+                  "manual",
+                  "codex",
+                  "demo",
+                  "demo-cli",
+                  "demo-local",
+                  "demo-failure",
+                  "demo-timeout",
+                  "demo-partial",
+                  "demo-malformed",
+                  "demo-tool",
+                ].map((value) => (
+                  <option value={value} key={value}>
+                    {t(runtimeName(value))}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {runtime === "codex" && (
+              <div className="wide">
+                <p>
+                  {t(
+                    "Each send needs your approval and uses your ChatGPT plan limits. Scheduled runs are unavailable.",
+                  )}
+                </p>
+                {configured ? (
+                  <small>
+                    {t(
+                      "Saving keeps your Codex connection. Change the model or reconnect in Settings → AI Providers.",
+                    )}
+                  </small>
+                ) : (
+                  <>
+                    <CodexCheck probe={probe} />
+                    <CodexModel model={model} change={setModel} />
+                    {!probe.pin && (
+                      <small>
+                        {t("Check your ChatGPT sign-in to enable connection.")}
+                      </small>
+                    )}
+                  </>
+                )}
+              </div>
+            )}
+            {configured && runtime !== "codex" && (
+              <p className="warn wide">
+                {t(
+                  "Cancel active work and disable this agent's schedules before switching runtimes.",
+                )}
+              </p>
+            )}
             <Field
               name="skill"
               label="Skill"
@@ -413,7 +484,7 @@ function Work({
                     aria-disabled={checking}
                     aria-busy={checking}
                   >
-                    {t("Preview")} · {t(person.runtime)}
+                    {t("Preview")} · {t(runtimeName(person.runtime))}
                   </button>
                 )}
               </>
@@ -422,12 +493,14 @@ function Work({
           <Alert error={error} focus />
           {preview && (
             <div className="block">
-              <Badge>{preview.runtime}</Badge>
+              <Badge>{runtimeName(preview.runtime)}</Badge>
               <p>
                 {t(
-                  preview.runtime === "manual"
-                    ? "This handoff is manual. Check the destination before sharing."
-                    : "Demo only",
+                  preview.runtime === "codex"
+                    ? "Run now prepares a request. Open it in Activity to review and send once with Codex. ChatGPT plan limits apply."
+                    : preview.runtime === "manual"
+                      ? "This handoff is manual. Check the destination before sharing."
+                      : "Demo only",
                 )}
               </p>
               <small>
@@ -464,7 +537,8 @@ function Work({
             key={r.id}
             onClick={() => open({ kind: "run", record: r })}
           >
-            {stamp(r.created)} · {t(r.runtime)} <Badge>{r.status}</Badge>
+            {stamp(r.created)} · {t(runtimeName(r.runtime))}{" "}
+            <Badge>{runStatus(r)}</Badge>
           </button>
         ))}
     </>
@@ -510,14 +584,14 @@ function Result({
         <strong>
           {r.task} · {r.agent}
         </strong>
-        <Badge>{provider}</Badge>
-        <Badge>{r.status}</Badge>
+        <Badge>{runtimeName(provider)}</Badge>
+        <Badge>{runStatus(r)}</Badge>
         <Badge>{r.decision}</Badge>
       </div>
       <small>
         {id} · {stamp(r.created)} · #{r.attempt}
       </small>
-      <details open={r.status === "manual"}>
+      <details open={r.status === "manual" && r.runtime !== "codex"}>
         <summary>{t("Preview")}</summary>
         <Json value={r.input} />
       </details>
@@ -528,7 +602,7 @@ function Result({
           {t("Cancel")}
         </button>
       )}
-      {r.status === "manual" && (
+      {r.status === "manual" && r.runtime !== "codex" && (
         <Submit
           command={(pick) => ["result", { id, ...pick("text") }]}
           save={save}
@@ -1108,7 +1182,12 @@ export function Editor({ panel: p, s, workspace, open, save }: Props) {
   switch (p.kind) {
     case "agent":
       return (
-        <AgentEditor record={p.record} human={p.human} {...{ s, save, open }} />
+        <AgentEditor
+          key={JSON.stringify([workspace, p.record?.id])}
+          record={p.record}
+          human={p.human}
+          {...{ s, save, open, workspace }}
+        />
       );
     case "task":
       return <TaskEditor record={p.record} {...{ s, save }} />;
@@ -1133,8 +1212,8 @@ export function Editor({ panel: p, s, workspace, open, save }: Props) {
             <small key={x.number}>
               {t("Attempt")} #{x.number} · {t(x.outcome)} · {t("Duration")}{" "}
               {x.ended === null ? "…" : Math.max(0, x.ended - x.started) + " s"}{" "}
-              · {t(x.runtime?.split(" / ")[0] ?? p.record.runtime)} ·{" "}
-              {costFor(t, x.runtime ?? p.record.runtime, x.cost)}
+              · {t(runtimeName(x.runtime?.split(" / ")[0] ?? p.record.runtime))}{" "}
+              · {costFor(t, x.runtime ?? p.record.runtime, x.cost)}
               {x.input_tokens != null || x.output_tokens != null
                 ? " · " +
                   t("Input tokens") +

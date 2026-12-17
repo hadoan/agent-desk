@@ -8,6 +8,7 @@ import { Submit } from "./Editor";
 import { Appearance } from "./Preferences";
 import { Permissions } from "./Permissions";
 import { Connections } from "./Connections";
+import { CodexProvider } from "./CodexProvider";
 import { Spending } from "./Spending";
 import { Engineering } from "./Engineering";
 import { Team } from "./Team";
@@ -125,6 +126,7 @@ export default function Settings({
   const health = useRead(workspace, ["doctor", {}]);
   const catalog = useRead(workspace, ["catalog", {}]);
   const sections = [
+    ["ai", "AI Providers"],
     ["device", "Device"],
     ["team", "Team"],
     ["access", "Access and limits"],
@@ -151,6 +153,15 @@ export default function Settings({
           </button>
         ))}
       </nav>
+      <div
+        className="settings-section settings"
+        tabIndex={-1}
+        id="settings-ai"
+        role="group"
+        aria-label={t("AI Providers")}
+      >
+        <CodexProvider key={workspace} {...{ workspace, s, save }} />
+      </div>
       <div className="columns settings">
         <div>
           <div
