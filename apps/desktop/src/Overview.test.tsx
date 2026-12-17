@@ -127,6 +127,14 @@ function reply(scope: string, token: string, record = ""): Snapshot {
         cost: null,
       },
     ];
+  } else if (scope === "roster" || scope === "schedule_options") {
+    s.agents = [agentFixture("editor"), agentFixture("other-member")];
+    if (scope === "schedule_options") {
+      s.tasks = [task, taskFixture("away", "Outside overview", "other-member")];
+    } else if (record) {
+      s.tasks = [task];
+      s.runs = [{ ...completed, text: "" }];
+    }
   } else if (scope === "memory") {
     s.notes = [
       { ...note, text: token === first ? note.text : "New outline" },
@@ -584,4 +592,38 @@ it("retries a failed collection even when its overview is unchanged", async () =
     expect(reads.filter((x) => x === "skills")).toHaveLength(2),
   );
   await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+});
+
+it("opens the selected member and resolves latest run evidence without reading the whole archive", async () => {
+  const { reads } = mount();
+  await click("Agents");
+  await click(/editor.*Editor/);
+  const editor = within(await screen.findByRole("dialog"));
+  const link = await editor.findByRole("button", { name: /Activity.*succeeded/i });
+  expect(editor.getByRole("button", { name: /Review calendar/ })).toBeTruthy();
+  expect(ipc).toHaveBeenCalledWith(
+    "desk",
+    request({ view: "roster", known: first, record: "editor" }),
+  );
+  expect(editor.queryByText("Calendar draft")).toBeNull();
+  fireEvent.click(link);
+  expect(await screen.findByText("Calendar draft")).toBeTruthy();
+  expect(reads).toContain("run");
+  expect(reads).not.toContain("full");
+});
+
+it("loads unassigned member choices and all schedule task IDs without expanding history", async () => {
+  const { reads } = mount();
+  await click("Agents");
+  await click("New agent");
+  const editor = within(await screen.findByRole("dialog"));
+  expect(await editor.findByRole("option", { name: "other-member" })).toBeTruthy();
+  expect(ipc).toHaveBeenCalledWith("desk", request({ view: "roster", known: first }));
+  close();
+  await click("Schedules");
+  await click("New schedule");
+  const schedule = within(await screen.findByRole("dialog"));
+  expect(await schedule.findByRole("option", { name: "away" })).toBeTruthy();
+  expect(ipc).toHaveBeenCalledWith("desk", request({ view: "schedule_options", known: first }));
+  expect(reads).not.toContain("full");
 });

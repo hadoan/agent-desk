@@ -1,7 +1,9 @@
 //! Cold owner windows. A partial Company is only used to construct a read
 //! projection. It must never enter a command handler or the write basis.
 mod activity;
+mod choices;
 mod search;
+mod sections;
 use super::*;
 use crate::selection::{self, Selection};
 use std::collections::{BTreeSet, HashSet};
@@ -400,6 +402,14 @@ impl Desk {
             }
             Selection::Inbox
             | Selection::HandoffSearch
+            | Selection::Skills
+            | Selection::Settings
+            | Selection::Memory
+            | Selection::Note(_)
+            | Selection::Workflows
+            | Selection::Outbox
+            | Selection::Roster(_)
+            | Selection::ScheduleOptions
             | Selection::Run(_)
             | Selection::RunSearch
             | Selection::Search => vec![],
@@ -413,10 +423,18 @@ impl Desk {
                 "/board/flows",
                 "/board/posts",
             ],
-            Selection::Task(_) => &["/data/agents"],
+            Selection::Task(_)
+            | Selection::Note(_)
+            | Selection::Roster(_)
+            | Selection::ScheduleOptions => &["/data/agents"],
+            Selection::Settings => &["/engineering/tickets", "/policy/restrictions"],
             Selection::Inbox => &["/board/flows", "/board/posts"],
             Selection::Handoffs(_)
             | Selection::HandoffSearch
+            | Selection::Skills
+            | Selection::Memory
+            | Selection::Workflows
+            | Selection::Outbox
             | Selection::Work(_)
             | Selection::Activity(_)
             | Selection::Run(_)
@@ -440,6 +458,7 @@ impl Desk {
                 values.push(serde_json::from_str(&raw).map_err(err)?);
             }
         }
+        sections::fields(&mut tx, w, selection, &mut root).await?;
         let mut state: Company = serde_json::from_value(root).map_err(err)?;
         state.data.tasks = tasks;
         let mut summary = WindowSummary {
@@ -449,6 +468,21 @@ impl Desk {
             ..Default::default()
         };
         match selection {
+            Selection::Roster(_) | Selection::ScheduleOptions => {
+                choices::load(&mut tx, w, selection, &mut state).await?
+            }
+            Selection::Skills => {
+                state.data.skills = search::collection(&mut tx, w, "skills").await?
+            }
+            Selection::Settings => sections::settings(&mut tx, w, &mut state).await?,
+            Selection::Memory => state.data.notes = search::collection(&mut tx, w, "notes").await?,
+            Selection::Note(id) => state.data.notes = sections::note(&mut tx, w, id).await?,
+            Selection::Outbox => {
+                state.board.posts = search::collection(&mut tx, w, "posts").await?
+            }
+            Selection::Workflows => {
+                state.board.flows = search::collection(&mut tx, w, "flows").await?
+            }
             Selection::RunSearch | Selection::Search => {
                 search::read(&mut tx, w, &mut state, *selection == Selection::RunSearch).await?;
             }

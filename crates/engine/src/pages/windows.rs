@@ -334,14 +334,16 @@ impl Projection {
         let scope = required(args, "view")?;
         let overview = is_overview(scope);
         let settings = scope == "settings";
+        let options = matches!(scope, "roster" | "schedule_options");
         let detail = matches!(scope, "task" | "note" | "run");
         let collection = matches!(scope, "skills" | "outbox" | "workflows" | "inbox");
         let unchanged = overview && known && !args.contains_key("part");
         let query = get(args, "query");
         if query.len() > 1024
-            || (overview || detail || settings) && args.contains_key("query")
-            || (overview || detail || collection || settings) && args.contains_key("offset")
-            || detail != args.contains_key("record")
+            || (overview || detail || settings || options) && args.contains_key("query")
+            || (overview || detail || collection || settings || options)
+                && args.contains_key("offset")
+            || (scope != "roster" && detail != args.contains_key("record"))
         {
             return Err("invalid view fields".into());
         }
@@ -368,6 +370,10 @@ impl Projection {
                     self.rows[i].path != "/messages" || !std::mem::replace(&mut preview, true)
                 });
             }
+            (ids, 0, total)
+        } else if options {
+            let ids = super::choices::select(&self.rows, args)?;
+            let total = ids.len();
             (ids, 0, total)
         } else if settings {
             let ids = super::settings::select(&self.rows);
@@ -482,7 +488,7 @@ impl Projection {
             windows.select(&self.rows, scope, query, offset)?
         };
         let primary = ids.len();
-        if !overview && !detail && !settings {
+        if !overview && !detail && !settings && !options {
             let mut links = std::collections::BTreeSet::new();
             for &i in &ids {
                 let row = &self.rows[i];
@@ -551,8 +557,23 @@ impl Projection {
                 self.rows.len()..self.rows.len() + evidence.len(),
             );
         }
+        // A complete cached projection still contains the original records.
+        // Reduce them before computing continuation boundaries, just like SQL.
+        let reduced = if self.selection.is_none() && matches!(scope, "roster" | "schedule_options")
+        {
+            let rows = ids
+                .iter()
+                .map(|&i| super::choices::reduce(&self.rows[i], scope == "roster"))
+                .collect::<Answer<Vec<_>>>()?;
+            ids = (0..rows.len()).collect();
+            Some(rows)
+        } else {
+            None
+        };
         let row_at = |i: usize| {
-            if i < self.rows.len() {
+            if let Some(rows) = &reduced {
+                &rows[i]
+            } else if i < self.rows.len() {
                 &self.rows[i]
             } else {
                 &evidence[i - self.rows.len()]

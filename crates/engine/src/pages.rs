@@ -1,5 +1,6 @@
 //! One redacted owner projection per local Desk. The SQLite generation is
 //! checked on every request, including requests made by a different broker.
+mod choices;
 mod index;
 mod settings;
 mod windows;
@@ -30,6 +31,14 @@ fn selection(args: &Args, known_generation: bool) -> Option<Selection> {
             alerts: !known_generation,
         }),
         "task" => Some(Selection::Task(args.get("record")?.clone())),
+        "note" => Some(Selection::Note(args.get("record")?.clone())),
+        "roster" => Some(Selection::Roster(args.get("record").cloned())),
+        "schedule_options" => Some(Selection::ScheduleOptions),
+        "skills" => Some(Selection::Skills),
+        "outbox" => Some(Selection::Outbox),
+        "workflows" => Some(Selection::Workflows),
+        "settings" => Some(Selection::Settings),
+        "memory" => Some(Selection::Memory),
         "run" => Some(Selection::Run(args.get("record")?.clone())),
         "work" if get(args, "query").is_empty() => Some(Selection::Work(offset()?)),
         "activity" if get(args, "query").is_empty() => Some(Selection::Activity(offset()?)),

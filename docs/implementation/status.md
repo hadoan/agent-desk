@@ -1,8 +1,8 @@
 # Implementation ledger
 
-Local delivery · main · Windows x64 · 2026-12-16. The scope was ALL. This ledger distinguishes working subsets from incomplete acceptance criteria. Application tests use synthetic data without live company integrations or company checkouts. Repository publication is recorded separately below.
+Local delivery · main · Windows x64 · 2026-12-17. The scope was ALL. This ledger distinguishes working subsets from incomplete acceptance criteria. Application tests use synthetic data without live company integrations or company checkouts. Repository publication is recorded separately below.
 
-See [current build evidence and remaining work](#handoff-and-draft-evidence) at the end. Older builds are historical.
+See [current build evidence and remaining work](#scoped-collections-and-editor-choices) at the end. Older builds are historical.
 
 ## First verified slice
 
@@ -1318,7 +1318,7 @@ python -B -u scripts/desktop_transitions.py --billing --shortcut Ctrl+Shift+F11
 
 ## Handoff and draft evidence
 
-**0.1.19, schema 12, 2026-12-16.** Continued from cb1458b in local ALL mode. Follow the [upgrade instructions](../guide.md#upgrade-an-existing-desk-to-0119) before opening older workspaces. Keep all clients on this version. Backups may now include previous draft content.
+**0.1.19, schema 12, 2026-12-16.** Continued from cb1458b in local ALL mode. Follow the [upgrade instructions](../guide.md#upgrade-an-existing-desk-to-0120) before opening older workspaces. Keep all clients on this version. Backups may now include previous draft content.
 
 **P6, AD-02, AD-03, AD-06 and AD-11.** The owner initiates a transfer. The prior assignee identifies who held the task. This never grants authority to impersonate that person. Handoffs snapshot acceptance criteria, carry optional evidence and can continue a verified chain. An explicit previous-owner guard protects the desktop against competing transfers. Legacy messages can be acknowledged and read but cannot act as chain parents. Chains stop at eight levels. The task limit remains twelve, including acknowledged messages. The latest twelve appear on the task in creation order, with the full archive in Inbox. Indexed search includes the new fields.
 
@@ -1369,3 +1369,21 @@ python -B -u scripts/desktop_transitions.py --billing --handoff --shortcut Ctrl+
 ~~~
 
 **Resume here.** The phase and AD tables above distinguish automated, native, simulated and outstanding results. Keep Windows Sandbox and the installed lifecycle deferred. Further Windows validation needs a suitable environment for real OS notifications, screen readers, DPI, system contrast, physical shortcut focus, tray-menu Quit, sign-in, separate logins, sleep, reboot and power interruptions. Do not access business workspaces or enable remote effects by default. Vendor CLI supervision and cloud dispatch remain unavailable. Live loopback inference, external billing feeds, remote team and tool deployment, Git automation and business pilots need authorized environments. Fixtures do not establish secure erasure, universal redaction or model-based assessment quality. Apache-2.0 is proposed. Confirm licensing, redistribution, signing, security contact and website deployment with the owner before distribution. The earlier hosted CI account limit was not retested. No push or live setup was performed.
+
+## Scoped collections and editor choices
+
+**0.1.20, schema 12, 2026-12-17.** Continued from dcbf1bf, local ALL mode. Follow the [upgrade guide](../guide.md#upgrade-an-existing-desk-to-0120) before starting on existing data. Version 0.1.19 was preserved locally for comparison and checked against the four prior hashes.
+
+**P2, P3, P5, P6, AD-02, AD-04, AD-06.** Skills, Outbox, Workflows, Settings, Memory and individual notes now use scoped SQLite reads on normalized workspaces. Settings preserves all permission scopes, history-only spending roles and original multipart row costs. A note detail loads only its own revision and retention links. Full and inline projections still use the same permission and masking rules. The two new [editor views](../commands.md#editor-choices-and-collection-reads) supply a member's assignments, latest run link and available choices without transferring the run and message archive. The run link opens the original detail and review evidence. Older history can still affect SQL scan times, especially for a person without a recent run. Settings still loads task records. The schema and dependencies are unchanged.
+
+**Focused verification.** Four integration cases covered cold reads, complete cached projections, scope switching, role checks, workspace generations, redaction, Unicode filters, grants, skill review links and latest-run order even after clock rollback. Four storage tests included a malformed unrelated archive. All eighteen desktop overview tests passed, including schedule choices outside Today, member creation and opening the full run from its link. The 0.1.19 control and the initial release comparison passed on independent copies. The source scanner caught a long synthetic password marker. Shortened the test marker, kept the scanner unchanged and reran the comparison.
+
+~~~powershell
+cargo test --locked -p engine --test collections
+cargo test --locked -p engine --lib store::records::window
+pnpm --dir apps/desktop test Overview
+python -B -u scripts/collection_views.py --control
+python -B -u scripts/collection_views.py
+~~~
+
+**Resume here.** Complete release and native verification. Keep the Windows Sandbox trial deferred.

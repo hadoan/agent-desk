@@ -1,6 +1,8 @@
 # Operating the local desk
 
-## Upgrade an existing desk to 0.1.19
+## Upgrade an existing desk to 0.1.20
+
+Version 0.1.20 keeps schema 12 and adds scoped editor reads. Update all clients together so the desktop can use the new member and schedule choices through an existing broker. Quit the old desktop and stop old headless workers before launching this build.
 
 Version 0.1.19 stores handoff chains and the last eight superseded drafts per run. Backups include those drafts. Earlier clients can reject the new message fields or lose review history. Older handoffs remain readable. Start a new chain for them because their original sender and links are unknown.
 

@@ -448,15 +448,21 @@ export function useRecord(
   token: string | undefined,
   panel: Panel | undefined,
 ) {
-  const view =
-    panel?.kind === "work"
-      ? "task"
-      : panel?.kind === "run"
-        ? "run"
-        : panel?.kind === "note"
-          ? "note"
-          : undefined;
-  const record = panel && "record" in panel ? panel.record?.id : undefined;
+  const views: Partial<Record<Panel["kind"], string>> = {
+    work: "task",
+    run: "run",
+    note: "note",
+    agent: "roster",
+    schedule: "schedule_options",
+  };
+  const view = panel && views[panel.kind];
+  // Duplicating a member starts a new record with no existing assignments.
+  const record =
+    panel && "record" in panel && view !== "schedule_options"
+      ? panel.record?.id || undefined
+      : undefined;
+  const ready = !!(token && view &&
+    (record || view === "roster" || view === "schedule_options"));
   return useQuery<Snapshot>({
     queryKey: [workspace, "detail", token, view, record],
     placeholderData: (previous, last) =>
@@ -466,18 +472,26 @@ export function useRecord(
       last.queryKey[4] === record
         ? previous
         : undefined,
-    enabled: !!(token && record && view),
+    enabled: ready,
     staleTime: Infinity,
     gcTime: 0,
     retry: false,
     queryFn: async (context) => {
       const { signal } = context;
-      if (!token || !record || !view) invalid();
-      const data = await readCurrentWindow(context, workspace, { view, known: token, record });
+      if (!ready || !token || !view) invalid();
+      const data = await readCurrentWindow(context, workspace, {
+        view, known: token, ...(record && { record }),
+      });
       signal.throwIfAborted();
       if (
         data.window?.token !== token ||
         data.window.scope !== view ||
+        (view === "roster" &&
+          ((record && !data.agents.some((a) => a.id === record)) ||
+            data.runs.length > 1 ||
+            data.runs.some((run) => !record || run.agent !== record) ||
+            data.tasks.some((task) => !record || task.owner !== record) ||
+            Object.keys(data.grants ?? {}).some((id) => id !== record))) ||
         (view === "task" &&
           (data.tasks.length !== 1 || data.tasks[0].id !== record)) ||
         (view === "run" &&

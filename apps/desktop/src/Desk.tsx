@@ -541,6 +541,8 @@ function PanelEditor(props: ComponentProps<typeof Editor>) {
     !!token &&
     (panel.kind === "run" ||
       panel.kind === "work" ||
+      panel.kind === "agent" ||
+      panel.kind === "schedule" ||
       (panel.kind === "note" && !!panel.record));
   const full =
     !!token &&

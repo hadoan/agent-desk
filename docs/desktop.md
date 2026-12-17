@@ -280,7 +280,7 @@ if (Get-Process agentdesk-desktop -ErrorAction SilentlyContinue) { throw 'Quit A
 python -B -u scripts/desktop_transitions.py
 ~~~
 
-The script creates a fresh synthetic 0.1.16 database under a temporary Unicode path and makes a single daily slot due. It launches the new desktop and checks the scheduler, matching broker process ID, run details, workflow readiness, edit invalidation and original archive. It leaves the desktop open. Use Ctrl+K to find `runprobe`. Expect one task and two pending drafts. Review the newer draft and its attempt, then choose Quit. The synthetic data stays in the printed directory.
+The script checks the agent editor, all 1,001 task IDs in the schedule picker and the full review behind the latest run link at a single revision. It creates a fresh synthetic 0.1.16 database under a temporary Unicode path and makes a single daily slot due. It launches the new desktop and checks the scheduler, matching broker process ID, run details, workflow readiness, edit invalidation and original archive. It leaves the desktop open. Use Ctrl+K to find `runprobe`. Expect one task and two pending drafts. Review the newer draft and its attempt, then choose Quit. The synthetic data stays in the printed directory.
 
 Wait for packaging to finish before launching a trial. Windows locks the executable while it is running. Expand **Draft history** on the edited result. The current text should be pending, with an earlier approval by the owner and an exact comparison.
 
@@ -305,3 +305,16 @@ The billing option resolves one synthetic prior-month charge through the Windows
 ~~~
 
 Choose **Match charges**. Expect **Already recorded** and no second settlement button. Quit the test instance.
+
+## Measure collection views on a large workspace
+
+Keep the trusted 0.1.19 CLI at `target/baseline-0.1.19/agentdesk.exe` and the 0.1.20 release CLI at `target/release/agentdesk.exe`. Run both commands from the repository root with Python assertions enabled.
+
+~~~powershell
+python -B -u scripts/collection_views.py --control
+python -B -u scripts/collection_views.py
+~~~
+
+The control compares two independent copies using 0.1.19. The second command compares 0.1.19 with 0.1.20. Both use a temporary, paused schema 12 workspace with 10,000 runs, 10,000 messages, 11,003 attempts and 40,000 ledger entries. All records are synthetic. Each read starts a new CLI process. After one warmup per executable and view, the trial alternates the order for six pairs and reports median milliseconds. The timings include process startup and local database access.
+
+Every timed reply must match the complete baseline JSON, including window metadata. The trial covers Skills, Workflows, Outbox, Settings, both Memory pages and an individual note. It repeats supported searches with mixed-case German, Greek and Vietnamese text and literal percent and underscore characters. Additional checks cover a pinned skill revision, a nested workflow step, Settings field visibility, note retention and review dates, hidden notes and credential masking. Both workspace versions must remain unchanged.

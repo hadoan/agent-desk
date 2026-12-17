@@ -84,10 +84,12 @@ The owner can use `state` with a `view` field instead of `page_size`. The two pr
 | handoffs | Up to 50 messages, unread first and then acknowledged, in stored order within each group. Total and offset count messages only. Read decisions from dashboard or overview at the same generation and open run details for evidence. |
 | work, activity, memory | Up to 50 tasks, runs or notes respectively, including relevant list metadata |
 | task, note, run | An exact record with related data for its editor. Supply the record ID in `record` |
+| roster | Member IDs and kinds, plus reviewed skill IDs. Supply a member ID in `record` to include only that person's grant, assigned task titles and latest run link. Omit it for new and duplicated members. |
+| schedule_options | Member IDs and kinds plus task IDs in storage order, including choices outside the first Work page. |
 | settings | Permissions, agent and skill identities, task references, active schedules, budgets, ticket and connection context, echo receipts and the latest retained event. Task details are included for active claims and ticket work. |
 | inbox, skills, workflows, outbox | A single collection for the selected screen, including pending decisions in the inbox |
 
-All arguments are strings. For the five 50-row views, send a zero-based nonnegative `offset` and an optional `query` of up to 1,024 UTF-8 bytes. The engine filters before slicing. Overshooting returns the last page. The complete `inbox` view retains stored message order, pending and manual reviews, current failures, pending posts, ready human gates and linked run evidence. Secondary collections allow a query but no offset. Dashboard views, overview, Settings and details take neither. The following example reads a logical window, including any continuation parts, and collects its matching tasks.
+All arguments are strings. For the five 50-row views, send a zero-based nonnegative `offset` and an optional `query` of up to 1,024 UTF-8 bytes. The engine filters before slicing. Overshooting returns the last page. The complete `inbox` view retains stored message order, pending and manual reviews, current failures, pending posts, ready human gates and linked run evidence. Secondary collections allow a query but no offset. Dashboard views, overview, Settings, roster, schedule options and details take neither. The following example reads a logical window, including any continuation parts, and collects its matching tasks.
 
 ~~~powershell
 $cli = '.\target\release\agentdesk.exe'
@@ -111,6 +113,12 @@ Activity returns runs in reverse storage order, with up to 50 per page. Match `a
 A logical window may require multiple transport parts, each with a record budget of 8 MiB. Keep the same view, offset, query and record. Send `known` from the first response and the opaque `part` from the preceding response's `window.more`. Append array rows, blocked and failure IDs, and map entries. Keep the first header and events. Do not display a partial window. Discard inconsistent, repeated or stale continuations.
 
 For dashboard views, count the one preview once in `window.total`. Use `window.unread` for the badge, then add pending or manual runs, pending posts and active workflows with a ready human gate, once per workflow. Latest failures alone do not add to the badge. Retain the alert ID list when polling an unchanged generation. If the ID list exceeds the first part's byte budget, the desktop starts a fresh multipart `overview` and collects IDs while discarding surplus message bodies.
+
+### Editor choices and collection reads
+
+The agent and schedule editors request choices with the dashboard token. The engine blanks fields outside the editor's needs, including input, evidence and result text. These partial rows are for navigation only. Never submit them as edits. Resolve the linked task or run by ID at the current generation before acting. A latest run is the last one appended, including a failed or cancelled run. A clock adjustment cannot reorder these links.
+
+On normalized workspaces, Skills, Workflows, Outbox, Settings, Memory and individual notes read their own collections and required links. Current spending and open-task totals still accompany the reply. Settings keeps all task scopes and historical role membership. Memory filters within the note collection before paging. Finding a member's assignments or last run can still scan rows inside SQLite. An individual skill or workflow editor may need additional cross-collection evidence. The engine rejects stale generations and the desktop discards partial results.
 
 ### Search behavior and cost
 
