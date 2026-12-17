@@ -159,6 +159,7 @@ export function Modal({
     <dialog
       aria-modal="true"
       aria-labelledby={heading}
+      closedby={busy ? "none" : "any"}
       ref={dialog}
       onKeyDown={(event) => {
         if (

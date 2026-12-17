@@ -252,7 +252,8 @@ describe("desktop actions", () => {
     expect(document.activeElement).toBe(close);
     await user.keyboard("{Control>}k{/Control}{Alt>}3{/Alt}");
     expect(document.activeElement).toBe(close);
-    // WebView2 dispatches the native cancel event for Escape. jsdom does not.
+    // WebView2 sends cancel for both a backdrop click and Escape. jsdom does not.
+    expect(dialog.getAttribute("closedby")).toBe("any");
     fireEvent(dialog, new Event("cancel", { cancelable: true }));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(document.activeElement).toBe(launch);
@@ -294,6 +295,7 @@ describe("desktop actions", () => {
     editor.getByRole("button", { name: "Save" }).focus();
     await user.keyboard("{Enter}");
     expect(editor.getByRole("status").textContent).toBe("Saving…");
+    expect(dialog.getAttribute("closedby")).toBe("none");
     const close = editor.getByRole("button", { name: "Close" });
     expect(document.activeElement).toBe(close);
     expect(close.getAttribute("aria-disabled")).toBe("true");
@@ -302,6 +304,7 @@ describe("desktop actions", () => {
     fireEvent(dialog, new Event("cancel", { cancelable: true }));
     expect(screen.getByRole("dialog")).toBe(dialog);
     await act(async () => reject(faultFixture("conflict")));
+    expect(dialog.getAttribute("closedby")).toBe("any");
     expect(document.activeElement).toBe(editor.getByRole("alert"));
     expect(editor.getByDisplayValue("Review")).toBeTruthy();
     await user.tab();

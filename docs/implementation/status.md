@@ -1611,4 +1611,12 @@ The rebuilt desktop retained the signed-in workspace. After one initial **Check 
 | agentdesk-team-server.exe | `6CDA09E83072584B7548D550C7CBA68A82282BC6194AD2AC13EEAF42A82EE083` |
 | Desktop inside the installer | `177D7A19C284504CD8B3AEDADF5802006B734D05465884641493F4DA2A8D79D9` |
 
-**Resume here.** The verified 0.1.24 build is complete. A live sign-in and sign-out round trip still requires an authorized test account. Keep Windows Sandbox and the installed lifecycle trial deferred. Live inference remains owner-approved only.
+**Drawer dismissal (local 0.1.24 patch).** The shared native dialog accepts outside clicks through `closedby="any"` and the existing cancel handler. During a save it disables dismissal until the result is known. In an isolated Windows build with a separate application ID and a disposable solo workspace, the inner margin kept the Task drawer open. Clicking the backdrop closed the Task and Agent drawers without activating the underlying navigation or row. `scripts/verify.ps1` passed with 303 Rust tests (four opt-in tests skipped) and 233 desktop tests. Rebuilt and inspected the unsigned Windows package. Kept the prior desktop and installer under `target/pre-drawer-0.1.24` and replaced both under `target/release` for the next launch. CLI and server unchanged.
+
+| Updated local artifact | SHA-256 |
+| --- | --- |
+| agentdesk-desktop.exe | `42D84B776B7099DA740875679698EC3BDE609FAD50D3F3EEF78FD641F9C41448` |
+| Agent Desk_0.1.24_x64-setup.exe | `B3F24BF4163010779B7C3B71F17C6E75E9F898A1236AB4D088CF788036FDADCF` |
+| Desktop inside the installer | `3FFE4E8E47E7F26002E4B7DC6CDC700164A4D9AEFF8DDEF1FE06258A75472622` |
+
+**Resume here.** The local drawer fix takes effect after Quit and relaunch. The running editor was left open to preserve work. A live sign-in and sign-out round trip still requires an authorized test account. Keep Windows Sandbox and the installed lifecycle trial deferred. Live inference remains owner-approved only.

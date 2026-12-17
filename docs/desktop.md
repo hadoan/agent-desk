@@ -4,7 +4,7 @@ Open **Settings → About Agent Desk** to find the project website, source repos
 
 Open **Settings** and use the navigation buttons above the cards to move keyboard focus to a section. **Device** contains light, dark, system and high-contrast modes, plus text sizes from 100% to 200%. Choose English, German or Vietnamese in the top bar. The desktop retains these choices on this device. Workspace content, provider identifiers, filenames and technical evidence keep their original values.
 
-Press **Ctrl+K** to search the current workspace. **Alt+1**, **Alt+2** and **Alt+3** move to Today, Work and Inbox. Press **Esc** to close the menu or detail drawer. On narrow windows, open the navigation menu first. The first Tab stop offers **Skip to content**.
+Press **Ctrl+K** to search the current workspace. **Alt+1**, **Alt+2** and **Alt+3** move to Today, Work and Inbox. Press **Esc** to close the menu or detail drawer. Clicking the shaded area outside a drawer also closes it and discards unsaved edits. The drawer stays open while a save is in progress. On narrow windows, open the navigation menu first. The first Tab stop offers **Skip to content**.
 
 Desktop notifications require an explicit choice in Device and Windows permission. A notification tells you to check Inbox without showing the sender, task or workspace. The preference ends on a workspace switch or Quit.
 
