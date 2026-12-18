@@ -237,7 +237,7 @@ function Access({
       </form>
       <small>
         {t(
-          "Access is limited to this profile, account and approved sites. It ends when the profile changes. A reviewed one-time write is authorized from the CLI.",
+          "Agents can browse public HTTPS sites using this profile’s sessions. Profile changes end access. Authorize one-time writes in the CLI.",
         )}
       </small>
     </Card>
@@ -300,7 +300,7 @@ export function Browser({ workspace }: { workspace: string }) {
       " " +
       profile.account +
       " · " +
-      profile.origins.join(" "),
+      t("Public HTTPS browsing across sites"),
     run: control(to, "agent"),
   });
   const owner =
@@ -629,7 +629,9 @@ export function BrowserProfiles({ workspace }: { workspace: string }) {
             />
           </label>
           <label>
-            {t("Approved sites (HTTPS origins, separated by spaces)")}
+            {t(
+              "Start, account check and write sites (HTTPS origins, separated by spaces)",
+            )}
             <input
               name="origins"
               required

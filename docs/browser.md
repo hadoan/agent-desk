@@ -49,11 +49,13 @@ The engine is its own Cargo workspace with its own lockfile. The main workspace 
 
 ## Use it
 
-1. In Settings, Browser profiles, add a profile: a name, the approved HTTPS sites, the account you expect, and a reviewed account check. The check is a page on an approved site that shows who is signed in, read either with a JSON pointer such as `/account` or with a CSS selector.
+1. In Settings, Browser profiles, add a profile: a name, the HTTPS sites used for launch, identity checks and reviewed writes, the account you expect, and a reviewed account check. The check is a page on an approved site that shows who is signed in, read either with a JSON pointer such as `/account` or with a CSS selector.
 2. Open Browser, choose the profile and choose Open. The tab starts in human-only mode.
 3. Sign in on the page. Then choose I have finished signing in. Agent Desk reads the check page in a separate short-lived tab and compares the account.
 4. Authorize an agent for an objective under Agent access.
 5. Choose Give control to agent and confirm. The agent continues in the same tab.
+
+Both modes can browse public HTTPS sites. The profile's site list still limits the configured start page, account check, one-time write destination and receipt. Grant access only to a profile whose signed-in sessions the agent may use. A verified account on one site does not verify identities on other sites. After upgrading from site-limited browsing, issue new agent grants. Old grants cannot be used for broader access.
 
 Never type a password or a one-time code into chat. Sign in only in the browser panel.
 
@@ -97,11 +99,11 @@ Agent steps run through the execution harness. One work run can request one step
 
 | Scope | Steps |
 | --- | --- |
-| `read` | observe, navigate to an approved site, scroll, check the account, ask for help |
+| `read` | observe, navigate to a public HTTPS site, scroll, check the account, ask for help |
 | `interact` | the above, plus click a visible element and fill a non-sensitive field |
 | `write` | one reviewed write: a fixed destination, field, button, account and text digest |
 
-An authorization names the workspace, objective, agent, profile revision, expected account, approved sites, scope, expiry and number of steps. Agent Desk rechecks it and the account before every step. Editing the profile, clearing its data, an expired session, a different account or an unexpected sign-in page ends automation and returns the tab to you. Three steps in a row without progress pause the tab.
+An authorization names the workspace, objective, agent, profile revision, expected account, reviewed profile sites, scope, expiry and number of steps. Agent Desk rechecks it and the account before every step. Editing the profile, clearing its data, an expired session, a different account or an unexpected sign-in page ends automation and returns the tab to you. Three steps in a row without progress pause the tab.
 
 The agent sees a bounded, sanitized description of the page: the address without query, the title, up to 60 visible elements with short-lived IDs, and up to 4000 characters of visible text. Password, code, token and card fields are never listed. Element IDs are valid for one step and one observation. Page text is passed as untrusted data and cannot change what the engine allows.
 
@@ -125,7 +127,7 @@ Hiding the window keeps tabs running. Quitting the desktop stops every engine pr
 
 - One isolated single-worker engine process per open profile, started with a restricted low-integrity token inside a job object: one process, a 3 GiB memory limit, no child processes, no UI access to other windows, no inherited handles, a private environment and its own temporary folder. Startup is bounded to 20 seconds. The process tree is killed when Agent Desk exits.
 - The control channel listens on a random loopback port and requires a random 256-bit token for discovery and for the WebSocket. The token is passed in the environment, never in arguments or logs. One connection is accepted.
-- All engine traffic goes through a forward proxy owned by Agent Desk on a random loopback port. It allows only the profile's approved HTTPS origins, resolves names itself and refuses loopback, private, link-local and metadata addresses. This covers navigations, redirects, frames, scripts and other subresources. Popups are not created by the engine. File URLs, downloads and external protocols are refused. Private-network access is never enabled. A loopback exception exists only in tests for names ending in `.test`.
+- All engine traffic goes through a forward proxy owned by Agent Desk on a random loopback port. It allows public HTTPS on port 443 and profile HTTPS sites on their configured ports, resolves names itself and refuses loopback, private, link-local and metadata addresses. This covers navigations, redirects, frames, scripts and other subresources. Popups are not created by the engine. File URLs, downloads and external protocols are refused. Private-network access is never enabled. A loopback exception exists only in tests for names ending in `.test`.
 - Models never receive raw CDP, arbitrary JavaScript, file paths, browser storage or credentials. Page observation uses two fixed, reviewed scripts.
 - Remote pages are drawn as images. They never run inside the privileged desktop webview. The desktop keeps its single command and its content security policy.
 - A profile is held by one process at a time through an operating-system file lock that the system releases when the holder exits. A lease note names the holder.
@@ -135,7 +137,7 @@ Hiding the window keeps tabs running. Quitting the desktop stops every engine pr
 - Session cookies are stored by the engine as plaintext JSON in a per-user folder under the Agent Desk data directory, restricted to your Windows account and SYSTEM. Any program running as you, an administrator or someone with the disk can read them. Keep the data directory off synced folders.
 - The engine stores session-only cookies too. A session can survive a restart even where a regular browser would forget it. Use the website's sign-out.
 - A low-integrity process cannot write to your files, but it can read files your account can read and open network sockets. The proxy setting is enforced by the engine, not by the operating system. An engine exploit could therefore read local files or connect elsewhere. AppContainer isolation was not used because loopback control would need an administrator exemption.
-- The local proxy accepts any loopback client while a tab is open. It only reaches the approved origins.
+- The local proxy accepts any loopback client while a tab is open. It can reach public HTTPS sites while the profile is open.
 - Obscura is a young engine with partial web compatibility. Sites that depend on features it lacks will not work. Use Handoffs.
 
 ## Verified engine behavior
@@ -147,7 +149,7 @@ Measured with the pinned build on Windows 11 x64 against the local synthetic sit
 - Closing the control connection destroys the tab. A new connection to the same process starts signed out. Agent Desk therefore keeps one connection for the life of a tab.
 - After a clean stop and a new process with the same profile, persistent cookies and local storage are present, session storage is gone and the server accepts the session. Cookie expiry is honoured. A second profile is signed out.
 - After a crash the checkpoint keeps the session.
-- Unapproved origins are refused for navigation, redirects, frames, subresources and popups.
+- Navigation, redirects and resources can cross public sites. Internal destinations remain blocked.
 
 ## Tests
 

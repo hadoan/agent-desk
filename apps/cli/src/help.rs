@@ -63,7 +63,7 @@ pub(super) fn description(action: Action) -> &'static str {
         }
         BrowserProfiles => "List browser profiles, live tab state and agent browser access",
         BrowserProfile => {
-            "Create or edit a profile: approved HTTPS origins, expected account and the reviewed account check"
+            "Create or edit a profile: HTTPS origins for start, identity and writes. Browsing allows public HTTPS"
         }
         BrowserProfileRemove => {
             "Delete a profile and its local session data with --confirm <id>. Does not sign out on the website"
@@ -72,7 +72,7 @@ pub(super) fn description(action: Action) -> &'static str {
             "Open the profile in human-only mode on the running desktop or worker. Sign in from the desktop Browser page"
         }
         BrowserStatus => "Show who controls the tab, the verified account and recent activity",
-        BrowserNavigate => "Navigate the tab to an approved destination while a person has control",
+        BrowserNavigate => "Navigate the tab to a public HTTPS site while a person has control",
         BrowserVerify => {
             "Confirm sign-in is finished and check the expected account on the reviewed page"
         }

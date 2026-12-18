@@ -114,7 +114,9 @@ it("gives control only after an explicit confirmation naming the account", async
   );
   expect(sent("browser-control")).toEqual([]);
   expect(
-    screen.getByText(/The agent will act in this tab as ada/),
+    screen.getByText(
+      /The agent will act in this tab as ada.*Public HTTPS browsing across sites/,
+    ),
   ).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
   await waitFor(() =>

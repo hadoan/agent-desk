@@ -230,6 +230,9 @@ impl Stored {
             && !url.chars().any(|c| c.is_control() || c.is_whitespace())
             && origin_of(url).is_some_and(|o| self.origins.contains(&o))
     }
+    fn can_browse(&self, url: &str) -> bool {
+        self.approves(url) || Origin::public_https(url)
+    }
     fn view(&self, live: BrowserLive) -> BrowserProfileView {
         BrowserProfileView {
             id: self.id.clone(),
@@ -283,7 +286,15 @@ impl Book {
             return Err("invalid tool authorization".into());
         }
         Ok(digest(
-            json!([tool.pin()?, p.id, p.revision, p.account, p.origins]).to_string(),
+            json!([
+                "public-https-v1",
+                tool.pin()?,
+                p.id,
+                p.revision,
+                p.account,
+                p.origins
+            ])
+            .to_string(),
         ))
     }
     /// What an agent may be told about the page for this grant.
@@ -655,7 +666,7 @@ impl Desk {
         let policy = if fixture {
             Policy::new(vec![])?
         } else {
-            Policy::new(
+            Policy::browsing(
                 p.origins
                     .iter()
                     .map(|o| Origin::parse(o))
@@ -718,7 +729,16 @@ impl Desk {
                 for p in c.browser.profiles.values() {
                     profiles.push(self.browser_view(w, p).await);
                 }
-                let grants = c.harness.browser_grants("").cloned().collect();
+                let grants = c
+                    .harness
+                    .browser_grants("")
+                    .cloned()
+                    .map(|mut grant| {
+                        grant.active &= grant.remaining > 0
+                            && c.harness.browser_bound(&grant.id, &c.browser, now);
+                        grant
+                    })
+                    .collect();
                 return Ok(json!(BrowserBoard {
                     engine: self.browser_engine_view(&Args::new()).await?,
                     profiles,
@@ -743,25 +763,9 @@ impl Desk {
                     .filter(|s| !s.is_empty())
                 {
                     // Public DNS names only. Never a local or internal name.
-                    let public = |o: &Origin| {
-                        let host = o.host.to_ascii_lowercase();
-                        host.contains('.')
-                            && ![
-                                ".localhost",
-                                ".local",
-                                ".internal",
-                                ".lan",
-                                ".home",
-                                ".test",
-                                ".invalid",
-                                ".example",
-                            ]
-                            .iter()
-                            .any(|suffix| host.ends_with(suffix))
-                    };
                     let origin = Origin::parse(raw)
                         .ok()
-                        .filter(public)
+                        .filter(Origin::public_name)
                         .map(|o| o.to_string())
                         .or_else(|| fixture.then(|| fixture_origin(raw)).flatten())
                         .ok_or("invalid origins")?;
@@ -866,7 +870,7 @@ impl Desk {
             }
             Action::BrowserOpen => {
                 let url = a.get("url").map(String::as_str).unwrap_or(&p.start);
-                if !p.approves(url) {
+                if !p.can_browse(url) {
                     return Err("destination not approved".into());
                 }
                 self.browser_start(w, &p, url, now).await?;
@@ -903,7 +907,7 @@ impl Desk {
             Action::BrowserNavigate => {
                 let live = self.browser.get(w, &p.id).await?;
                 let url = required(a, "url")?;
-                if !p.approves(url) {
+                if !p.can_browse(url) {
                     return Err("destination not approved".into());
                 }
                 let _turn = live.turn.lock().await;
@@ -1060,7 +1064,7 @@ impl Desk {
                 "description".into(),
                 a.get("description").cloned().unwrap_or_else(|| {
                     format!(
-                        "Browser {scope} as {} on {}",
+                        "Browser {scope} as {} on public HTTPS. Account and write sites: {}",
                         p.account,
                         p.origins.join(" ")
                     )
@@ -1179,6 +1183,9 @@ impl Desk {
                     selector: String::new(),
                 };
                 let found = live.page.probe(&probe).await.ok()?;
+                if found.landed != obscura::public_url(&probe.url).1 {
+                    return None;
+                }
                 serde_json::from_str::<Value>(&found.text)
                     .ok()
                     .filter(|v| v["found"] == true)
@@ -1251,7 +1258,7 @@ impl Desk {
             match step.action.as_str() {
                 "observe" => ok("observe", Value::Null),
                 "navigate" => {
-                    if !p.approves(&step.url) {
+                    if !p.can_browse(&step.url) {
                         return Err("destination not approved".into());
                     }
                     let at = page.navigate(&step.url).await?;
@@ -1320,9 +1327,15 @@ impl Desk {
                         }
                     };
                     let seen = page.snapshot().await?;
+                    if seen.location.url != obscura::public_url(destination).1 {
+                        return Err("destination not approved".into());
+                    }
                     let target = find(&seen, field, true)?;
                     page.act(&target, seen.revision, Act::Fill(text.clone())).await?;
                     let seen = page.snapshot().await?;
+                    if seen.location.url != obscura::public_url(destination).1 {
+                        return Err("destination not approved".into());
+                    }
                     let button = find(&seen, submit, false)?;
                     if !current(&live) {
                         return Err("browser control changed".into());
@@ -1409,7 +1422,39 @@ impl Desk {
 
 #[cfg(test)]
 mod tests {
-    use super::bundled;
+    use super::*;
+
+    #[test]
+    fn public_browsing_requires_a_new_grant_and_keeps_writes_scoped() {
+        let p = Stored {
+            id: "shop".into(),
+            origins: vec!["https://shop.example.com".into()],
+            account: "ada".into(),
+            check_url: "https://shop.example.com/me".into(),
+            revision: 1,
+            ..Default::default()
+        };
+        let mut book = Book::default();
+        book.profiles.insert(p.id.clone(), p.clone());
+        let read: Tool = serde_json::from_value(json!({
+            "kind":"browser","scope":"read","profile":p.id,"account":p.account,"expires":60
+        }))
+        .unwrap();
+        let old = digest(
+            json!([read.pin().unwrap(), p.id, p.revision, p.account, p.origins]).to_string(),
+        );
+        assert_ne!(book.bind(&read, 1).unwrap(), old);
+        let other = "https://other.example.com/submit";
+        assert!(p.can_browse(other));
+        let write: Tool = serde_json::from_value(json!({
+            "kind":"browser","scope":"write","profile":p.id,"account":p.account,"expires":60,
+            "destination":other,"receipt":p.check_url,"field":"Text","submit":"Send",
+            "content_sha256":"ab".repeat(32)
+        }))
+        .unwrap();
+        assert!(write.pin().is_ok());
+        assert!(book.bind(&write, 1).is_err());
+    }
 
     #[test]
     fn bundled_engine_needs_a_built_in_digest_and_the_file_beside_the_program() {

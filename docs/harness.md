@@ -32,7 +32,7 @@ The baseline and the observed value are literal occurrence counts. They say noth
 
 ## Browser steps
 
-A `browser` tool lets an agent take one step in a signed-in [embedded browser](browser.md) tab. Create it with `browser grant` so the recipe is bound to the reviewed profile revision, account and approved sites. Capabilities are `browser_read`, `browser_interact` and `browser_write`. A write is external: it needs the `external` confirmation, has one use and names the destination, field, button and the SHA-256 of the reviewed text.
+A `browser` tool lets an agent take one step in a signed-in [embedded browser](browser.md) tab. Create it with `browser grant` so the recipe is bound to the reviewed profile revision, account and reviewed write sites. Browsing can reach any public HTTPS site, including other signed-in sessions in the profile. Capabilities are `browser_read`, `browser_interact` and `browser_write`. A write is external: it needs the `external` confirmation, has one use and names the destination, field, button and the SHA-256 of the reviewed text.
 
 The option offered to the agent carries a bounded, sanitized page description as untrusted data. The agent adds a `browser` object to its request, for example `{"tool":"shop-read","hypothesis":"The dashboard lists open orders","browser":{"action":"observe"}}`. Unknown actions, unknown fields and out-of-scope steps are rejected before anything reaches the page. The worker rechecks the grant, expiry, tab controller, control generation and signed-in account immediately before dispatch.
 

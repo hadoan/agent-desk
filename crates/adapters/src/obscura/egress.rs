@@ -42,6 +42,46 @@ impl Origin {
             port: url.port_or_known_default().unwrap_or(443),
         })
     }
+    pub fn public_name(&self) -> bool {
+        let host = &self.host;
+        host.len() <= 253
+            && host.contains('.')
+            && host.parse::<IpAddr>().is_err()
+            && host.split('.').all(|label| {
+                !label.is_empty()
+                    && label.len() <= 63
+                    && !label.starts_with('-')
+                    && !label.ends_with('-')
+                    && label
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+            })
+            && ![
+                ".localhost",
+                ".local",
+                ".internal",
+                ".lan",
+                ".home",
+                ".test",
+                ".invalid",
+                ".example",
+                ".home.arpa",
+                ".onion",
+            ]
+            .iter()
+            .any(|suffix| host.ends_with(suffix))
+            && reqwest::Url::parse(&format!("https://{host}/"))
+                .ok()
+                .is_some_and(|url| url.domain() == Some(host.as_str()))
+    }
+
+    pub fn public_https(raw: &str) -> bool {
+        crate::browser::https(raw)
+            .ok()
+            .and_then(|url| Self::of(&url))
+            .is_some_and(|origin| origin.port == 443 && origin.public_name())
+    }
+
     pub fn of(url: &reqwest::Url) -> Option<Self> {
         let secure = match url.scheme() {
             "https" => true,
@@ -70,6 +110,7 @@ impl std::fmt::Display for Origin {
 
 #[derive(Clone, Debug)]
 pub struct Policy {
+    public_web: bool,
     allowed: Vec<Origin>,
     /// Test fixture names mapped to loopback listeners. Empty in production.
     fixture: BTreeMap<String, SocketAddr>,
@@ -81,6 +122,7 @@ impl Policy {
             return Err("invalid origin".into());
         }
         Ok(Self {
+            public_web: false,
             allowed,
             fixture: BTreeMap::new(),
         })
@@ -109,9 +151,27 @@ impl Policy {
                     .ok_or("invalid fixture")
             })
             .collect::<std::result::Result<_, _>>()?;
-        Ok(Self { allowed, fixture })
+        Ok(Self {
+            public_web: false,
+            allowed,
+            fixture,
+        })
     }
+    /// Browsing across public sites is independent of the profile's account
+    /// and write destinations. Keep fixtures and restricted callers opt-in.
+    pub fn browsing(reviewed: Vec<Origin>) -> Result<Self> {
+        if reviewed.iter().any(|o| !o.public_name()) {
+            return Err("invalid origin".into());
+        }
+        let mut policy = Self::new(reviewed)?;
+        policy.public_web = true;
+        Ok(policy)
+    }
+
     pub fn allows(&self, origin: &Origin) -> bool {
+        if self.public_web && origin.secure && origin.port == 443 && origin.public_name() {
+            return true;
+        }
         self.allowed.contains(origin)
     }
     pub fn origins(&self) -> &[Origin] {
@@ -425,6 +485,41 @@ mod tests {
             }])
             .is_err()
         );
+    }
+
+    #[test]
+    fn public_browsing_keeps_network_boundaries() {
+        let policy = Policy::browsing(vec![
+            Origin::parse("https://shop.example.com:8443").unwrap(),
+        ])
+        .unwrap();
+        for host in [
+            "login.example.org",
+            "images.example.net",
+            "shop.example.com:8443",
+        ] {
+            assert!(policy.allows(&Origin::parse(&format!("https://{host}")).unwrap()));
+        }
+        for raw in [
+            "https://login.example.org:8443",
+            "http://example.org",
+            "https://127.0.0.1",
+            "https://localhost",
+            "https://metadata.google.internal",
+            "https://x.local.",
+            "https://intranet",
+            "https://169.254.169.254",
+            "https://[::1]",
+            "https://10.0.0.1",
+        ] {
+            assert!(!Origin::public_https(raw), "{raw}");
+            let origin = Origin::of(&reqwest::Url::parse(raw).unwrap()).unwrap();
+            assert!(!policy.allows(&origin), "{raw}");
+        }
+        let mut url = reqwest::Url::parse("https://user@example.org/").unwrap();
+        assert!(!Origin::public_https(url.as_str()));
+        url.set_password(Some("dummy")).unwrap();
+        assert!(!Origin::public_https(url.as_str()));
     }
 
     #[tokio::test]

@@ -809,8 +809,9 @@ Choose an objective|Ziel auswählen|Chọn mục tiêu
 Read pages|Seiten lesen|Đọc trang
 Read, click and fill non-sensitive fields|Lesen, klicken und unkritische Felder ausfüllen|Đọc, nhấp và điền các trường không nhạy cảm
 Authorize for 60 minutes|Für 60 Minuten freigeben|Cấp quyền trong 60 phút
-Access is limited to this profile, account and approved sites. It ends when the profile changes. A reviewed one-time write is authorized from the CLI.|Der Zugriff gilt nur für dieses Profil, dieses Konto und die freigegebenen Websites. Er endet, sobald das Profil geändert wird. Ein geprüfter einmaliger Schreibvorgang wird über die CLI freigegeben.|Quyền chỉ áp dụng cho hồ sơ, tài khoản và các trang đã duyệt này. Quyền kết thúc khi hồ sơ thay đổi. Thao tác ghi một lần đã duyệt được cấp qua CLI.
+Agents can browse public HTTPS sites using this profile’s sessions. Profile changes end access. Authorize one-time writes in the CLI.|Agenten können öffentliche HTTPS-Seiten mit den Sitzungen dieses Profils besuchen. Profiländerungen beenden den Zugriff. Einmalige Schreibvorgänge über die CLI freigeben.|Tác nhân có thể duyệt các trang HTTPS công khai bằng các phiên của hồ sơ này. Thay đổi hồ sơ sẽ chấm dứt quyền truy cập. Cấp quyền ghi một lần qua CLI.
 No browser profile yet. Add one under Settings, Browser profiles.|Noch kein Browser-Profil. Legen Sie eines unter Einstellungen, Browser-Profile an.|Chưa có hồ sơ trình duyệt. Thêm hồ sơ trong Cài đặt, Hồ sơ trình duyệt.
+Public HTTPS browsing across sites|Öffentliche HTTPS-Seiten frei aufrufen|Duyệt các trang HTTPS công khai
 The agent will act in this tab as|Der Agent handelt in diesem Tab als|Tác nhân sẽ thao tác trong thẻ này với tài khoản
 Profile|Profil|Hồ sơ
 Verified account|Bestätigtes Konto|Tài khoản đã xác minh
@@ -835,7 +836,7 @@ Pin this engine after comparing the digest|Engine nach Vergleich der Prüfsumme 
 Profiles|Profile|Hồ sơ
 No expected account|Kein erwartetes Konto|Chưa có tài khoản dự kiến
 Delete this profile and its local session data? This does not sign you out on the website and cannot be undone.|Dieses Profil und seine lokalen Sitzungsdaten löschen? Sie werden dadurch nicht von der Website abgemeldet, und der Vorgang kann nicht rückgängig gemacht werden.|Xóa hồ sơ này và dữ liệu phiên cục bộ của nó? Thao tác này không đăng xuất bạn khỏi trang web và không thể hoàn tác.
-Approved sites (HTTPS origins, separated by spaces)|Freigegebene Websites (HTTPS-Ursprünge, durch Leerzeichen getrennt)|Trang đã duyệt (nguồn HTTPS, cách nhau bằng dấu cách)
+Start, account check and write sites (HTTPS origins, separated by spaces)|Startseite, Kontoprüfung und Schreibzugriff (HTTPS-Ursprünge, durch Leerzeichen getrennt)|Trang bắt đầu, kiểm tra tài khoản và ghi dữ liệu (nguồn HTTPS, cách nhau bằng dấu cách)
 Expected account|Erwartetes Konto|Tài khoản dự kiến
 Account check page|Seite zur Kontoprüfung|Trang kiểm tra tài khoản
 JSON pointer to the account on that page|JSON-Zeiger auf das Konto auf dieser Seite|Con trỏ JSON tới tài khoản trên trang đó

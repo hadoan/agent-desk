@@ -839,6 +839,28 @@ async fn unapproved_targets_and_injected_page_text_are_refused() {
 }
 
 #[tokio::test]
+async fn human_and_granted_agent_can_browse_other_public_sites() {
+    let lab = lab().await;
+    lab.sign_in().await;
+    let human = "https://login.example.org/auth";
+    lab.b("browser-navigate", json!({"url":human}))
+        .await
+        .unwrap();
+    lab.grant("reader", "read").await.unwrap();
+    lab.give().await;
+    let (run, _) = lab.run().await;
+    let url = "https://news.example.net/articles";
+    let record = lab
+        .reply(&run, "reader", json!({"action":"navigate","url":url}))
+        .await;
+    assert_ne!(record["status"], "failed", "{record}");
+    assert_eq!(
+        lab.b("browser-status", json!({})).await.unwrap()["live"]["url"],
+        url
+    );
+}
+
+#[tokio::test]
 async fn scripts_unknown_fields_and_out_of_scope_steps_never_reach_the_page() {
     for step in [
         json!({"action":"evaluate","text":"document.cookie"}),
