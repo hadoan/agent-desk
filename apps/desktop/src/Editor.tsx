@@ -156,13 +156,56 @@ function AgentEditor({
   "s" | "save" | "open" | "workspace"
 >) {
   const t = useText();
-  const [runtime, selectRuntime] = useState(a?.runtime || "manual");
+  // Claude Code is a connection on a Manual agent, not a stored runtime.
+  const configuredClaude =
+    !!a?.id &&
+    a.runtime === "manual" &&
+    s.connections?.[a.id]?.provider === "claude";
+  const [runtime, selectRuntime] = useState(
+    configuredClaude ? "claude" : a?.runtime || "manual",
+  );
   const [model, setModel] = useState("");
+  const [claude, setClaude] = useState({
+    path: "",
+    sha256: "",
+    model: "opus",
+    effort: "high",
+  });
+  const [error, fail] = useState<unknown>();
   const probe = useCodexCheck(workspace);
   // The roster view intentionally omits connection metadata. Preserve the
   // existing binding on profile edits, but never copy it to a new agent.
   const configured = !!a?.id && a.runtime === "codex";
   const connect = !human && runtime === "codex" && !configured;
+  const connectClaude = !human && runtime === "claude" && !configuredClaude;
+  const claudeReady =
+    !!claude.path.trim() &&
+    /^[0-9a-f]{64}$/.test(claude.sha256) &&
+    /^(opus|sonnet|haiku|claude-[a-z0-9-]{1,73})$/.test(claude.model);
+  const submit: Save = async (...command) => {
+    fail(undefined);
+    const [action, args] = command;
+    const id = action === "agent" ? args.id : undefined;
+    if (!id || human) return save(...command);
+    try {
+      if (configuredClaude && runtime !== "claude")
+        await call(workspace, "disconnect", { agent: id });
+      if (!connectClaude) return await save(...command);
+      await call(workspace, ...command);
+    } catch (e) {
+      fail(e);
+      return;
+    }
+    await save("connect", {
+      agent: id,
+      provider: "claude",
+      model: claude.model,
+      effort: claude.effort,
+      path: claude.path.trim(),
+      sha256: claude.sha256,
+      confirm: "claude-code",
+    });
+  };
   const [picked, setPicked] = useState<string[]>();
   const last = s.runs.filter((r) => r.agent === a?.id).at(-1);
   if (a?.id === "owner") return <Json value={a} />;
@@ -194,10 +237,12 @@ function AgentEditor({
           )}
         </div>
       )}
+      <Alert error={error} />
       <Submit
-        save={save}
+        save={submit}
         disabled={
           (connect && (!probe.pin || !validModel(model))) ||
+          (connectClaude && !claudeReady) ||
           (!human && skills.length > 0 && !assigned.length)
         }
         command={(pick) => [
@@ -216,7 +261,7 @@ function AgentEditor({
               ? { kind: "human", runtime: "manual" }
               : {
                   kind: "agent",
-                  runtime,
+                  runtime: runtime === "claude" ? "manual" : runtime,
                   ...(assigned.length > 1
                     ? { skills: JSON.stringify(assigned) }
                     : { skill: assigned[0] ?? "" }),
@@ -260,14 +305,9 @@ function AgentEditor({
                 {[
                   "manual",
                   "codex",
-                  "demo",
-                  "demo-cli",
-                  "demo-local",
-                  "demo-failure",
-                  "demo-timeout",
-                  "demo-partial",
-                  "demo-malformed",
-                  "demo-tool",
+                  "claude",
+                  // Keep a legacy demo value visible so editing never changes it silently.
+                  ...(a?.runtime?.startsWith("demo") ? [a.runtime] : []),
                 ].map((value) => (
                   <option value={value} key={value}>
                     {t(runtimeName(value))}
@@ -301,13 +341,85 @@ function AgentEditor({
                 )}
               </div>
             )}
-            {configured && runtime !== "codex" && (
+            {runtime === "claude" && (
+              <div className="wide">
+                <p>
+                  {t(
+                    "Claude Code uses Anthropic API billing. Each send requires approval.",
+                  )}
+                </p>
+                {configuredClaude && a?.status === "active" && (
+                  <ClaudeLauncher workspace={workspace} agent={a.id} />
+                )}
+                {configuredClaude ? (
+                  <small>
+                    {t(
+                      "Saving keeps your Claude Code connection. Change the model or reconnect in Settings → AI Providers.",
+                    )}
+                  </small>
+                ) : (
+                  <>
+                    <p>
+                      {t(
+                        "In Windows Credential Manager, add a generic credential with this address and your Anthropic API key as the password.",
+                      )}
+                    </p>
+                    <code>{`AgentDesk/anthropic/${workspace}`}</code>
+                    <label>
+                      {t("Claude Code executable path")} *
+                      <input
+                        value={claude.path}
+                        onChange={(e) =>
+                          setClaude({ ...claude, path: e.target.value })
+                        }
+                      />
+                    </label>
+                    <label>
+                      {t("Executable SHA-256")} *
+                      <input
+                        value={claude.sha256}
+                        onChange={(e) =>
+                          setClaude({
+                            ...claude,
+                            sha256: e.target.value.trim().toLowerCase(),
+                          })
+                        }
+                      />
+                    </label>
+                    <label>
+                      {t("Model")} *
+                      <input
+                        value={claude.model}
+                        onChange={(e) =>
+                          setClaude({ ...claude, model: e.target.value.trim() })
+                        }
+                      />
+                    </label>
+                    <label>
+                      {t("Effort")}
+                      <select
+                        value={claude.effort}
+                        onChange={(e) =>
+                          setClaude({ ...claude, effort: e.target.value })
+                        }
+                      >
+                        {["low", "medium", "high", "max"].map((level) => (
+                          <option key={level}>{level}</option>
+                        ))}
+                      </select>
+                    </label>
+                  </>
+                )}
+              </div>
+            )}
+            {(configured && runtime !== "codex") ||
+            (configuredClaude && runtime !== "claude") ? (
               <p className="warn wide">
                 {t(
                   "Cancel active work and disable this agent's schedules before switching runtimes.",
                 )}
               </p>
-            )}
+            ) : null}
             <SkillChoices
               options={skills}
               selected={assigned}

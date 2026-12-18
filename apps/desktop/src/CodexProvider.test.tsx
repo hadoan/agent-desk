@@ -426,3 +426,47 @@ it("checks actual status on logout failure instead of claiming success", async (
   expect(screen.queryByText("Sign in with ChatGPT")).toBeNull();
   expect(screen.getByRole("alert")).toBeTruthy();
 });
+
+it("offers Manual, Codex and Claude Code, then connects Claude Code after saving a Manual agent", async () => {
+  const user = userEvent.setup(),
+    save = vi.fn().mockResolvedValue(undefined);
+  ipc.mockResolvedValue({ ok: true });
+  const manual = { ...agent, runtime: "manual" };
+  render(
+    <Editor
+      workspace="sample"
+      open={vi.fn()}
+      save={save}
+      s={{ ...state, agents: [manual] }}
+      panel={{ kind: "agent", record: manual }}
+    />,
+  );
+  const select = screen.getByLabelText(/^Runtime/) as HTMLSelectElement;
+  expect(Array.from(select.options, (o) => o.value)).toEqual([
+    "manual",
+    "codex",
+    "claude",
+  ]);
+  await user.selectOptions(select, "claude");
+  expect((button("Save") as HTMLButtonElement).disabled).toBe(true);
+  await user.type(
+    screen.getByLabelText(/^Claude Code executable path/),
+    "X:/fixture/claude.exe",
+  );
+  await user.type(screen.getByLabelText(/^Executable SHA-256/), pin);
+  await user.click(button("Save"));
+  expect(ipc).toHaveBeenCalledExactlyOnceWith("desk", {
+    workspace: "sample",
+    action: "agent",
+    args: expect.objectContaining({ id: agent.id, runtime: "manual" }),
+  });
+  expect(save).toHaveBeenCalledExactlyOnceWith("connect", {
+    agent: agent.id,
+    provider: "claude",
+    model: "opus",
+    effort: "high",
+    path: "X:/fixture/claude.exe",
+    sha256: pin,
+    confirm: "claude-code",
+  });
+});

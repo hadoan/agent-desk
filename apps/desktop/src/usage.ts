@@ -1,7 +1,8 @@
 import type { Snapshot } from "./api";
 import type { Run } from "./generated";
 export function runtimeName(runtime: string) {
-  return runtime === "codex" ? "Codex CLI · ChatGPT" : runtime;
+  if (runtime === "codex") return "Codex CLI · ChatGPT";
+  return runtime === "claude" ? "Claude Code" : runtime;
 }
 
 export function runStatus(r: Run) {
