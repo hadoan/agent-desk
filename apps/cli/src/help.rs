@@ -202,6 +202,7 @@ pub(super) fn description(action: Action) -> &'static str {
         CodexLogin => "Begin interactive Codex login with a verified binary",
         CodexLogout => "Sign out of the workspace Codex session",
         CodexConnect => "Bind a verified Codex CLI and model to an agent",
+        ClaudeLaunch => "Open an interactive Claude Code terminal for an agent",
         Connect => "Connect an agent to a provider and model",
         Disconnect => "Remove an agent's provider connection",
         ProviderModels => "Request a model list from the confirmed provider",

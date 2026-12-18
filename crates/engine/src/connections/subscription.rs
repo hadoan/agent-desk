@@ -231,6 +231,8 @@ impl Company {
                 model: model.into(),
                 revision: uid(),
                 sha256: Some(pin.into()),
+                path: None,
+                effort: None,
             },
         );
     }

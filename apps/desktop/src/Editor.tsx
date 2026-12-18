@@ -22,7 +22,7 @@ import {
   OutcomeEvidence,
   useOutcomeText,
 } from "./SkillOutcome";
-import { Supervise } from "./Connections";
+import { ClaudeLauncher, Supervise } from "./Connections";
 import {
   CodexCheck,
   CodexModel,
@@ -766,6 +766,14 @@ function Result({
           {t("Cancel")}
         </button>
       )}
+      {r.status === "manual" &&
+        r.runtime === "manual" &&
+        s.connections?.[r.agent]?.provider === "claude" && (
+          <div className="block">
+            <ClaudeLauncher workspace={workspace} agent={r.agent} />
+            <p>{t("Paste the reviewed input into Claude Code and submit the draft below.")}</p>
+          </div>
+        )}
       {r.status === "manual" && r.runtime !== "codex" && (
         <Submit
           command={(pick) => [

@@ -46,7 +46,7 @@ fn group_name(spec: &CommandSpec) -> Option<(&'static str, &'static str)> {
     match action(spec) {
         Key::Objectives => Some(("objective", "list")),
         Key::Catalog => Some(("provider", "list")),
-        Key::Connect | Key::Disconnect | Key::IdentifyCli | Key::Supervise => {
+        Key::Connect | Key::Disconnect | Key::IdentifyCli | Key::Supervise | Key::ClaudeLaunch => {
             Some(("provider", name))
         }
         Key::SupervisedPreview => Some(("provider", "preview")),

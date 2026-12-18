@@ -1536,3 +1536,47 @@ async fn codex_tool_uses_only_offered_authority_and_verified_outcome() -> Answer
     }
     Ok(())
 }
+
+#[cfg(windows)]
+#[tokio::test]
+async fn claude_connection_switches_only_the_selected_agents_and_pins_effort() -> Answer<()> {
+    let (tmp, d, run) = sample().await?;
+    let path = tmp.path().join("claude.exe");
+    std::fs::write(&path, b"offline pin fixture").unwrap();
+    let pin = adapters::tools::digest(&path)?;
+    let args = json!({
+        "agent":"cpo", "provider":"claude", "path":path, "sha256":pin,
+        "effort":"high", "model":"opus", "confirm":"claude-code"
+    });
+    assert!(d.call(request("connect", args.clone())).await.is_err());
+    d.call(request("cancel", json!({"id":run}))).await?;
+    let mut invalid_batch = args.clone();
+    invalid_batch["agent"] = json!("cpo,owner");
+    assert!(d.call(request("connect", invalid_batch)).await.is_err());
+    let (c, _) = d.load(W).await?.unwrap();
+    assert_eq!(c.codex_binding("cpo")?.provider, CODEX);
+
+    d.call(request("connect", args)).await?;
+    let (c, _) = d.load(W).await?.unwrap();
+    assert_eq!(c.agent("cpo")?.runtime, "manual");
+    let binding = &c.connections["cpo"];
+    assert_eq!(binding.provider, CLAUDE);
+    assert_eq!(binding.model, "opus");
+    assert_eq!(binding.effort.as_deref(), Some("high"));
+    let run = d
+        .call(request(
+            "start",
+            json!({
+                "agent":"cpo","runtime":"manual","task":"DEMO-1","key":"claude"
+            }),
+        ))
+        .await?;
+    let id = run["id"].as_str().unwrap();
+    d.tick(W).await?;
+    let (c, _) = d.load(W).await?.unwrap();
+    let preview = c.preview_supervised(id, NOW)?;
+    assert_eq!(preview["effort"], "high");
+    assert_eq!(preview["destination"], CLAUDE_DESTINATION);
+    assert!(c.transmissions.is_empty());
+    Ok(())
+}

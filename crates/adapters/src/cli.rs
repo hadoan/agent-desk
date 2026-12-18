@@ -35,7 +35,12 @@ impl Cli {
         {
             return Err(Error::Destination);
         }
-        crate::tools::digest(path).map_err(|_| Error::Unavailable)
+        let hash = if self == Self::Claude {
+            crate::tools::digest_bounded(path, 512 * 1024 * 1024)
+        } else {
+            crate::tools::digest(path)
+        };
+        hash.map_err(|_| Error::Unavailable)
     }
     /// Preview only. Each profile expects reviewed text on stdin. The flags
     /// are insufficient evidence of isolation or credential authorization.

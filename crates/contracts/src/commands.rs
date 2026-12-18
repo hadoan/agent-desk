@@ -272,7 +272,8 @@ commands! {
     CodexLogin "codex-login" [sha256, confirm] [];
     CodexLogout "codex-logout" [sha256, confirm] [];
     CodexConnect "codex-connect" [agent, model, sha256] [];
-    Connect "connect" [agent, provider, model, confirm] [];
+    ClaudeLaunch "claude-launch" [agent] [];
+    Connect "connect" [agent, provider, model, confirm] [path, sha256, effort];
     Disconnect "disconnect" [agent] [];
     ProviderModels "provider-models" [provider, confirm] [];
     IdentifyCli "identify-cli" [provider, path] [];

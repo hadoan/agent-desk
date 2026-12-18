@@ -349,3 +349,32 @@ it("requires a separate decision for an administrator-provisioned native draft",
     fingerprint: "native-proof",
   });
 });
+
+it("opens only the selected Claude Code agent and sends no run input", async () => {
+  const user = userEvent.setup();
+  vi.mocked(invoke).mockResolvedValue({ ok: true });
+  const binding = {
+    provider: "claude",
+    model: "opus",
+    effort: "high",
+    revision: "1",
+  };
+  render(
+    <Connections
+      s={{
+        ...s,
+        agents: [agentFixture("editor"), agentFixture("lead")],
+        connections: { editor: binding, lead: binding },
+      }}
+      workspace="corely"
+      save={vi.fn()}
+    />,
+  );
+  expect(invoke).not.toHaveBeenCalled();
+  await user.click(screen.getByRole("button", { name: "Open Claude Code · lead" }));
+  expect(invoke).toHaveBeenCalledExactlyOnceWith("desk", {
+    workspace: "corely",
+    action: "claude-launch",
+    args: { agent: "lead" },
+  });
+});

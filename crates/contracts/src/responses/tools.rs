@@ -442,6 +442,9 @@ pub struct CliIdentity {
 #[derive(Debug, Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
 pub struct SupervisedPreview {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub effort: Option<String>,
     pub fingerprint: String,
     pub input: String,
     pub destination: String,

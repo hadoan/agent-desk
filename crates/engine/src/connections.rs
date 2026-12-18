@@ -8,6 +8,8 @@ use adapters::restricted::Restricted;
 use adapters::runtime::Draft;
 use subscription::CODEX;
 const NATIVE: &str = "native-v1";
+const CLAUDE: &str = "claude";
+const CLAUDE_DESTINATION: &str = "Anthropic / Claude Code CLI / API billing";
 const ANTHROPIC: &str = "anthropic";
 fn claude_model(model: &str) -> bool {
     model.starts_with("claude-")
@@ -27,12 +29,29 @@ use adapters::{
 use serde::{Deserialize, Serialize};
 #[derive(Serialize, Deserialize, Clone)]
 pub struct Connection {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    effort: Option<String>,
     provider: String,
     model: String,
     revision: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     sha256: Option<String>,
 }
+impl Connection {
+    fn prepare_claude(&self) -> Answer<adapters::claude::Claude> {
+        adapters::claude::Claude::prepare(
+            std::path::Path::new(self.path.as_deref().ok_or("Claude Code path required")?),
+            self.sha256.as_deref().ok_or("Claude Code pin required")?,
+            &self.model,
+            self.effort
+                .as_deref()
+                .ok_or("Claude Code effort required")?,
+        )
+    }
+}
+
 fn provider(name: &str) -> Answer<Provider> {
     match name {
         "ollama" => Ok(Provider::Ollama),
@@ -44,6 +63,9 @@ fn provider(name: &str) -> Answer<Provider> {
     }
 }
 fn destination(name: &str) -> Answer<&'static str> {
+    if name == CLAUDE {
+        return Ok(CLAUDE_DESTINATION);
+    }
     if name == CODEX {
         return Ok(subscription::DESTINATION);
     }
@@ -86,6 +108,15 @@ pub fn identify(a: &Args) -> Answer {
 }
 impl Company {
     pub fn connect(&mut self, a: &Args) -> Answer<()> {
+        if get(a, "provider") == CLAUDE {
+            return self.connect_claude(a);
+        }
+        if ["path", "sha256", "effort"]
+            .iter()
+            .any(|key| a.contains_key(*key))
+        {
+            return Err("CLI settings require Claude Code".into());
+        }
         let id = required(a, "agent")?;
         let agent = self.agent(id)?;
         if agent.kind != "agent" || agent.runtime != "manual" {
@@ -136,10 +167,71 @@ impl Company {
                 model: model.into(),
                 revision: uid(),
                 sha256: None,
+                path: None,
+                effort: None,
             },
         );
         Ok(())
     }
+    pub(crate) async fn launch_claude(&self, id: &str) -> Answer {
+        let agent = self.agent(id)?;
+        let connection = self
+            .connections
+            .get(id)
+            .filter(|binding| {
+                binding.provider == CLAUDE && agent.kind == "agent" && agent.runtime == "manual"
+            })
+            .ok_or("connect an active agent to Claude Code first")?
+            .clone();
+        let name = format!("Agent Desk / {} / {}", self.workspace, agent.id);
+        tokio::task::spawn_blocking(move || connection.prepare_claude()?.launch(&name))
+            .await
+            .map_err(err)??;
+        Ok(json!({"ok":true}))
+    }
+
+    fn connect_claude(&mut self, a: &Args) -> Answer<()> {
+        if get(a, "confirm") != "claude-code" {
+            return Err("confirm Claude Code connection".into());
+        }
+        let ids = required(a, "agent")?
+            .split(',')
+            .collect::<std::collections::BTreeSet<_>>();
+        let path = required(a, "path")?;
+        let pin = required(a, "sha256")?;
+        let model = required(a, "model")?;
+        let effort = required(a, "effort")?;
+        for id in &ids {
+            let agent = self.agent(id)?;
+            if agent.kind != "agent" || !matches!(agent.runtime.as_str(), "manual" | "codex") {
+                return Err("choose active Manual or Codex agents".into());
+            }
+            self.check_switch(id)
+                .map_err(|error| format!("{id}: {error}"))?;
+        }
+        adapters::claude::Claude::prepare(std::path::Path::new(path), pin, model, effort)?;
+        for agent in &mut self.data.agents {
+            if ids.contains(agent.id.as_str()) {
+                agent.runtime = "manual".into();
+            }
+        }
+        for id in ids {
+            self.clear_slots(id);
+            self.connections.insert(
+                id.into(),
+                Connection {
+                    provider: CLAUDE.into(),
+                    model: model.into(),
+                    sha256: Some(pin.into()),
+                    effort: Some(effort.into()),
+                    path: Some(path.into()),
+                    revision: uid(),
+                },
+            );
+        }
+        Ok(())
+    }
+
     fn proposal(&self, id: &str, time: i64) -> Answer<Value> {
         let r = self
             .data
@@ -205,6 +297,15 @@ impl Company {
                 "Anthropic API billing. Up to 1024 output tokens.",
                 "Messages API, no tools",
             )
+        } else if connection.provider == CLAUDE {
+            if memory::contains_credential(&r.input) {
+                return Err("sensitive input".into());
+            }
+            (
+                "remote",
+                "Anthropic API billing. Final cost is unknown.",
+                "Claude Code bare mode. Built-in tools and MCP disabled. No session persistence.",
+            )
         } else if subscription {
             (
                 "remote",
@@ -226,11 +327,15 @@ impl Company {
         } else {
             ("unknown", "unknown", "external endpoint")
         };
-        Ok(json!({
+        let mut preview = json!({
             "fingerprint":fingerprint, "input":r.input, "destination":endpoint,
             "provider":connection.provider, "model":connection.model,
             "processing":processing, "cost":cost, "tools":[], "isolation":isolation
-        }))
+        });
+        if let Some(effort) = &connection.effort {
+            preview["effort"] = json!(effort);
+        }
+        Ok(preview)
     }
     pub fn preview_supervised(&self, id: &str, time: i64) -> Answer {
         self.preview_until(id, time, time + 300)
@@ -316,6 +421,13 @@ impl Desk {
             let codex = self.prepare_codex(w, pin, &connection.model).await?;
             state.authorize_supervised(a, (self.clock)())?;
             Some((permit, Runner::Codex(codex)))
+        } else if connection.provider == CLAUDE {
+            let permit = SLOTS.try_acquire().map_err(|_| "restricted host busy")?;
+            let cli = tokio::task::spawn_blocking(move || connection.prepare_claude())
+                .await
+                .map_err(err)??;
+            state.authorize_supervised(a, (self.clock)())?;
+            Some((permit, Runner::Claude(cli)))
         } else if cfg!(windows) && connection.provider == NATIVE {
             let permit = SLOTS.try_acquire().map_err(|_| "restricted host busy")?;
             let pin = connection.model.clone();
@@ -397,7 +509,7 @@ impl Desk {
         {
             return Err("invalid local dispatch".into());
         }
-        let key = if connection.provider == ANTHROPIC {
+        let key = if matches!(connection.provider.as_str(), ANTHROPIC | CLAUDE) {
             let key = team_access::credential(&format!("AgentDesk/anthropic/{w}"), false)?;
             if !key.starts_with("sk-ant-api") {
                 return Err("Anthropic API key required".into());
@@ -424,6 +536,8 @@ impl Desk {
         let lease = if connection.provider == CODEX {
             // Leave time for process teardown and the final durable result.
             adapters::codex::draft_timeout().as_secs() as i64 + 20
+        } else if connection.provider == CLAUDE {
+            adapters::claude::TIMEOUT.as_secs() as i64 + 20
         } else {
             105
         };
@@ -462,10 +576,18 @@ impl Desk {
             let result = {
                 let work = async {
                     if let Some((permit, host)) = guest {
+                        let cli_key = key;
                         let output = tokio::task::spawn_blocking(move || {
                             let _permit = permit;
                             let text = match host {
                                 Runner::Codex(cli) => return cli.draft(&input, &stop),
+                                Runner::Claude(cli) => {
+                                    return cli.draft(
+                                        &input,
+                                        cli_key.as_deref().ok_or("Anthropic API key required")?,
+                                        &stop,
+                                    );
+                                }
                                 #[cfg(test)]
                                 Runner::Fixture(f) => return f(&input, &stop),
                                 Runner::Portable(module) => module
@@ -482,7 +604,8 @@ impl Desk {
                         .await
                         .map_err(|_| "restricted host stopped".to_string())??;
                         received = output.text.len();
-                        if connection.provider == CODEX && memory::contains_credential(&output.text)
+                        if matches!(connection.provider.as_str(), CODEX | CLAUDE)
+                            && memory::contains_credential(&output.text)
                         {
                             return Err("invalid draft".into());
                         }
@@ -644,6 +767,7 @@ impl Drop for StopOnDrop {
 type Fixture = fn(&str, &std::sync::atomic::AtomicBool) -> Answer<Draft>;
 enum Runner {
     Codex(adapters::codex::Codex),
+    Claude(adapters::claude::Claude),
     #[cfg(test)]
     Fixture(Fixture),
     Portable(Box<Restricted>),

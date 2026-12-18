@@ -9,6 +9,7 @@ mod native;
 pub mod obscura;
 #[cfg(windows)]
 pub use native::recovery::recover as recover_native;
+pub mod claude;
 mod process;
 pub mod restricted;
 pub mod runtime;

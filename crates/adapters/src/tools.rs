@@ -27,8 +27,12 @@ pub fn registry() -> Value {
 }
 
 pub fn digest(path: &Path) -> Outcome<String> {
+    digest_bounded(path, 128 * 1024 * 1024)
+}
+
+pub(crate) fn digest_bounded(path: &Path, limit: u64) -> Outcome<String> {
     let stat = path.symlink_metadata().map_err(|_| "missing_file")?;
-    if !stat.is_file() || stat.len() > 128 * 1024 * 1024 {
+    if !stat.is_file() || stat.len() > limit {
         return Err("unsupported_file".into());
     }
     let mut file = std::fs::File::open(path).map_err(|_| "read")?;
@@ -41,8 +45,8 @@ pub fn digest(path: &Path) -> Outcome<String> {
         if n == 0 {
             break;
         }
-        total += n;
-        if total > 128 * 1024 * 1024 || start.elapsed() > Duration::from_secs(15) {
+        total += n as u64;
+        if total > limit || start.elapsed() > Duration::from_secs(15) {
             return Err("limit".into());
         }
         hash.update(&buf[..n])

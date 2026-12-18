@@ -789,6 +789,7 @@ replies! {
     CodexLogin => Ack,
     CodexLogout => Ack,
     CodexConnect => Ack,
+    ClaudeLaunch => Ack,
     Connect => Ack,
     Disconnect => Ack,
     ProviderModels => ProviderModels,

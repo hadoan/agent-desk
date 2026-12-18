@@ -205,6 +205,7 @@ impl Desk {
                     | Action::CodexLogin
                     | Action::CodexLogout
                     | Action::CodexConnect
+                    | Action::ClaudeLaunch
                     | Action::Connect
                     | Action::Disconnect
                     | Action::ProviderModels
@@ -574,6 +575,9 @@ impl Desk {
                     self.save(&w, v, &mut state, a.name(), actor, time).await?;
                     return Ok(json!({"ok":true}));
                 }
+            }
+            Action::ClaudeLaunch => {
+                return state.launch_claude(required(&args, "agent")?).await;
             }
             Action::ProviderModels => return connections::discover(&args).await,
             Action::IdentifyCli => {

@@ -10,6 +10,7 @@ type Props = { s: Snapshot; workspace: string; save: Save };
 import { costFor } from "./usage";
 
 const providers = [
+  "claude",
   "anthropic",
   "wasm-v1",
   "native-v1",
@@ -21,6 +22,7 @@ const providers = [
 const labels: Record<string, string> = {
   codex: "Codex CLI · ChatGPT",
   anthropic: "Claude API · Anthropic",
+  claude: "Claude Code",
   "native-v1": "Windows AppContainer · stdio v1",
   "wasm-v1": "Restricted local module · WebAssembly v1",
   ollama: "Ollama · 127.0.0.1:11434",
@@ -76,16 +78,19 @@ function Configure({
 }: Props & { provider: string }) {
   const t = useText();
   const native = provider === "native-v1";
-  const api = provider === "anthropic";
+  const claude = provider === "claude";
+  const api = provider === "anthropic" || claude;
   const isolated = native || provider === "wasm-v1";
   const [agent, select] = useState("");
-  const [model, change] = useState("");
+  const [model, change] = useState(claude ? "opus" : "");
   const [models, set] = useState<string[]>();
   const [busy, wait] = useState(false);
   const [error, fail] = useState<unknown>();
   const agents = s.agents.filter(
     (a) =>
-      a.kind === "agent" && a.runtime === "manual" && a.status === "active",
+      a.kind === "agent" &&
+      (a.runtime === "manual" || (claude && a.runtime === "codex")) &&
+      a.status === "active",
   );
   const selected = agents.some((a) => a.id === agent) ? agent : "";
   const validPin = /^[0-9a-f]{64}$/.test(model);
@@ -110,7 +115,7 @@ function Configure({
     <>
       {api ? (
         <>
-          <p className="warn">{t(apiWarning)}</p>
+          <p className="warn">{t(claude ? "Claude Code uses Anthropic API billing. Each send requires approval." : apiWarning)}</p>
           <p>
             {t(
               "In Windows Credential Manager, add a generic credential with this address and your Anthropic API key as the password.",
@@ -119,7 +124,7 @@ function Configure({
           <code>{`AgentDesk/anthropic/${workspace}`}</code>
           <p>
             {t(
-              "Use a Manual agent. Confirm only after setting a spending limit in the Anthropic Console.",
+              claude ? "Connecting switches the agent to supervised Claude Code. Confirm only after setting a spending limit in the Anthropic Console." : "Use a Manual agent. Confirm only after setting a spending limit in the Anthropic Console.",
             )}
           </p>
         </>
@@ -153,9 +158,12 @@ function Configure({
               "connect",
               {
                 ...pick("agent", "model"),
+                ...(claude ? pick("path", "sha256", "effort") : {}),
                 provider,
-                confirm: api
-                  ? "paid-api-limit"
+                confirm: claude
+                  ? "claude-code"
+                  : api
+                    ? "paid-api-limit"
                   : native
                     ? "pin-native"
                     : isolated
@@ -206,6 +214,18 @@ function Configure({
                 aria-describedby="provider-hint"
               />
             </label>
+            {claude && (
+              <>
+                <Field name="path" label="Claude Code executable path" required />
+                <Field name="sha256" label="Executable SHA-256" required />
+                <label>
+                  {t("Effort")}
+                  <select name="effort" defaultValue="high">
+                    {["low", "medium", "high", "max"].map((level) => <option key={level}>{level}</option>)}
+                  </select>
+                </label>
+              </>
+            )}
             {!isolated && models && (
               <datalist id="local-model-ids">
                 {models.map((m) => (
@@ -251,6 +271,44 @@ function Configure({
     </>
   );
 }
+export function ClaudeLauncher({
+  workspace,
+  agent,
+}: {
+  workspace: string;
+  agent: string;
+}) {
+  const t = useText();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>();
+  async function launch() {
+    if (busy) return;
+    setBusy(true);
+    setError(undefined);
+    try {
+      await call(workspace, "claude-launch", { agent });
+    } catch (issue) {
+      setError(issue);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      <button
+        type="button"
+        aria-label={`${t("Open Claude Code")} · ${agent}`}
+        disabled={busy}
+        onClick={launch}
+      >
+        {t("Open Claude Code")}
+      </button>
+      <Alert error={error} />
+    </>
+  );
+}
+
 export function Connections({ s, workspace, save }: Props) {
   const t = useText();
   const [provider, select] = useState("");
@@ -278,6 +336,9 @@ export function Connections({ s, workspace, save }: Props) {
           {...{ s, workspace, save, provider }}
         />
       )}
+      {entries(s.connections).some(([, binding]) => binding.provider === "claude") && (
+        <p>{t("Open Claude Code and sign in in the terminal with your Claude account. The launcher sends no task input.")}</p>
+      )}
       {entries(s.connections)
         .filter(([, c]) => c.provider !== "codex")
         .map(([agent, c]) => (
@@ -285,8 +346,12 @@ export function Connections({ s, workspace, save }: Props) {
             <strong>
               {agent} · {t(labels[c.provider] ?? c.provider)}
             </strong>
-            <small>{c.model}</small>
+            <small>{c.model}{c.effort && ` · ${c.effort}`}</small>
             <p>{costFor(t, c.provider)}</p>
+            {c.provider === "claude" &&
+              s.agents.some((a) => a.id === agent && a.status === "active") && (
+                <ClaudeLauncher key={c.revision} {...{ workspace, agent }} />
+              )}
             <details>
               <summary>
                 {t("Disconnect")} · {agent}
@@ -740,6 +805,7 @@ function Approval({
               {codex && preview.model === "default"
                 ? t("CLI default")
                 : preview.model}
+              {preview.effort && ` · ${preview.effort}`}
             </dd>
             {codex && (
               <>

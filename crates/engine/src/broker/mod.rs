@@ -185,6 +185,7 @@ fn allowed(action: Action) -> bool {
             | Action::CodexLogin
             | Action::CodexLogout
             | Action::CodexConnect
+            | Action::ClaudeLaunch
             | Action::Connect
             | Action::Disconnect
             | Action::IdentifyCli

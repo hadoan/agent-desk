@@ -610,7 +610,7 @@ In a second terminal select the **same data directory** and workspace, then run 
 
 ### Providers, usage and cost
 
-- `provider list` returns available integrations. `provider connect` binds a provider to an agent. For [Claude API](providers.md#claude-api-on-windows), provision the workspace key in Windows Credential Manager. Supply only the approved model ID and connection fields. Claude Code uses a manual handoff. Codex sign-in can require an interactive login.
+- `provider list` returns available integrations. `provider connect` binds a provider to an agent. For [Claude API](providers.md#claude-api-on-windows), provision the workspace key in Windows Credential Manager. Supply only the approved model ID and connection fields. For [Claude Code](providers.md#supervised-claude-code-on-windows), pin a native Windows executable and configure the model and effort. Each draft requires send approval. Codex sign-in can require an interactive login.
 - Keep a matching worker or desktop running. `provider preview --id RUN` shows the request for a prepared supervised run. Review the exact input, destination, model, cost exposure and expiry. Only after explicit authorization, `provider supervise` takes the same ID, fingerprint, expiry and `--confirm send-once`. An interrupted transmission can incur charges. Never auto-retry a send.
 - `usage-report --group model --days 30` reports captured usage. Other groups include `provider`, `agent`, `task`, `day`, `week` and `month`. Day ranges are `7`, `30`, `90` or `all`. Missing costs remain unknown. Check `spend view` for [limits, holds and reconciliation](spend.md). A usage report cannot verify an external invoice.
 

@@ -1,13 +1,13 @@
 # Runtimes and tools
 
-The desktop and CLI have an offline default. A run produces draft text for human review. The adapters crate also has opt-in integration code. Loopback HTTP supports explicit one-shot drafting. Windows supports individual Codex CLI drafts and bounded objective teams with ChatGPT sign-in. Windows also supports supervised Claude API drafts. Direct OpenAI API, Claude Code and Gemini CLI automation remain disabled. An import-free module host supports local transformations. Optional MCP echo requires a private administrator profile. This separation prevents a renderer, imported skill or schedule from authorizing a connection. No account, model download, automatic fallback, login or API request is needed to start.
+The desktop and CLI have an offline default. A run produces draft text for human review. The adapters crate also has opt-in integration code. Loopback HTTP supports explicit one-shot drafting. Windows supports individual Codex CLI drafts and bounded objective teams with ChatGPT sign-in. Windows supports supervised drafts through the Claude API and Claude Code CLI with a workspace Anthropic API key. Direct OpenAI API and Gemini CLI automation remain disabled. An import-free module host supports local transformations. Optional MCP echo requires a private administrator profile. This separation prevents a renderer, imported skill or schedule from authorizing a connection. No account, model download, automatic fallback, login or API request is needed to start.
 
 | Runtime | Application | Library and evidence | Remaining gate |
 |---|---|---|---|
 | Demo | Offline | Deterministic success, simulated CLI and local model, failure, timeout, malformed, interrupted and forbidden-tool cases | Synthetic output only |
 | Manual | Human handoff | JSON input envelope and bounded plain-text draft validation | The operator checks destination and content before copying, and owns any external action |
 | [Codex CLI with ChatGPT](#codex-with-chatgpt-sign-in) | Supervised on Windows | Verified Store installation, exact profile, signed-out checks and synthetic process lifecycle | Sign in separately for each workspace. Individual sends or a team authorized within the objective run budget |
-| Claude Code | Human handoff | Profile and JSON result decoding with fixtures | Operator credentials, disablement of hooks, tools, MCP and persistence unverified |
+| Claude Code | Windows supervised draft or human handoff | Pinned executable and JSON result decoding | Separate API billing. Every in-app draft requires send approval |
 | Gemini CLI | Human handoff | Noninteractive JSON profile and response decoding with fixtures | Installed version, tool isolation and authorized account unverified |
 | Ollama | Supervised, live unverified | Local model listing and streaming chat on loopback port 11434 | A local endpoint may relay a remote model. Processing location unknown |
 | LM Studio | Supervised, live unverified | OpenAI-compatible model listing and streaming completions on loopback port 1234 | Same destination limitation. No model loads requested by the listing operation |
@@ -46,6 +46,23 @@ Use this for one text draft at a time or [authorize a Codex team](cli.md#run-a-c
 3. Choose an active Manual agent, enter the exact Claude model ID authorized for your API account, review and confirm. CLI equivalent is `action connect agent=ID provider=anthropic model=MODEL confirm=paid-api-limit`. Setup does not contact Anthropic.
 4. Open an unscheduled Manual run in Activity. Under **Supervised drafting**, preview the complete input and model. **Send once** and confirm within five minutes to send to `https://api.anthropic.com/v1/messages` with no tools and a maximum of 1024 output tokens. Review the draft separately. An interrupted request may incur charges.
 5. Disconnect the agent to stop using this provider. Remove the Windows credential separately and revoke the key in Anthropic Console if required. The credential is read at dispatch, so check which account owns the current key before confirming.
+
+## Supervised Claude Code on Windows
+
+Install the native Claude Code executable and use its full path. In Settings → Connections choose Claude Code, enter the path and SHA-256, then select the model and effort. The CLI can also assign the same connection to several agent IDs in one operation.
+
+```powershell
+$pin = (Get-FileHash -LiteralPath $claude -Algorithm SHA256).Hash.ToLowerInvariant()
+agentdesk --workspace corely provider connect --agent 'agent-a,agent-b' --provider claude --model opus --effort high --path $claude --sha256 $pin --confirm claude-code
+```
+
+This changes connected Codex agents to the Manual runtime with a Claude Code connection. Prepare a run and review the exact input before approving a send. Claude Code uses bare mode with tools, hooks, MCP and session persistence disabled. Store an Anthropic API key as the password of the Windows generic credential `AgentDesk/anthropic/<workspace>`. Interactive Claude sign-in does not supply credentials to this mode. Provider charges are unknown at approval, so an Agent Desk hard spending limit blocks the send. Reconnect after updating the executable. Codex-only team automation and coding jobs are separate features.
+
+## Interactive Claude Code launcher on Windows
+
+For a connected Claude Code agent, choose **Open Claude Code** in Settings → Connections or on a prepared Manual run. Agent Desk opens the pinned official executable in a new console with the saved model and effort. The session name identifies the workspace and agent. Sign in directly in that console with your Claude account. The launcher does not use a workspace API key or pass task input. Review the run input, paste it into Claude Code yourself, and use **Submit result** to return the draft to Agent Desk.
+
+To open the same terminal from a local CLI session, run `agentdesk --workspace corely provider claude-launch --agent cpo`. This opens a human-controlled session. Supervised sends in Agent Desk use the separate API-backed connection described above.
 
 ## Claude Code in your terminal
 
