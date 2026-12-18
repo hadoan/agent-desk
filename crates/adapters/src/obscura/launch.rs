@@ -541,6 +541,7 @@ mod tests {
     use super::*;
 
     /// Confinement of the real engine process, checked from outside it.
+    #[cfg(windows)]
     #[test]
     fn real_engine_runs_at_low_integrity_inside_a_single_process_job() {
         let Some(path) = std::env::var_os("AGENTDESK_OBSCURA_EXE") else {
