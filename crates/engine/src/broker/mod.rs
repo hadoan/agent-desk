@@ -101,6 +101,8 @@ fn allowed(action: Action) -> bool {
             | Action::NoteRemove
             | Action::ExportMemory
             | Action::MemoryFile
+            | Action::HandbookShow
+            | Action::HandbookSet
             | Action::Agent
             | Action::Task
             | Action::Claim

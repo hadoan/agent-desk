@@ -188,6 +188,20 @@ pub enum NoteResult {
     Removed(NoteRemoved),
 }
 
+/// The owner's local AGENTS.md for one workspace. `text` and `digest` are
+/// empty while the file is missing, empty or rejected with a `problem`.
+#[derive(Debug, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct HandbookView {
+    pub path: String,
+    pub exists: bool,
+    pub text: String,
+    pub digest: String,
+    pub bytes: u32,
+    pub limit: u32,
+    /// Empty, too_large, not_text, credential or unreadable.
+    pub problem: String,
+}
 #[derive(Debug, Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
 pub struct NoteSummary {
@@ -545,6 +559,7 @@ pub(super) fn declarations() -> String {
         format!("export {}\n", NoteRemoved::decl()),
         format!("export {}\n", NoteResult::decl()),
         format!("export {}\n", NoteSummary::decl()),
+        format!("export {}\n", HandbookView::decl()),
         format!("export {}\n", ExportedNote::decl()),
         format!("export {}\n", MemoryExport::decl()),
         format!("export {}\n", GitInspection::decl()),

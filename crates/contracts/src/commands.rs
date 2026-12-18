@@ -222,6 +222,8 @@ commands! {
     NoteRemove "note-remove" [id, version, confirm] [];
     ExportMemory "export-memory" [scope] [format];
     MemoryFile "memory-file" [scope, format, confirm] [];
+    HandbookShow "handbook-show" [] [];
+    HandbookSet "handbook-set" [text, confirm] [digest];
     Inspect "inspect" [path] [];
     GitPlan "git-plan" [task, path, parent, issue, tests] [];
     GitCheckout "git-checkout" [task, fingerprint] [];

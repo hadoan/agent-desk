@@ -140,9 +140,10 @@ mod tests {
             Guides::select(changed).unwrap().fingerprint
         );
         for role in ["Designer", "Engineer", "Product Owner", "QA", "Operations"] {
-            let p = Plan {
+            let mut p = Plan {
                 binding: String::new(),
                 assignment: json!({"role":role}),
+                handbook: String::new(),
             };
             for testing in [true, false] {
                 let prompt = p.prompt("", testing, "prior output", &guides);
@@ -152,7 +153,19 @@ mod tests {
                         && prompt.contains("nested rule")
                 );
                 assert!(prompt.find("nested rule") < prompt.find("prior output"));
+                assert!(!prompt.contains("Workspace handbook"));
             }
+            // Workspace background follows the repository guides, which win.
+            p.handbook = crate::handbook::Handbook::of("We sell maps.")
+                .prompt()
+                .unwrap();
+            let prompt = p.prompt("", false, "prior output", &guides);
+            let (guide, book, owner) = (
+                prompt.find("End of repository guidance").unwrap(),
+                prompt.find("We sell maps.").unwrap(),
+                prompt.find("Owner instructions:").unwrap(),
+            );
+            assert!(guide < book && book < owner);
         }
         assert!(!guides.manifest().to_string().contains("nested rule"));
     }

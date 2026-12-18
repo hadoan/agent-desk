@@ -8,6 +8,7 @@ mod connections;
 mod domain;
 mod draft_history;
 mod engineering;
+mod handbook;
 mod handoffs;
 use objectives::harness;
 mod execution;
@@ -179,6 +180,8 @@ impl Desk {
                 Action::CodexStatus
                     | Action::UsageReport
                     | Action::Brief
+                    | Action::HandbookShow
+                    | Action::HandbookSet
                     | Action::Objectives
                     | Action::HarnessStatus
                     | Action::HarnessPolicy
@@ -428,6 +431,18 @@ impl Desk {
                 return Ok(json!({"path":path,"privacy":"Private plaintext, keep on this device"}));
             }
             Action::NoteSummary => return state.summary(&args, time),
+            Action::HandbookShow => return self.handbook_view(&w),
+            Action::HandbookSet => {
+                if required(&args, "confirm")? != w {
+                    return Err("confirm workspace slug".into());
+                }
+                let (text, expected) = (get(&args, "text"), get(&args, "digest"));
+                // Reject before recording the change. The save is the audit
+                // entry and makes open previews and cached reads stale.
+                self.handbook_check(&w, text, expected)?;
+                self.save(&w, v, &mut state, a.name(), actor, time).await?;
+                return self.handbook_replace(&w, text, expected, time);
+            }
             Action::NoteRemove | Action::Note
                 if a == Action::NoteRemove || get(&args, "status") == "deleted" =>
             {
@@ -696,6 +711,9 @@ impl Desk {
         }
         if a != Action::Preview {
             self.save(&w, v, &mut state, a.name(), actor, time).await?;
+        }
+        if a == Action::Init {
+            handbook::prepare(&self.root, &w);
         }
         Ok(result)
     }

@@ -646,6 +646,7 @@ Use `commands NAME` for the fields of any canonical action. Use `--workspace SLU
 | Review and delivery | `inbox list`, `reviews`, `draft-history`, `post --help` | [Delivery](pilot.md) |
 | Skills and publisher trust | `skill list`, `skill set`, `skill-test`, `review-skill`, `publisher-keys` | [Skills](skills.md) · [Publishers](publishers.md) |
 | Notes and memory | `note`, `note-history`, `note-summary`, `export-memory` | [Memory](memory.md) |
+| Background for every agent | `handbook show`, `handbook set` | [Workspace handbook](handbook.md) |
 | Usage and activity | `usage-report`, `spend --help`, `logs`, `activity --help` | [Activity](activity.md) |
 | Repositories | `inspect`, `git --help` | [Git](git.md) |
 | Access and integrations | `permission`, `grant`, `revoke`, `commands team-call`, `mcp-profile` | [Team](team.md) · [MCP](mcp.md) |

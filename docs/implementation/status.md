@@ -4,6 +4,12 @@ Local delivery · main · Windows x64 · 2026-12-17. The scope was ALL. This led
 
 See [current build evidence and remaining work](#codex-session-controls) at the end. Older builds are historical.
 
+## Workspace handbook · 2026-12-18
+
+Each workspace has one owner-written [AGENTS.md](../handbook.md) in `workspaces/<workspace>/` under the data directory. The engine reads it when it loads the workspace and adds it to every run input and to the coding worker prompt, labelled with the start of its SHA-256. It is context only and grants no authority. The owner edits the file directly, in **Settings → Workspace handbook** or with `handbook show` and `handbook set`. A replacement must name the digest it read, keeps the previous file in `history/` and records `handbook-set` in the audit log. A file above 8,192 bytes, a link, non-text data or a recognized credential stops new run inputs in that workspace with `handbook_invalid` until it is fixed.
+
+Reproduce with `cargo test --locked -p engine --lib handbook`, `cargo test --locked -p engine --test handbook --test run_writes` and the desktop `Handbook.test.tsx`. Tests use disposable folders and the offline demo template. The contract adds two owner commands, one reply type and one fault code. No schema migration or new dependency. The file is outside the database, so backups, restores and exported templates do not carry it. Agents cannot propose handbook changes yet, and a changed handbook does not wake an idle agent.
+
 ## Scoped Git publication for coding jobs
 
 The [owner CLI](../cli.md#authorize-git-publication-for-a-prepared-coding-run) can bind a read-only agent review to a single Git commit, push or GitHub draft request. The worker rechecks the task, branch, revision and guides between operations. Credentials remain with the host tools. Existing jobs retain their local scope. Offline tests cover exact scopes, changed inputs, a dirty index, repository redirects, an isolated commit and draft response verification. No added dependency or schema migration.

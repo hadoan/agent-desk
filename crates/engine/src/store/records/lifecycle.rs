@@ -538,6 +538,7 @@ impl Desk {
         tx.commit().await.map_err(err)?;
         let mut state: Company = serde_json::from_value(root).map_err(err)?;
         state.bind_workspace(w)?;
+        state.handbook = self.handbook(w);
         let kind = match mode {
             RunRead::Flow(_) => Change::Flow,
             RunRead::Statement(_) => Change::Statement,

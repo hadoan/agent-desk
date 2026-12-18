@@ -739,6 +739,8 @@ replies! {
     NoteRemove => NoteRemoved,
     ExportMemory => MemoryExport,
     MemoryFile => FileExport,
+    HandbookShow => HandbookView,
+    HandbookSet => HandbookView,
     Inspect => GitInspection,
     GitPlan => GitTicket,
     GitCheckout => GitTicket,
