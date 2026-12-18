@@ -55,6 +55,13 @@ async fn working_copy_survives_restart_without_deciding_the_source() -> Answer<(
         .call(request("handoffs-list", json!({"status":"ready"})))
         .await?;
     assert_eq!(list["items"][0], next);
+    let brief = desk.call(request("brief", json!({}))).await?;
+    assert_eq!(brief["actions"][0]["id"], *id);
+    assert!(!brief.to_string().contains("Revised"));
+    let linked = desk
+        .call(request("handoffs-list", json!({"id":id})))
+        .await?;
+    assert_eq!(linked["items"][0], next);
     let changed = desk
         .call(request(
             "handoffs-update",
@@ -62,6 +69,10 @@ async fn working_copy_survives_restart_without_deciding_the_source() -> Answer<(
         ))
         .await?;
     assert_eq!(changed["status"], "pending");
+    assert_eq!(
+        desk.call(request("brief", json!({}))).await?["actions"],
+        json!([])
+    );
     assert_eq!(desk.call(source()).await?["runs"][0], before);
     Ok(())
 }

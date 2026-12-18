@@ -8,7 +8,7 @@ import {
   type ReactNode,
   type ComponentProps,
 } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Activity,
   Bot,
@@ -60,6 +60,7 @@ const navigation: [string, [Page, LucideIcon][]][] = [
   [
     "Team",
     [
+      ["Live team", Activity],
       ["Organization", Network],
       ["Agents", Bot],
       ["Skills", LibraryBig],
@@ -113,6 +114,8 @@ export function Desk({
   const state = useWorkspace(workspace, useDesktopAlerts());
   const client = useQueryClient();
   const [page, go] = useState<Page>("Today");
+  const [receipt, setReceipt] = useState("");
+  const [focus, setFocus] = useState("");
   const [panel, set] = useState<Panel>();
   const [error, fail] = useState<unknown>();
   const [busy, wait] = useState(false);
@@ -158,7 +161,7 @@ export function Desk({
   }, [menu]);
   useEffect(() => {
     if (content.current) content.current.scrollTop = 0;
-  }, [page, workspace]);
+  }, [page, workspace, focus]);
   useEffect(() => {
     const handle = (e: KeyboardEvent) => {
       if (panel || busy || e.defaultPrevented || e.isComposing) return;
@@ -203,7 +206,9 @@ export function Desk({
       set(p);
     }
   }
-  function navigate(p: Page) {
+  function navigate(p: Page, id = "", receiptId = "") {
+    setReceipt(receiptId);
+    setFocus(id);
     go(p);
     toggle(false);
     filter("");
@@ -252,6 +257,7 @@ export function Desk({
       } else {
         set(undefined);
         if (action === "handoffs-create") {
+          setFocus("");
           go("Handoffs");
           filter("");
         }
@@ -287,8 +293,19 @@ export function Desk({
   }
   const s = state.data;
   const { source, pageData } = useSection(workspace, s, page, query);
+  const brief = useQuery({
+    queryKey: [workspace, "brief", s?.window?.token],
+    queryFn: () => call(workspace, "brief", {}),
+    enabled: !!s,
+    retry: false,
+    gcTime: 0,
+    refetchInterval: s?.window?.token ? 30000 : 5000,
+    placeholderData: (previous, last) =>
+      last?.queryKey[0] === workspace ? previous : undefined,
+  });
   const pending = s
-    ? (s.window?.unread ?? s.messages.filter((m) => !m.ack).length) +
+    ? (brief.data?.actions?.length ?? 0) +
+      (s.window?.unread ?? s.messages.filter((m) => !m.ack).length) +
       s.board.posts.filter((p) => p.status === "pending").length +
       s.board.flows.filter((f) => reviewGates(f).length > 0).length +
       s.runs.filter((r) => r.decision === "pending" || r.status === "manual")
@@ -402,6 +419,7 @@ export function Desk({
             className="flat"
             onClick={() => {
               void state.refetch();
+              void brief.refetch();
               void client.invalidateQueries({ queryKey: ["", "workspaces"] });
             }}
             aria-label={t("Retry")}
@@ -434,7 +452,11 @@ export function Desk({
               <div className="heading">
                 <div>
                   <h1 aria-live="polite">
-                    {query ? t("Search workspace") : t(page)}
+                    {query
+                      ? t("Search workspace")
+                      : page === "Live team" && focus
+                        ? t("Agent home")
+                        : t(page)}
                   </h1>
                   {page === "Today" && !query && (
                     <small>
@@ -467,6 +489,10 @@ export function Desk({
                   {...{ workspace, page, query, open, save }}
                   s={pageData}
                   go={navigate}
+                  receipt={receipt}
+                  focus={focus}
+                  live={brief.data}
+                  liveError={brief.error}
                 />
               ) : source.isError ? (
                 <>

@@ -11,6 +11,14 @@ pub(crate) struct Harness {
     pub(crate) pending: BTreeMap<String, Pending>,
     records: Vec<Entry>,
 }
+impl Harness {
+    pub(crate) fn unsettled(&self) -> impl Iterator<Item = &ExecutionRecord> {
+        self.records
+            .iter()
+            .map(|e| &e.record)
+            .filter(|r| r.status == "needs_reconciliation")
+    }
+}
 
 #[derive(Default, Serialize, Deserialize)]
 pub(crate) struct Pending {

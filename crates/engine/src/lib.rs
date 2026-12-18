@@ -174,6 +174,7 @@ impl Desk {
                 a,
                 Action::CodexStatus
                     | Action::UsageReport
+                    | Action::Brief
                     | Action::Objectives
                     | Action::HarnessStatus
                     | Action::HarnessPolicy
@@ -580,7 +581,7 @@ impl Desk {
             }
             Action::Brief => {
                 let events = self.activity_rows(&w, v.saturating_add(1), 250).await?;
-                return Ok(state.brief(time, &events));
+                return state.brief(time, &events);
             }
             Action::ExportTemplate => return Ok(json!(state.export_template(&args)?)),
             Action::Next => {

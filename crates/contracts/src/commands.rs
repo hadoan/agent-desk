@@ -139,7 +139,7 @@ commands! {
     Task "task" [id, title] [owner, criteria, priority, due, dependencies, branch, link, collaborators];
     Release "release" [task, agent] [];
     Handoff "handoff" [task, agent, text] [due, previous, parent, evidence, criteria];
-    HandoffsList "handoffs-list" [] [status, offset];
+    HandoffsList "handoffs-list" [] [status, offset, id];
     HandoffsCreate "handoffs-create" [title] [run, fingerprint, text, destination, reference, reason];
     HandoffsUpdate "handoffs-update" [id, revision] [title, text, destination, reference, reason, status];
     HandoffsOpen "handoffs-open" [id, revision, field] [];

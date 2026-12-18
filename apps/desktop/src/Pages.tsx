@@ -22,6 +22,7 @@ import type { Open, Page } from "./navigation";
 import type { Agent, Task, Run, Schedule, EventRow } from "./generated";
 import { Submit } from "./Editor";
 import { HandoffRecord } from "./TaskHandoff";
+import { LiveTeam, OwnerQueue, OwnerRow, actionName } from "./LiveTeam";
 import { Handoffs } from "./Handoffs";
 import { Pilot } from "./Pilot";
 import { Brief, DecisionRow, decisions, type Decision } from "./Brief";
@@ -120,6 +121,19 @@ function hierarchy(agents: Agent[]) {
   return order;
 }
 
+type InboxItem = Decision | import("./generated").OwnerAction;
+function inboxItems(
+  items: Decision[],
+  live: PageProps["live"],
+  matches: (item: unknown) => boolean,
+  t: (s: string) => string,
+): InboxItem[] {
+  return [
+    ...items.filter((item) => matches(item.panel)),
+    ...(live?.actions ?? []).filter((a) => matches([a, t(actionName(a))])),
+  ];
+}
+
 type PageProps = {
   workspace: string;
   s: Snapshot;
@@ -127,7 +141,11 @@ type PageProps = {
   query: string;
   open: Open;
   save: Save;
-  go: (p: Page) => void;
+  go: (p: Page, id?: string, receipt?: string) => void;
+  receipt?: string;
+  focus?: string;
+  live?: import("./generated").Brief;
+  liveError?: unknown;
 };
 type ContentProps = PageProps & {
   filter: string;
@@ -147,13 +165,24 @@ export function Pages(props: PageProps) {
   const [alternate, view] = useState(false);
   const [filter, search] = useState("");
   const reset = JSON.stringify([workspace, page, query, filter, alternate]);
+  if (!query && page === "Live team")
+    return <LiveTeam key={props.focus} {...props} />;
   if (!query && page === "Handoffs")
-    return <Handoffs key={workspace} workspace={workspace} save={props.save} />;
+    return (
+      <Handoffs
+        key={JSON.stringify([workspace, props.focus])}
+        focus={props.focus}
+        workspace={workspace}
+        save={props.save}
+      />
+    );
   if (!query && page === "Objectives")
     return (
       <Suspense fallback={<p role="status">{t("Loading…")}</p>}>
         <Objectives
-          key={workspace}
+          focus={props.focus}
+          receipt={props.receipt}
+          key={JSON.stringify([workspace, props.focus, props.receipt])}
           workspace={workspace}
           open={props.open}
           paused={s.paused}
@@ -201,6 +230,7 @@ export function Pages(props: PageProps) {
           {page === "Activity" && modes("Activity", "History")}
         </div>
       )}
+      {!query && page === "Inbox" && <Alert error={props.liveError} />}
       {s.window && scope ? (
         <WindowPage key={reset} {...content} scope={scope} />
       ) : (
@@ -221,7 +251,7 @@ function WindowPage(props: ContentProps & { scope: RowScope }) {
   const matches = matcher(filter);
   const pending =
     scope === "handoffs"
-      ? decisions(s).filter((item) => matches(item.panel))
+      ? inboxItems(decisions(s), props.live, matches, t)
       : [];
   const remote = (index: number) => Math.max(0, index - pending.length);
   const result = useWindowRows(
@@ -288,7 +318,9 @@ function PageBody({
   reset,
   indexed = false,
   inboxDecisions,
-}: ContentProps & { indexed?: boolean; inboxDecisions?: Decision[] }) {
+  live,
+  liveError,
+}: ContentProps & { indexed?: boolean; inboxDecisions?: InboxItem[] }) {
   const stamp = useStamp();
   const t = useText();
   const eventText = useEventText();
@@ -314,7 +346,12 @@ function PageBody({
       ClipboardList,
       "Work",
     ],
-    ["Needs review", pending.length, Inbox, "Inbox"],
+    [
+      "Needs review",
+      pending.length + (live?.actions?.length ?? 0),
+      Inbox,
+      "Inbox",
+    ],
     [
       "Active agents",
       agents.filter((a) => a.status === "active").length,
@@ -348,32 +385,40 @@ function PageBody({
     </button>
   );
   const agent = (a: Agent) => (
-    <button
-      className="row"
-      key={a.id}
-      onClick={() =>
-        open({ kind: "agent", record: a, human: a.kind === "human" })
-      }
-    >
-      <Avatar id={a.id} />
-      <span className="grow">
-        {a.name}
-        <small>
-          {[
-            a.id,
-            a.role,
-            a.department,
-            a.manager && t("Manager") + " · " + a.manager,
-            a.skills?.join(", "),
-          ]
-            .filter(Boolean)
-            .join(" / ")}
-        </small>
-      </span>
-      <Badge>{a.kind === "human" ? "human" : runtimeName(a.runtime)}</Badge>
-      <Badge>{a.status}</Badge>
-      <ChevronRight />
-    </button>
+    <div key={a.id} className="person-links">
+      <button
+        className="row"
+        key={a.id}
+        onClick={() =>
+          open({ kind: "agent", record: a, human: a.kind === "human" })
+        }
+      >
+        <Avatar id={a.id} />
+        <span className="grow">
+          {a.name}
+          <small>
+            {[
+              a.id,
+              a.role,
+              a.department,
+              a.manager && t("Manager") + " · " + a.manager,
+              a.skills?.join(", "),
+            ]
+              .filter(Boolean)
+              .join(" / ")}
+          </small>
+        </span>
+        <Badge>{a.kind === "human" ? "human" : runtimeName(a.runtime)}</Badge>
+        <Badge>{a.status}</Badge>
+        <ChevronRight />
+      </button>
+      <button
+        aria-label={t("Agent home") + " · " + a.name}
+        onClick={() => go("Live team", a.id)}
+      >
+        {t("Agent home")}
+      </button>
+    </div>
   );
   const attempts = useMemo(
     () => new Map(s.attempts?.map((a) => [a.run + "/" + a.number, a])),
@@ -451,8 +496,18 @@ function PageBody({
       case "Inbox":
         return combine([
           rows(
-            inboxDecisions ?? pending.filter((item) => matches(item.panel)),
-            review,
+            inboxDecisions ??
+              inboxItems(pending, query ? undefined : live, matches, t),
+            (item) =>
+              "panel" in item ? (
+                review(item)
+              ) : (
+                <OwnerRow
+                  key={item.kind + item.id}
+                  a={item}
+                  {...{ workspace, s, open, go }}
+                />
+              ),
           ),
           rows(
             indexed
@@ -640,20 +695,36 @@ function PageBody({
                 </h2>
                 <span className="badge">{workspace}</span>
               </header>
-              <Brief key={workspace} s={s} open={open} items={pending} />
+              <Brief
+                extra={live?.actions?.length}
+                key={workspace}
+                s={s}
+                open={open}
+                items={pending}
+              />
             </section>
+            <OwnerQueue
+              {...{ workspace, s, open, go, live, liveError }}
+              compact
+            />
             <Card title="Open tasks" open={() => go("Work")}>
               {active.length ? active.slice(0, 6).map(task) : <Empty />}
             </Card>
-            <Card title="Needs review" open={() => go("Inbox")}>
-              {pending.length ? (
-                pending.slice(0, 4).map(review)
-              ) : (
-                <Empty label="No pending decisions" />
-              )}
-            </Card>
+            {(pending.length > 0 || !live?.actions?.length) && (
+              <Card title="Needs review" open={() => go("Inbox")}>
+                {pending.length ? (
+                  pending.slice(0, 4).map(review)
+                ) : (
+                  <Empty label="No pending decisions" />
+                )}
+              </Card>
+            )}
           </div>
           <div>
+            <LiveTeam
+              {...{ workspace, s, open, go, live, liveError }}
+              compact
+            />
             <Card title="Next starts" open={() => go("Schedules")}>
               <Next {...{ workspace, open, schedules: s.schedules }} />
             </Card>

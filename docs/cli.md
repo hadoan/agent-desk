@@ -123,6 +123,21 @@ if ($LASTEXITCODE -or !$receipt.id) { throw 'Inspect state before retrying' }
 
 Replaying `& $desk @w @start` with identical fields returns the same receipt. A new key requests new work. The queue is shared. In a busy workspace, a tick can select another eligible run. Check the exact receipt ID. A successful worker tick says nothing about review, delivery or business results.
 
+## See the team and outstanding decisions
+
+Run `agentdesk --workspace SLUG brief`. The top `decision` prioritizes expiring reviews. The `actions` array adds ready handoff cards, approved proposals awaiting delegation, uncertain provider transmissions and tool receipts needing inspection. Use `reviews` for pending drafts. These are separate records. Acknowledging a message never dismisses a decision.
+
+| Action kind | Read the current evidence |
+| --- | --- |
+| `handoff` | `handoffs list --id ID` |
+| `delegate` | `objective list` and match the objective ID |
+| `transmission` | `state --view run --record ID` |
+| `receipt` | `execution inspect --id ID` |
+
+The `team` array includes people and agents. Each row highlights one current task, run and state, the number of open assignments in `remaining` and any unmet dependency IDs for the highlighted blocked assignment. A running job takes precedence over review, queued work and other assignments. Counts and statuses are informational. Use the existing review or delegation command with fresh evidence before acting.
+
+The desktop shows the same extra actions on **Today** and in the filtered **Inbox**. Open **Live team** to filter by status, person or task. Select a row or choose **Agent home** in Agents to inspect a member's open tasks, reviews, recent runs, objective conversations, schedules and scoped notes. Select an objective to open its full conversation. The desktop refreshes when workspace changes are detected. The refresh button also rechecks the brief.
+
 ## Hand off a draft for human review
 
 Open **Handoffs → New handoff** for a blank card. From **Activity**, open a successful run and choose **Add to handoffs** to start with the run's output and destination. If the run contains several replies, select the relevant text and create a separate card for each destination. Put the exact HTTPS URL in Destination. Start Reference with an HTTPS link to the source or community rules and put account details in the review note. Save edits before opening a link.

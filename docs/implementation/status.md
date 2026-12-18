@@ -4,6 +4,12 @@ Local delivery · main · Windows x64 · 2026-12-17. The scope was ALL. This led
 
 See [current build evidence and remaining work](#codex-session-controls) at the end. Older builds are historical.
 
+## Owner decisions and team visibility · 2026-12-18
+
+The [owner brief](../cli.md#see-the-team-and-outstanding-decisions) includes team workload and links to ready draft handoffs, approved proposals awaiting delegation, uncertain provider sends and unsettled tool receipts. Today and Inbox use those references alongside their existing decisions. The desktop Live team page shows active objectives, run limits, assignment states and dependency blockers. A member page opens current work, recent runs, conversations, scoped memory and schedules. Opening a page grants no authority.
+
+Regression coverage uses synthetic workspaces and simulated desktop IPC. The CLI and desktop contracts changed together. No schema migration, new provider integration or external delivery.
+
 ## Autonomous team execution · 2026-12-18
 
 The CLI and desktop use the same Rust scheduler. A budget-authorized lead may group independent assignments into one decision. Only the current assignment is claimed and charged. Engine tests cover restart, changed evidence, revoked recipients and budget rejection. Idle decisions compare visible note content while in-flight runs retain revision checks. External actions still require separate authority.

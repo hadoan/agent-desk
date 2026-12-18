@@ -1,0 +1,55 @@
+.person-links {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+.person-links > .row {
+  flex: 1;
+  min-width: 0;
+}
+.agent-home {
+  display: grid;
+  gap: 1rem;
+  overflow-wrap: anywhere;
+}
+.team-goal p {
+  padding-inline: 0.75rem;
+  white-space: pre-wrap;
+}
+.team-goal small {
+  display: block;
+}
+.team-row[data-state="running"] {
+  box-shadow: inset 3px 0 #179b80;
+}
+.team-row:is(
+  [data-state="blocked"],
+  [data-state="pending"],
+  [data-state="manual"],
+  [data-state="needs_reconciliation"]
+) {
+  box-shadow: inset 3px 0 #dc932b;
+}
+.team-row .grow {
+  overflow-wrap: anywhere;
+}
+
+.team-targets {
+  display: flex;
+  gap: 0.75rem;
+  overflow-x: auto;
+  padding: 0.8rem 0.25rem;
+}
+.team-targets button {
+  display: grid;
+  min-width: min(16rem, 95%);
+  text-align: start;
+  align-content: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  gap: 0.4rem;
+  padding: 0.8rem;
+}
+.team-targets small {
+  display: block;
+}
