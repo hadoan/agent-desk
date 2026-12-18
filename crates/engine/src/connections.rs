@@ -10,6 +10,8 @@ use subscription::CODEX;
 const NATIVE: &str = "native-v1";
 const CLAUDE: &str = "claude";
 const CLAUDE_DESTINATION: &str = "Anthropic / Claude Code CLI / API billing";
+const CLAUDE_ACCOUNT_DESTINATION: &str = "Anthropic / Claude Code CLI / Claude account";
+const SIGN_IN: &str = "sign-in";
 const ANTHROPIC: &str = "anthropic";
 fn claude_model(model: &str) -> bool {
     model.starts_with("claude-")
@@ -33,6 +35,10 @@ pub struct Connection {
     path: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     effort: Option<String>,
+    /// `sign-in` uses the Claude account of the Windows user. Absent means
+    /// the workspace API key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    auth: Option<String>,
     provider: String,
     model: String,
     revision: String,
@@ -40,6 +46,9 @@ pub struct Connection {
     sha256: Option<String>,
 }
 impl Connection {
+    fn signed_in(&self) -> bool {
+        self.provider == CLAUDE && self.auth.as_deref() == Some(SIGN_IN)
+    }
     fn prepare_claude(&self) -> Answer<adapters::claude::Claude> {
         adapters::claude::Claude::prepare(
             std::path::Path::new(self.path.as_deref().ok_or("Claude Code path required")?),
@@ -111,7 +120,7 @@ impl Company {
         if get(a, "provider") == CLAUDE {
             return self.connect_claude(a);
         }
-        if ["path", "sha256", "effort"]
+        if ["path", "sha256", "effort", "auth"]
             .iter()
             .any(|key| a.contains_key(*key))
         {
@@ -169,6 +178,7 @@ impl Company {
                 sha256: None,
                 path: None,
                 effort: None,
+                auth: None,
             },
         );
         Ok(())
@@ -201,6 +211,11 @@ impl Company {
         let pin = required(a, "sha256")?;
         let model = required(a, "model")?;
         let effort = required(a, "effort")?;
+        let auth = match get(a, "auth") {
+            "" | "api-key" => None,
+            SIGN_IN => Some(SIGN_IN.to_owned()),
+            _ => return Err("auth must be api-key or sign-in".into()),
+        };
         for id in &ids {
             let agent = self.agent(id)?;
             if agent.kind != "agent" || !matches!(agent.runtime.as_str(), "manual" | "codex") {
@@ -224,6 +239,7 @@ impl Company {
                     model: model.into(),
                     sha256: Some(pin.into()),
                     effort: Some(effort.into()),
+                    auth: auth.clone(),
                     path: Some(path.into()),
                     revision: uid(),
                 },
@@ -274,7 +290,11 @@ impl Company {
                 return Err("credential detected in Codex input".into());
             }
         }
-        let endpoint = destination(&connection.provider)?;
+        let endpoint = if connection.signed_in() {
+            CLAUDE_ACCOUNT_DESTINATION
+        } else {
+            destination(&connection.provider)?
+        };
         let local = connection.provider == ISOLATED;
         let native = connection.provider == NATIVE;
         let fingerprint = digest(
@@ -301,11 +321,19 @@ impl Company {
             if memory::contains_credential(&r.input) {
                 return Err("sensitive input".into());
             }
-            (
-                "remote",
-                "Anthropic API billing. Final cost is unknown.",
-                "Claude Code bare mode. Built-in tools and MCP disabled. No session persistence.",
-            )
+            if connection.signed_in() {
+                (
+                    "remote",
+                    "Claude plan usage. Limits or extra usage charges may apply.",
+                    "Claude Code print mode with your Claude sign-in. Customizations, built-in tools and MCP disabled. No session persistence. No API key.",
+                )
+            } else {
+                (
+                    "remote",
+                    "Anthropic API billing. Final cost is unknown.",
+                    "Claude Code bare mode. Built-in tools and MCP disabled. No session persistence.",
+                )
+            }
         } else if subscription {
             (
                 "remote",
@@ -509,7 +537,8 @@ impl Desk {
         {
             return Err("invalid local dispatch".into());
         }
-        let key = if matches!(connection.provider.as_str(), ANTHROPIC | CLAUDE) {
+        let signed_in = connection.signed_in();
+        let key = if matches!(connection.provider.as_str(), ANTHROPIC | CLAUDE) && !signed_in {
             let key = team_access::credential(&format!("AgentDesk/anthropic/{w}"), false)?;
             if !key.starts_with("sk-ant-api") {
                 return Err("Anthropic API key required".into());
@@ -582,11 +611,13 @@ impl Desk {
                             let text = match host {
                                 Runner::Codex(cli) => return cli.draft(&input, &stop),
                                 Runner::Claude(cli) => {
-                                    return cli.draft(
-                                        &input,
-                                        cli_key.as_deref().ok_or("Anthropic API key required")?,
-                                        &stop,
-                                    );
+                                    let key = match cli_key.as_ref().map(|key| key.as_str()) {
+                                        None if !signed_in => {
+                                            return Err("Anthropic API key required".into());
+                                        }
+                                        key => key,
+                                    };
+                                    return cli.draft(&input, key, &stop);
                                 }
                                 #[cfg(test)]
                                 Runner::Fixture(f) => return f(&input, &stop),

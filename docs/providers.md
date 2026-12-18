@@ -7,7 +7,7 @@ The desktop and CLI have an offline default. A run produces draft text for human
 | Demo | Offline | Deterministic success, simulated CLI and local model, failure, timeout, malformed, interrupted and forbidden-tool cases | Synthetic output only |
 | Manual | Human handoff | JSON input envelope and bounded plain-text draft validation | The operator checks destination and content before copying, and owns any external action |
 | [Codex CLI with ChatGPT](#codex-with-chatgpt-sign-in) | Supervised on Windows | Verified Store installation, exact profile, signed-out checks and synthetic process lifecycle | Sign in separately for each workspace. Individual sends or a team authorized within the objective run budget |
-| Claude Code | Windows supervised draft or human handoff | Pinned executable and JSON result decoding | Separate API billing. Every in-app draft requires send approval |
+| Claude Code | Windows supervised draft or human handoff | Pinned executable and JSON result decoding | API billing or Claude account plan usage. Every in-app draft requires send approval |
 | Gemini CLI | Human handoff | Noninteractive JSON profile and response decoding with fixtures | Installed version, tool isolation and authorized account unverified |
 | Ollama | Supervised, live unverified | Local model listing and streaming chat on loopback port 11434 | A local endpoint may relay a remote model. Processing location unknown |
 | LM Studio | Supervised, live unverified | OpenAI-compatible model listing and streaming completions on loopback port 1234 | Same destination limitation. No model loads requested by the listing operation |
@@ -57,6 +57,16 @@ agentdesk --workspace corely provider connect --agent 'agent-a,agent-b' --provid
 ```
 
 This changes connected Codex agents to the Manual runtime with a Claude Code connection. Prepare a run and review the exact input before approving a send. Claude Code uses bare mode with tools, hooks, MCP and session persistence disabled. Store an Anthropic API key as the password of the Windows generic credential `AgentDesk/anthropic/<workspace>`. Interactive Claude sign-in does not supply credentials to this mode. Provider charges are unknown at approval, so an Agent Desk hard spending limit blocks the send. Reconnect after updating the executable. Codex-only team automation and coding jobs are separate features.
+
+### Use your Claude account instead of an API key
+
+Add `--auth sign-in` to the connect command, or choose **Claude account** as the sign-in method in the desktop. Agent Desk then runs the pinned executable in print mode with the Claude account already signed in for your Windows user. It passes no API key and reads none. Sign in once with **Open Claude Code** before the first send.
+
+```powershell
+agentdesk --workspace corely provider connect --agent 'agent-a,agent-b' --provider claude --model opus --effort high --path $claude --sha256 $pin --confirm claude-code --auth sign-in
+```
+
+Each send still needs a preview and approval. The request runs with `--safe-mode`, no tools, no MCP servers, hooks disabled and no session persistence, in an empty temporary directory. Unlike bare mode it reads your Claude Code user configuration to find the sign-in. Usage counts against your Claude plan limits, and extra usage charges may apply if your plan allows them. Agent Desk cannot see that cost, so a hard spending limit still blocks the send. Check that your plan permits this use.
 
 ## Interactive Claude Code launcher on Windows
 

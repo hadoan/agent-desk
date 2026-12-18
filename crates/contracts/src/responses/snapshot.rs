@@ -142,6 +142,9 @@ pub struct Connection {
     pub effort: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
+    pub auth: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub sha256: Option<String>,
     pub provider: String,
     pub model: String,

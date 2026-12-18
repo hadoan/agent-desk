@@ -1578,5 +1578,37 @@ async fn claude_connection_switches_only_the_selected_agents_and_pins_effort() -
     assert_eq!(preview["effort"], "high");
     assert_eq!(preview["destination"], CLAUDE_DESTINATION);
     assert!(c.transmissions.is_empty());
+
+    // The Claude account replaces the API key only when chosen explicitly.
+    d.call(request("cancel", json!({"id":id}))).await?;
+    let mut account = json!({
+        "agent":"cpo", "provider":"claude", "path":path, "sha256":pin,
+        "effort":"high", "model":"opus", "confirm":"claude-code", "auth":"oauth"
+    });
+    assert!(d.call(request("connect", account.clone())).await.is_err());
+    account["auth"] = json!("sign-in");
+    d.call(request("connect", account)).await?;
+    let run = d
+        .call(request(
+            "start",
+            json!({
+                "agent":"cpo","runtime":"manual","task":"DEMO-1","key":"claude-account"
+            }),
+        ))
+        .await?;
+    let id = run["id"].as_str().unwrap();
+    d.tick(W).await?;
+    let (c, _) = d.load(W).await?.unwrap();
+    assert_eq!(c.connections["cpo"].auth.as_deref(), Some("sign-in"));
+    let preview = c.preview_supervised(id, NOW)?;
+    assert_eq!(preview["destination"], CLAUDE_ACCOUNT_DESTINATION);
+    assert!(preview["cost"].as_str().unwrap().starts_with("Claude plan"));
+    assert!(
+        preview["isolation"]
+            .as_str()
+            .unwrap()
+            .contains("No API key")
+    );
+    assert!(c.transmissions.is_empty());
     Ok(())
 }

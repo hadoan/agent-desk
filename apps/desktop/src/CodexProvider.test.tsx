@@ -465,6 +465,7 @@ it("offers Manual, Codex and Claude Code, then connects Claude Code after saving
     provider: "claude",
     model: "opus",
     effort: "high",
+    auth: "sign-in",
     path: "X:/fixture/claude.exe",
     sha256: pin,
     confirm: "claude-code",

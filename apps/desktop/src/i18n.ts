@@ -1140,6 +1140,11 @@ Open Claude Code|Claude Code öffnen|Mở Claude Code
 Open Claude Code and sign in in the terminal with your Claude account. The launcher sends no task input.|Öffne Claude Code und melde dich im Terminal mit deinem Claude-Konto an. Beim Öffnen werden keine Aufgabendaten gesendet.|Mở Claude Code và đăng nhập bằng tài khoản Claude trong cửa sổ dòng lệnh. Trình khởi chạy không gửi nội dung công việc.
 Paste the reviewed input into Claude Code and submit the draft below.|Füge die geprüfte Eingabe in Claude Code ein und reiche den Entwurf unten ein.|Dán nội dung đã xem xét vào Claude Code rồi gửi bản nháp ở bên dưới.
 Effort|Denkaufwand|Mức suy luận
+Sign-in method|Anmeldemethode|Phương thức đăng nhập
+Claude account|Claude-Konto|Tài khoản Claude
+Anthropic API key|Anthropic-API-Schlüssel|Khóa API Anthropic
+Claude Code uses your Claude account sign-in and plan limits. Each send requires approval.|Claude Code verwendet die Anmeldung und die Planlimits Ihres Claude-Kontos. Jede Anfrage erfordert eine Freigabe.|Claude Code dùng đăng nhập và giới hạn gói của tài khoản Claude. Mỗi lần gửi cần được phê duyệt.
+Connecting switches the agent to supervised Claude Code. Sign in once with Open Claude Code before the first send.|Durch das Verbinden wechselt der Agent zu beaufsichtigtem Claude Code. Melden Sie sich vor dem ersten Senden einmal über „Claude Code öffnen“ an.|Khi kết nối, tác nhân sẽ chuyển sang Claude Code có giám sát. Hãy đăng nhập một lần bằng Mở Claude Code trước lần gửi đầu tiên.
 Claude Code executable path|Pfad zur Claude-Code-Programmdatei|Đường dẫn đến tệp thực thi Claude Code
 Claude Code uses Anthropic API billing. Each send requires approval.|Für Claude Code gelten die Abrechnung der Anthropic API und eine Freigabe pro Anfrage.|Claude Code dùng hóa đơn API Anthropic. Mỗi lần gửi cần được phê duyệt.
 Connecting switches the agent to supervised Claude Code. Confirm only after setting a spending limit in the Anthropic Console.|Durch das Verbinden wechselt der Agent zu beaufsichtigtem Claude Code. Bestätige erst, nachdem du in der Anthropic Console ein Ausgabenlimit festgelegt hast.|Khi kết nối, tác nhân sẽ chuyển sang Claude Code có giám sát. Chỉ xác nhận sau khi đặt giới hạn chi tiêu trong Anthropic Console.

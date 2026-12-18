@@ -83,6 +83,8 @@ function Configure({
   const isolated = native || provider === "wasm-v1";
   const [agent, select] = useState("");
   const [model, change] = useState(claude ? "opus" : "");
+  const [auth, setAuth] = useState("sign-in");
+  const account = claude && auth === "sign-in";
   const [models, set] = useState<string[]>();
   const [busy, wait] = useState(false);
   const [error, fail] = useState<unknown>();
@@ -113,7 +115,12 @@ function Configure({
   }
   return (
     <>
-      {api ? (
+      {account ? (
+        <>
+          <p className="warn">{t("Claude Code uses your Claude account sign-in and plan limits. Each send requires approval.")}</p>
+          <p>{t("Connecting switches the agent to supervised Claude Code. Sign in once with Open Claude Code before the first send.")}</p>
+        </>
+      ) : api ? (
         <>
           <p className="warn">{t(claude ? "Claude Code uses Anthropic API billing. Each send requires approval." : apiWarning)}</p>
           <p>
@@ -158,7 +165,7 @@ function Configure({
               "connect",
               {
                 ...pick("agent", "model"),
-                ...(claude ? pick("path", "sha256", "effort") : {}),
+                ...(claude ? { ...pick("path", "sha256", "effort"), auth } : {}),
                 provider,
                 confirm: claude
                   ? "claude-code"
@@ -216,6 +223,13 @@ function Configure({
             </label>
             {claude && (
               <>
+                <label>
+                  {t("Sign-in method")}
+                  <select value={auth} onChange={(e) => setAuth(e.target.value)}>
+                    <option value="sign-in">{t("Claude account")}</option>
+                    <option value="api-key">{t("Anthropic API key")}</option>
+                  </select>
+                </label>
                 <Field name="path" label="Claude Code executable path" required />
                 <Field name="sha256" label="Executable SHA-256" required />
                 <label>
@@ -346,7 +360,11 @@ export function Connections({ s, workspace, save }: Props) {
             <strong>
               {agent} · {t(labels[c.provider] ?? c.provider)}
             </strong>
-            <small>{c.model}{c.effort && ` · ${c.effort}`}</small>
+            <small>
+              {c.model}
+              {c.effort && ` · ${c.effort}`}
+              {c.auth === "sign-in" && ` · ${t("Claude account")}`}
+            </small>
             <p>{costFor(t, c.provider)}</p>
             {c.provider === "claude" &&
               s.agents.some((a) => a.id === agent && a.status === "active") && (

@@ -170,6 +170,7 @@ function AgentEditor({
     sha256: "",
     model: "opus",
     effort: "high",
+    auth: "sign-in",
   });
   const [error, fail] = useState<unknown>();
   const probe = useCodexCheck(workspace);
@@ -201,6 +202,7 @@ function AgentEditor({
       provider: "claude",
       model: claude.model,
       effort: claude.effort,
+      auth: claude.auth,
       path: claude.path.trim(),
       sha256: claude.sha256,
       confirm: "claude-code",
@@ -343,11 +345,15 @@ function AgentEditor({
             )}
             {runtime === "claude" && (
               <div className="wide">
-                <p>
-                  {t(
-                    "Claude Code uses Anthropic API billing. Each send requires approval.",
-                  )}
-                </p>
+                {!configuredClaude && (
+                  <p>
+                    {t(
+                      claude.auth === "sign-in"
+                        ? "Claude Code uses your Claude account sign-in and plan limits. Each send requires approval."
+                        : "Claude Code uses Anthropic API billing. Each send requires approval.",
+                    )}
+                  </p>
+                )}
                 {configuredClaude && a?.status === "active" && (
                   <ClaudeLauncher workspace={workspace} agent={a.id} />
                 )}
@@ -359,12 +365,30 @@ function AgentEditor({
                   </small>
                 ) : (
                   <>
-                    <p>
-                      {t(
-                        "In Windows Credential Manager, add a generic credential with this address and your Anthropic API key as the password.",
-                      )}
-                    </p>
-                    <code>{`AgentDesk/anthropic/${workspace}`}</code>
+                    <label>
+                      {t("Sign-in method")}
+                      <select
+                        value={claude.auth}
+                        onChange={(e) =>
+                          setClaude({ ...claude, auth: e.target.value })
+                        }
+                      >
+                        <option value="sign-in">{t("Claude account")}</option>
+                        <option value="api-key">{t("Anthropic API key")}</option>
+                      </select>
+                    </label>
+                    {claude.auth === "sign-in" ? (
+                      <p>{t("Connecting switches the agent to supervised Claude Code. Sign in once with Open Claude Code before the first send.")}</p>
+                    ) : (
+                      <>
+                        <p>
+                          {t(
+                            "In Windows Credential Manager, add a generic credential with this address and your Anthropic API key as the password.",
+                          )}
+                        </p>
+                        <code>{`AgentDesk/anthropic/${workspace}`}</code>
+                      </>
+                    )}
                     <label>
                       {t("Claude Code executable path")} *
                       <input

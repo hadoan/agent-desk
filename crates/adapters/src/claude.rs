@@ -29,6 +29,32 @@ pub fn valid_effort(effort: &str) -> bool {
     matches!(effort, "low" | "medium" | "high" | "max")
 }
 
+/// Keep the user's Claude configuration and OS login environment. API keys,
+/// OAuth token overrides and alternate provider variables stay out.
+fn account_environment(command: &mut Command) {
+    for key in [
+        "SystemRoot",
+        "WINDIR",
+        "USERPROFILE",
+        "APPDATA",
+        "LOCALAPPDATA",
+        "HOMEDRIVE",
+        "HOMEPATH",
+        "HOME",
+        "PATH",
+        "PATHEXT",
+        "ProgramFiles",
+        "ProgramData",
+        "TEMP",
+        "TMP",
+        "CLAUDE_CONFIG_DIR",
+    ] {
+        if let Some(value) = std::env::var_os(key) {
+            command.env(key, value);
+        }
+    }
+}
+
 pub struct Claude {
     path: PathBuf,
     pin: String,
@@ -78,29 +104,7 @@ impl Claude {
                 "--settings",
                 r#"{"disableAllHooks":true}"#,
             ]);
-        // Keep the user's Claude configuration and OS login environment. API
-        // keys, OAuth token overrides and alternate provider variables stay out.
-        for key in [
-            "SystemRoot",
-            "WINDIR",
-            "USERPROFILE",
-            "APPDATA",
-            "LOCALAPPDATA",
-            "HOMEDRIVE",
-            "HOMEPATH",
-            "HOME",
-            "PATH",
-            "PATHEXT",
-            "ProgramFiles",
-            "ProgramData",
-            "TEMP",
-            "TMP",
-            "CLAUDE_CONFIG_DIR",
-        ] {
-            if let Some(value) = std::env::var_os(key) {
-                command.env(key, value);
-            }
-        }
+        account_environment(&mut command);
         command
     }
 
@@ -120,37 +124,59 @@ impl Claude {
         Err("Interactive Claude Code launcher requires Windows".into())
     }
 
-    pub fn draft(self, input: &str, key: &str, stop: &AtomicBool) -> Result<Draft, String> {
-        let input = import(input)?;
-        let scratch = tempfile::tempdir().map_err(|_| "Claude Code work directory unavailable")?;
+    /// One print-mode request. With an API key the CLI runs in bare mode with
+    /// an empty profile. Without one it uses the Claude account already signed
+    /// in for this Windows user, with every customization switched off.
+    fn headless_command(&self, key: Option<&str>, scratch: &Path) -> Command {
         let mut command = Command::new(&self.path);
         command
-            .args(Cli::Claude.profile())
+            .current_dir(scratch)
+            .env_clear()
             .args(["--model", &self.model, "--effort", &self.effort])
             .args([
-                "--setting-sources",
-                "",
                 "--mcp-config",
                 r#"{"mcpServers":{}}"#,
                 "--settings",
                 r#"{"disableAllHooks":true}"#,
-            ])
-            .current_dir(scratch.path())
-            .env_clear()
-            .env("CLAUDE_CONFIG_DIR", scratch.path())
-            .env("TEMP", scratch.path())
-            .env("TMP", scratch.path())
+            ]);
+        let Some(key) = key else {
+            command
+                .args(
+                    Cli::Claude
+                        .profile()
+                        .iter()
+                        .filter(|flag| **flag != "--bare"),
+                )
+                .arg("--safe-mode");
+            account_environment(&mut command);
+            command.env("DISABLE_AUTOUPDATER", "1");
+            return command;
+        };
+        command
+            .args(Cli::Claude.profile())
+            .args(["--setting-sources", ""])
+            .env("CLAUDE_CONFIG_DIR", scratch)
+            .env("TEMP", scratch)
+            .env("TMP", scratch)
             .env("DISABLE_AUTOUPDATER", "1")
             .env("DISABLE_TELEMETRY", "1")
             .env("ANTHROPIC_API_KEY", key);
         for name in ["USERPROFILE", "APPDATA", "LOCALAPPDATA", "HOME"] {
-            command.env(name, scratch.path());
+            command.env(name, scratch);
         }
         for name in ["SystemRoot", "WINDIR"] {
             if let Some(value) = std::env::var_os(name) {
                 command.env(name, value);
             }
         }
+        command
+    }
+
+    /// `key` is the workspace API key, or `None` for the signed-in account.
+    pub fn draft(self, input: &str, key: Option<&str>, stop: &AtomicBool) -> Result<Draft, String> {
+        let input = import(input)?;
+        let scratch = tempfile::tempdir().map_err(|_| "Claude Code work directory unavailable")?;
+        let mut command = self.headless_command(key, scratch.path());
         if Cli::Claude.identify(&self.path).ok().as_deref() != Some(&self.pin) {
             return Err("Claude Code executable changed".into());
         }
@@ -205,4 +231,49 @@ fn interactive_session_uses_the_saved_model_and_effort_without_an_api_key() {
         key.to_string_lossy().starts_with("ANTHROPIC") || key == "CLAUDE_CODE_OAUTH_TOKEN"
     }));
     assert_eq!(command.get_current_dir(), Some(scratch.path()));
+}
+
+#[cfg(test)]
+#[test]
+fn headless_request_uses_the_account_only_without_a_key() {
+    use std::ffi::OsStr;
+    let profile = Claude {
+        path: "C:/claude.exe".into(),
+        pin: "a".repeat(64),
+        model: "opus".into(),
+        effort: "high".into(),
+    };
+    let scratch = tempfile::tempdir().unwrap();
+    let has = |command: &Command, flag: &str| command.get_args().any(|arg| arg == OsStr::new(flag));
+    let secret = |command: &Command| {
+        command.get_envs().any(|(key, _)| {
+            key.to_string_lossy().starts_with("ANTHROPIC") || key == "CLAUDE_CODE_OAUTH_TOKEN"
+        })
+    };
+
+    let account = profile.headless_command(None, scratch.path());
+    for flag in [
+        "-p",
+        "--safe-mode",
+        "--strict-mcp-config",
+        "--no-session-persistence",
+    ] {
+        assert!(has(&account, flag), "{flag}");
+    }
+    assert!(!has(&account, "--bare"));
+    assert!(!secret(&account));
+    let args: Vec<_> = account.get_args().collect();
+    assert!(
+        args.windows(2)
+            .any(|pair| pair == ["--tools", ""].map(OsStr::new))
+    );
+    assert_eq!(account.get_current_dir(), Some(scratch.path()));
+
+    let paid = profile.headless_command(Some("fixture"), scratch.path());
+    assert!(has(&paid, "--bare") && !has(&paid, "--safe-mode"));
+    assert!(secret(&paid));
+    assert!(
+        paid.get_envs()
+            .any(|(key, value)| key == "USERPROFILE" && value == Some(scratch.path().as_os_str()))
+    );
 }

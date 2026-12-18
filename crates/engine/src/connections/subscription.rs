@@ -233,6 +233,7 @@ impl Company {
                 sha256: Some(pin.into()),
                 path: None,
                 effort: None,
+                auth: None,
             },
         );
     }
