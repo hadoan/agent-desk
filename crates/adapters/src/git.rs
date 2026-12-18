@@ -12,6 +12,8 @@ use std::{
     sync::atomic::AtomicBool,
 };
 type Outcome<T> = Result<T, String>;
+mod instructions;
+pub use instructions::instruction_files;
 const MAX_PATHS: usize = 16;
 const MAX_FILE_BYTES: usize = 1024 * 1024;
 const MAX_TOTAL_BYTES: usize = 4 * MAX_FILE_BYTES;
@@ -102,35 +104,35 @@ fn validate_sources(root: &Path, paths: &[&str]) -> Outcome<()> {
     let mut remaining = MAX_TOTAL_BYTES;
     let resolved = local(root)?;
     for name in paths {
-        let path = root.join(name);
-        let parent = path.parent().ok_or("invalid path")?;
-        if !local(parent)?.starts_with(&resolved)
-            || !path.symlink_metadata().is_ok_and(|m| m.is_file())
-        {
-            return Err("ordinary worktree files only".into());
-        }
-        let mut options = OpenOptions::new();
-        options.read(true);
-        #[cfg(windows)]
-        {
-            use std::os::windows::fs::OpenOptionsExt;
-            options.custom_flags(0x00200000).share_mode(1);
-        }
-        let file = options.open(&path).map_err(|_| "file unavailable")?;
-        if !ordinary(&file)? {
-            return Err("linked file rejected".into());
-        }
-        let mut text = String::new();
-        let limit = MAX_FILE_BYTES.min(remaining);
-        file.take(limit as u64 + 1)
-            .read_to_string(&mut text)
-            .map_err(|_| "UTF-8 text files only")?;
-        if text.len() > limit || !visible(&text) || text.contains("PRIVATE KEY-----") {
-            return Err("oversized, binary, hidden or sensitive content".into());
-        }
-        remaining -= text.len();
+        remaining -= read_source(&resolved, &root.join(name), MAX_FILE_BYTES.min(remaining))?.len();
     }
     Ok(())
+}
+fn read_source(resolved: &Path, path: &Path, limit: usize) -> Outcome<String> {
+    let parent = path.parent().ok_or("invalid path")?;
+    if !local(parent)?.starts_with(resolved) || !path.symlink_metadata().is_ok_and(|m| m.is_file())
+    {
+        return Err("ordinary worktree files only".into());
+    }
+    let mut options = OpenOptions::new();
+    options.read(true);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        options.custom_flags(0x00200000).share_mode(1);
+    }
+    let file = options.open(path).map_err(|_| "file unavailable")?;
+    if !ordinary(&file)? {
+        return Err("linked file rejected".into());
+    }
+    let mut text = String::new();
+    file.take(limit as u64 + 1)
+        .read_to_string(&mut text)
+        .map_err(|_| "UTF-8 text files only")?;
+    if text.len() > limit || !visible(&text) || text.contains("PRIVATE KEY-----") {
+        return Err("oversized, binary, hidden or sensitive content".into());
+    }
+    Ok(text)
 }
 
 pub(crate) fn command(root: &Path, args: &[&str]) -> Outcome<Command> {

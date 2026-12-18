@@ -484,6 +484,10 @@ impl Company {
             skill_set::instructions(&methods)?,
             notes.chars().take(4000).collect::<String>()
         );
+        if matches!(runtime.as_str(), "manual" | "codex") {
+            input.push('\n');
+            input.push_str(crate::coding::REPOSITORY_RULE);
+        }
         input.push('\n');
         input.push_str(&planning::manager_evidence(&self.data, &agent.id, time));
         input.push_str(&self.objective_context(task));

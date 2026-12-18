@@ -2,6 +2,7 @@ mod access;
 mod activity;
 #[cfg(windows)]
 mod broker;
+pub mod coding;
 mod connections;
 mod domain;
 mod draft_history;

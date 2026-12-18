@@ -10,6 +10,14 @@ The [owner brief](../cli.md#see-the-team-and-outstanding-decisions) includes tea
 
 Regression coverage uses synthetic workspaces and simulated desktop IPC. The CLI and desktop contracts changed together. No schema migration, new provider integration or external delivery.
 
+## Repository instructions for agent assignments · 2026-12-18
+
+The [coding worker](../cli.md#check-repository-instructions) loads committed contributor guides from the selected checkout for every role. It rechecks the same files during work, before host checks and when accepting results. The independent testing stage uses the implementation stage's original snapshot. A report must identify all supplied paths in order and explain compliance. This verifies the active document set and the agent's acknowledgment. Human review remains necessary to assess whether the agent followed each requirement.
+
+Reproduce the offline checks with `cargo test --locked -p adapters -p engine --lib instructions`. The disposable repositories cover nested directories, ignored build output, link rejection, untracked overrides, missing files and local edits. Engine tests cover directory precedence, both worker stages, sensitive content and incomplete acknowledgments. Run `agentdesk coding instructions --checkout <absolute-repository-root>` for local path and digest inspection without a provider request.
+
+No schema migration or new dependency is required. Existing run history stays unchanged. New Manual and Codex task inputs include the contributor rule, so refresh outstanding previews when switching builds. The coding worker uses a stricter structured report format for new sessions.
+
 ## Autonomous team execution · 2026-12-18
 
 The CLI and desktop use the same Rust scheduler. A budget-authorized lead may group independent assignments into one decision. Only the current assignment is claimed and charged. Engine tests cover restart, changed evidence, revoked recipients and budget rejection. Idle decisions compare visible note content while in-flight runs retain revision checks. External actions still require separate authority.
