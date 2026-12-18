@@ -14,6 +14,7 @@ import { UsageReport } from "./UsageReport";
 import { Engineering } from "./Engineering";
 import { Team } from "./Team";
 import { BrowserProfiles } from "./Browser";
+import { Handbook } from "./Handbook";
 
 const exportText = {
   "Optional template content": [
@@ -135,6 +136,7 @@ export default function Settings({
   const sections = [
     ["ai", "AI Providers"],
     ["usage", "AI usage and costs"],
+    ["handbook", "Workspace handbook"],
     ["device", "Device"],
     ["team", "Team"],
     ["access", "Access and limits"],
@@ -237,6 +239,15 @@ export default function Settings({
           </div>
         </div>
         <div>
+          <div
+            className="settings-section"
+            tabIndex={-1}
+            id="settings-handbook"
+            role="group"
+            aria-label={t("Workspace handbook")}
+          >
+            <Handbook key={workspace} workspace={workspace} />
+          </div>
           <div
             className="settings-section"
             tabIndex={-1}

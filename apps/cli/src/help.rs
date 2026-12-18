@@ -147,6 +147,12 @@ pub(super) fn description(action: Action) -> &'static str {
         NoteRemove => "Remove a note at the reviewed version",
         ExportMemory => "Read exported memory for one scope",
         MemoryFile => "Write a confirmed memory export to disk",
+        HandbookShow => {
+            "Read the workspace handbook that every agent receives, with the path of its local AGENTS.md"
+        }
+        HandbookSet => {
+            "Replace the workspace handbook from --text or --file. Pass the digest from handbook show and --confirm <workspace>"
+        }
         Inspect => "Inspect a local Git repository",
         GitPlan => "Preview a ticket checkout and test plan",
         GitCheckout => "Create the reviewed ticket checkout",

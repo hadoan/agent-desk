@@ -60,6 +60,7 @@ faults! {
     BrowserControlChanged => "Control of this tab changed. Check the browser panel before continuing.",
     BrowserDestination => "That destination is not approved for this browser profile.",
     BrowserIdentity => "The signed-in account could not be verified. Sign in again in the browser panel.",
+    HandbookInvalid => "The workspace handbook cannot be used. Keep AGENTS.md as plain text of at most 8 KiB with no credentials.",
     ActionFailed => "The action failed. Check its prerequisites and current state.",
 }
 
@@ -198,6 +199,7 @@ impl From<&str> for Fault {
             "browser control changed" | "stale element" => BrowserControlChanged,
             "destination not approved" => BrowserDestination,
             "browser identity unverified" => BrowserIdentity,
+            "workspace handbook unusable" => HandbookInvalid,
             "workspace paused" => Paused,
             "Shortcut already in use" => ShortcutConflict,
             "claim task first" | "not claimant" => ClaimRequired,

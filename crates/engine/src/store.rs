@@ -194,6 +194,7 @@ impl Desk {
         };
         tx.commit().await.map_err(err)?;
         state.bind_workspace(w)?;
+        state.handbook = self.handbook(w);
         Ok(Some((state, v)))
     }
     async fn audit(

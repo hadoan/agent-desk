@@ -47,6 +47,9 @@ pub struct Company {
     pub manifests: BTreeMap<String, Value>,
     #[serde(skip)]
     pub pending_packages: Vec<adapters::skills::Package>,
+    // The owner's local AGENTS.md as read when this aggregate was loaded.
+    #[serde(skip)]
+    pub handbook: crate::handbook::Handbook,
     pub policy: access::Policy,
     #[serde(skip_serializing_if = "crate::publishers::unmanaged")]
     pub publisher_keys: contracts::responses::PublisherKeys,
@@ -487,6 +490,11 @@ impl Company {
             skill_set::instructions(&methods)?,
             notes.chars().take(4000).collect::<String>()
         );
+        let handbook = self.handbook.prompt()?;
+        if !handbook.is_empty() {
+            input.push('\n');
+            input.push_str(&handbook);
+        }
         if matches!(runtime.as_str(), "manual" | "codex") {
             input.push('\n');
             input.push_str(crate::coding::REPOSITORY_RULE);

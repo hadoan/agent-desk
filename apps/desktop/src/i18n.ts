@@ -1170,6 +1170,19 @@ invalid module|Ungültiges Modul|Mô-đun không hợp lệ
 guest imports forbidden|Importe des Gastmoduls sind nicht zulässig|Mô-đun khách không được phép nhập hàm hoặc tài nguyên
 missing_file|Programmdatei fehlt|Thiếu tệp chương trình
 unsupported_file|Nicht unterstützte Programmdatei|Tệp chương trình không được hỗ trợ
+Workspace handbook|Arbeitsbereichs-Handbuch|Sổ tay không gian làm việc
+Background that every agent in this workspace receives with each run. It is context only and grants no permissions.|Hintergrundwissen, das jeder Agent in diesem Arbeitsbereich bei jedem Lauf erhält. Es dient nur als Kontext und erteilt keine Berechtigungen.|Thông tin nền mà mọi tác nhân trong không gian làm việc này nhận được ở mỗi lần chạy. Đây chỉ là ngữ cảnh và không cấp quyền nào.
+Handbook text|Handbuchtext|Nội dung sổ tay
+Size in bytes|Größe in Byte|Kích thước tính bằng byte
+Local file|Lokale Datei|Tệp cục bộ
+Insert outline|Gliederung einfügen|Chèn dàn ý
+Reload from file|Aus Datei neu laden|Tải lại từ tệp
+AGENTS.md is larger than the limit.|AGENTS.md überschreitet die zulässige Größe.|AGENTS.md vượt quá giới hạn kích thước.
+AGENTS.md appears to contain a credential.|AGENTS.md enthält offenbar Zugangsdaten.|AGENTS.md có vẻ chứa thông tin xác thực.
+AGENTS.md is not plain UTF-8 text.|AGENTS.md ist kein reiner UTF-8-Text.|AGENTS.md không phải là văn bản UTF-8 thuần.
+AGENTS.md cannot be read as an ordinary file.|AGENTS.md lässt sich nicht als gewöhnliche Datei lesen.|Không thể đọc AGENTS.md như một tệp thông thường.
+Agents cannot start runs until it is fixed. Saving here replaces the file and keeps the old one in the history folder.|Agenten können keine Läufe starten, bis das behoben ist. Beim Speichern hier wird die Datei ersetzt und die alte im Ordner history aufbewahrt.|Tác nhân không thể bắt đầu lần chạy cho đến khi lỗi này được khắc phục. Lưu tại đây sẽ thay thế tệp và giữ tệp cũ trong thư mục history.
+The workspace handbook cannot be used. Keep AGENTS.md as plain text of at most 8 KiB with no credentials.|Das Arbeitsbereichs-Handbuch kann nicht verwendet werden. AGENTS.md muss reiner Text mit höchstens 8 KiB und ohne Zugangsdaten sein.|Không thể dùng sổ tay không gian làm việc. AGENTS.md phải là văn bản thuần, tối đa 8 KiB và không chứa thông tin xác thực.
 `
     .trim()
     .split("\n")
