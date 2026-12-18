@@ -446,7 +446,7 @@ export function useExpanded(
 export function useRecord(
   workspace: string,
   token: string | undefined,
-  panel: Panel | undefined,
+  panel: Panel | { kind: "run"; record: { id: string } } | undefined,
 ) {
   const views: Partial<Record<Panel["kind"], string>> = {
     work: "task",

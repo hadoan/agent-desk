@@ -89,7 +89,9 @@ export function Brief({
   s,
   open,
   items,
+  extra,
 }: {
+  extra?: number;
   s: Snapshot;
   open: Open;
   items: Decision[];
@@ -155,6 +157,10 @@ export function Brief({
       </p>
       {items[0] ? (
         <DecisionRow item={items[0]} open={open} />
+      ) : extra ? (
+        <p>
+          {t("Needs you")} · {extra}
+        </p>
       ) : message ? (
         <p>
           {t("Hand off")} · {message.task} → {message.agent}

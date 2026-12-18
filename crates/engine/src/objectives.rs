@@ -302,7 +302,7 @@ Return one JSON object. The required string advice is your recommendation or que
                     .any(|x| x.id == id && x.status == "done")
             })
     }
-    fn goal_view(&self, g: &Goal, now: i64, tasks: &[Task]) -> Answer<ObjectiveView> {
+    pub(crate) fn goal_view(&self, g: &Goal, now: i64, tasks: &[Task]) -> Answer<ObjectiveView> {
         let mut steps = Vec::new();
         let status = g.status(now)?;
         let runs: Vec<_> = self

@@ -36,6 +36,13 @@ export function useText() {
 const dictionary: Record<string, string[]> = Object.fromEntries(
   `
 Today|Heute|Hôm nay
+Live team|Teamübersicht|Nhóm trực tiếp
+Needs you|Ihre Entscheidung|Cần bạn xử lý
+Agent home|Profil|Trang tác nhân
+Recent runs|Letzte Läufe|Lượt chạy gần đây
+assigned|Zugewiesen|Đã giao
+Review handoff|Übergabe prüfen|Kiểm tra bàn giao
+Inspect transmission|Übertragung prüfen|Kiểm tra lần gửi
 The active host did not confirm CLI compatibility. Check agentdesk host and inspect state before retrying. Quit the old desktop or stop the old worker, then use matching builds.|Der aktive Host hat die CLI-Kompatibilität nicht bestätigt. Prüfen Sie agentdesk host und den aktuellen Stand. Beenden Sie die alte App oder den alten Worker und verwenden Sie passende Versionen.|Máy chủ chưa xác nhận tương thích CLI. Kiểm tra agentdesk host và trạng thái trước khi thử lại. Thoát ứng dụng hoặc dừng tiến trình cũ và dùng các bản tương thích.
 Open the matching Windows desktop with the same data directory before using desktop controls.|Öffnen Sie die passende Windows-App mit demselben Datenverzeichnis, bevor Sie die Desktopsteuerung verwenden.|Mở ứng dụng Windows tương thích với cùng thư mục dữ liệu trước khi dùng điều khiển máy tính.
 Start agentdesk worker start in a second terminal for this workspace, or open the matching desktop before sending.|Führen Sie agentdesk worker start in einem zweiten Terminal für diesen Arbeitsbereich aus oder öffnen Sie die passende Desktop-App vor dem Senden.|Chạy agentdesk worker start trong terminal thứ hai cho không gian này hoặc mở ứng dụng tương thích trước khi gửi.

@@ -5,20 +5,20 @@ import type { ObjectiveView } from "./generated";
 import { useStamp, useText } from "./i18n";
 import { Alert, Badge } from "./ui";
 
-type Props = { workspace: string; goal: ObjectiveView; paused: boolean };
+type Props = { receipt?: string; workspace: string; goal: ObjectiveView; paused: boolean };
 
 export default function Harness(props: Props) {
   const t = useText();
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(!!props.receipt);
   return (
-    <details className="task-selection harness" onToggle={(e) => setExpanded(e.currentTarget.open)}>
+    <details open={expanded} className="task-selection harness" onToggle={(e) => setExpanded(e.currentTarget.open)}>
       <summary>{t("Execution harness")}</summary>
       {expanded && <Panel key={props.goal.id} {...props} />}
     </details>
   );
 }
 
-function Panel({ workspace, goal, paused }: Props) {
+function Panel({ workspace, goal, paused, receipt }: Props) {
   const t = useText();
   const stamp = useStamp();
   const client = useQueryClient();
@@ -36,7 +36,8 @@ function Panel({ workspace, goal, paused }: Props) {
   if (!data) return <Alert error={query.error} />;
   const busy = action.isPending;
   const locked = busy || paused || data.paused;
-  const records = data.executions.filter((e) => !agent || e.agent === agent);
+  const records = data.executions.filter((e) => !agent || e.agent === agent)
+    .sort((a, b) => Number(b.id === receipt) - Number(a.id === receipt));
   const grants = data.grants.filter((g) => !agent || g.agent === agent);
   const canWake = goal.status === "active" && goal.limit - goal.used >= 2 &&
     goal.autonomy?.some((a) => a.enabled && a.state === "idle" && a.remaining > 0);
@@ -105,6 +106,7 @@ function Panel({ workspace, goal, paused }: Props) {
       {!records.length && <small>{t("No tool executions yet.")}</small>}
       {records.map((e) => (
         <article className="selection-row" key={e.id}>
+          {e.id === receipt && <strong>{e.id}</strong>}
           <div className="actions">
             <strong>{e.agent} · {e.tool}</strong>
             <Badge>{e.status}</Badge>

@@ -158,11 +158,15 @@ async fn long_objectives_use_run_budget_for_delegation_selection_and_reassessmen
     call(&d, "objective-update", raise).await?;
     let g = goal(&d).await?;
     assert_eq!(g["can_delegate"], true);
+    let brief = call(&d, "brief", json!({})).await?;
+    assert_eq!(brief["actions"][0]["kind"], "delegate");
+    assert_eq!(brief["actions"][0]["id"], g["id"]);
     let mut delegate = update(&g, "delegate");
     delegate["confirm"] = json!("delegate");
     call(&d, "objective-update", delegate).await?;
     let g = goal(&d).await?;
     assert_eq!(g["steps"].as_array().unwrap().len(), 33);
+    assert_eq!(call(&d, "brief", json!({})).await?["actions"], json!([]));
     assert_eq!(g["used"], 2);
     d.tick("goals").await?;
     call(&d, "task", json!({"id":"T","title":"Prepare comparison"})).await?;

@@ -256,13 +256,16 @@ function Review({
 }
 
 export function Handoffs({
+  focus,
   workspace,
   save,
 }: {
   workspace: string;
   save: Save;
+  focus?: string;
 }) {
   const t = useText();
+  const [single, select] = useState(focus);
   const [filter, choose] = useState("");
   const [offset, move] = useState(0);
   const [edits, setEdits] = useState<Record<string, HandoffCard | undefined>>(
@@ -270,7 +273,11 @@ export function Handoffs({
   );
   const { data, error, isPending } = useRead(workspace, [
     "handoffs-list",
-    { ...(filter && { status: filter }), offset: String(offset) },
+    {
+      ...(single && { id: single }),
+      ...(filter && { status: filter }),
+      offset: String(offset),
+    },
   ]);
   // An IPC failure leaves the user's copy intact. Clear it only after the
   // refreshed queue acknowledges those exact fields at a newer revision.
@@ -299,8 +306,9 @@ export function Handoffs({
         {["", ...states, "posted"].map((state) => (
           <button
             key={state}
-            aria-pressed={filter === state}
+            aria-pressed={!single && filter === state}
             onClick={() => {
+              select(undefined);
               choose(state);
               move(0);
             }}

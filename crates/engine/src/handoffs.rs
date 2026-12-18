@@ -49,6 +49,7 @@ impl Company {
         let mut cards: Vec<_> = self
             .handoffs
             .values()
+            .filter(|card| args.get("id").is_none_or(|id| id == &card.id))
             .filter(|card| filter.is_none_or(|s| card.status == s))
             .collect();
         cards.sort_by_key(|card| (std::cmp::Reverse(card.updated), &card.id));
