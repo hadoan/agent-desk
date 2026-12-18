@@ -42,6 +42,9 @@ struct Cli {
 }
 #[derive(Subcommand)]
 enum Command {
+    /// Run an owner-authorized Codex CLI assignment independently of the desktop
+    #[command(subcommand)]
+    Coding(Coding),
     /// Read the bundled CLI and agent guide as a JSON string
     Guide,
     /// Print JSON Schema for request input, optionally for one action
@@ -101,6 +104,42 @@ enum Command {
         #[arg(skip)]
         fields: Vec<String>,
     },
+}
+#[derive(Subcommand)]
+enum Coding {
+    /// Inspect repository instruction paths and hashes without contacting Codex
+    Instructions {
+        #[arg(long)]
+        checkout: std::path::PathBuf,
+    },
+    /// Detach one local implementation and optionally its dependent QA task
+    Start {
+        /// A prepared Manual run, bound to an active agent and claimed task
+        #[arg(long)]
+        run: String,
+        /// ID of an open task owned by a different agent and dependent on this task
+        #[arg(long)]
+        then: Option<String>,
+        /// Absolute path of the trusted worktree on the task branch
+        #[arg(long)]
+        checkout: std::path::PathBuf,
+        /// Optional local owner instructions, up to 8192 UTF-8 bytes
+        #[arg(long, default_value = "")]
+        brief: String,
+        /// Absolute path of an owner-reviewed local PowerShell validation driver outside the checkout
+        #[arg(long, requires = "check_sha256")]
+        check_script: Option<std::path::PathBuf>,
+        /// SHA-256 of exactly the approved script bytes
+        #[arg(long, requires = "check_script")]
+        check_sha256: Option<String>,
+        /// local-codex, or local-codex-checks to also authorize the pinned host checks
+        #[arg(long)]
+        confirm: String,
+    },
+    /// Show the current or most recent independent worker for this workspace
+    Status,
+    #[command(hide = true)]
+    Serve,
 }
 #[derive(Subcommand)]
 enum List {
@@ -169,6 +208,7 @@ enum Run {
 #[derive(Serialize)]
 #[serde(untagged)]
 enum Output {
+    Coding(serde_json::Value),
     Command(Reply),
     Commands(serde_json::Value),
     Schema(serde_json::Value),
@@ -214,6 +254,37 @@ async fn execute(c: Cli) -> Result<Output, Fault> {
     let mut fields = Args::new();
     let mut projection = "";
     let a = match c.command {
+        Coding(op) => {
+            let result = match op {
+                self::Coding::Instructions { checkout } => {
+                    engine::coding::instruction_manifest(&checkout)?
+                }
+                self::Coding::Start {
+                    run,
+                    then,
+                    checkout,
+                    brief,
+                    check_script,
+                    check_sha256,
+                    confirm,
+                } => {
+                    engine::coding::Job {
+                        workspace: w,
+                        run,
+                        then,
+                        checkout,
+                        brief,
+                        check: check_script.zip(check_sha256),
+                        confirm,
+                    }
+                    .start()
+                    .await?
+                }
+                self::Coding::Status => engine::coding::status(&w)?,
+                self::Coding::Serve => read_json::<engine::coding::Job>()?.serve().await?,
+            };
+            return Ok(Output::Coding(result));
+        }
         Commands { name } => return surface::describe(name.as_deref()).map(Output::Commands),
         Schema { name } => return surface::schema(name.as_deref()).map(Output::Schema),
         Guide => return Ok(Output::Guide(include_str!("../../../docs/cli.md"))),
@@ -399,6 +470,7 @@ async fn main() {
             let v = if envelope {
                 let name = match &v {
                     Output::Commands(_) => "commands",
+                    Output::Coding(_) => "coding",
                     Output::Schema(_) => "schema",
                     Output::Guide(_) => "guide",
                     Output::Host(_) => "host",

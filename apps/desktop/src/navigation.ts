@@ -24,6 +24,7 @@ export type Panel =
   | { kind: "response"; value: unknown };
 export type Open = (panel: Panel) => void;
 export type Page =
+  | "Live team"
   | "Today"
   | "Objectives"
   | "Work"

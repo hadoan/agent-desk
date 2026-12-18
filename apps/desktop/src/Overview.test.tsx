@@ -161,11 +161,13 @@ function reply(scope: string, token: string, record = ""): Snapshot {
 }
 
 function mount({
+  extra = false,
   delayMemo,
   continuation,
   history,
   dashboard,
 }: {
+  extra?: boolean;
   delayMemo?: Promise<Snapshot>;
   continuation?: Promise<Snapshot>;
   history?: (scope: "activity" | "run", token: string) => Snapshot;
@@ -185,6 +187,13 @@ function mount({
       typeof request.args !== "object"
     )
       throw Error("Invalid request");
+    if (request.action === "brief")
+      return {
+        summary: "", decision: "", risks: [], team: [],
+        actions: extra && generation === first
+          ? [{ id: "copy", subject: "Review newsletter", kind: "handoff", objective: "", agent: "editor" }]
+          : [],
+      };
     if (request.action === "preview")
       return { input: "Old instructions", runtime: "manual", plan: "old-plan" };
     if (request.action === "note") throw faultFixture("refresh_required");
@@ -308,11 +317,26 @@ it("refreshes the overview immediately when a list opens during a worker commit"
     timeout: 1800,
   });
   await screen.findByRole("button", { name: /Review calendar/ });
-  expect(ipc).toHaveBeenLastCalledWith(
+  // The navigation badge refreshes the brief independently of list reads.
+  const lastState = ipc.mock.calls.filter(([, p]) =>
+    p && "action" in p && p.action === "state",
+  ).at(-1);
+  expect(lastState).toEqual([
     "desk",
     request({ view: "work", known: second, offset: "0", query: "" }),
-  );
+  ]);
   expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it("combines owner actions with indexed messages and drops settled actions on refresh", async () => {
+  const { refresh } = mount({ extra: true });
+  await click("Inbox 3");
+  await screen.findByText("Review newsletter");
+  expect(screen.getByRole("button", { name: "Acknowledge" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: /pending.*editor/ })).toBeTruthy();
+  await refresh();
+  await screen.findByRole("button", { name: "Inbox 2" });
+  expect(screen.queryByText("Review newsletter")).toBeNull();
 });
 
 it("opens Inbox through handoffs and reads only the selected run's evidence at the refreshed token", async () => {

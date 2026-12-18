@@ -11,7 +11,7 @@ import "./Objectives.css";
 
 const maxRunLimit = 2 ** 32 - 1;
 
-type Props = { workspace: string; open: Open; paused: boolean };
+type Props = { receipt?: string; focus?: string; workspace: string; open: Open; paused: boolean };
 type Brief = CommandArgs<"objective-preview">;
 type Update = CommandArgs<"objective-update">;
 
@@ -624,6 +624,7 @@ function TaskSelection({
 }
 
 function Goal({
+  receipt,
   goal: g,
   workspace,
   paused,
@@ -694,6 +695,7 @@ function Goal({
         </div>
         <Badge>{g.status}</Badge>
       </header>
+      {receipt && <Harness receipt={receipt} workspace={workspace} goal={g} paused={paused} />}
       <div className="objective-progress">
         <strong>
           {g.progress ?? t("Unknown")} / {g.target} {g.metric}
@@ -1019,7 +1021,7 @@ function Goal({
           "Open a task to review its run. Mark it complete to prepare dependent work.",
         )}
       </small>
-      <Harness workspace={workspace} goal={g} paused={paused} />
+      {!receipt && <Harness workspace={workspace} goal={g} paused={paused} />}
       <TaskSelection {...{ workspace, open, paused }} goal={g} />
       <Conversation {...{ workspace, paused }} goal={g} />
       <Assignments goal={g} open={open} />
@@ -1115,7 +1117,8 @@ export default function Objectives(props: Props) {
           </button>
         </div>
       )}
-      {data.objectives.map((goal) => (
+      {props.focus && !data.objectives.some((g) => g.id === props.focus) && <p>{t("No results")}</p>}
+      {data.objectives.filter((g) => !props.focus || props.focus === g.id).map((goal) => (
         <Goal key={goal.id} {...props} goal={goal} today={data.today} />
       ))}
       {!editing && !data.objectives.length && (

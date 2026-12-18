@@ -12,8 +12,126 @@ fn label(value: &str) -> &str {
     }
 }
 
+use contracts::responses::{OwnerAction, TeamStatus};
+
 impl Company {
-    pub fn brief(&self, now: i64, events: &Value) -> Value {
+    fn owner_actions(&self, now: i64) -> Answer<Vec<OwnerAction>> {
+        let mut actions = Vec::new();
+        for r in self.harness.unsettled() {
+            actions.push(OwnerAction {
+                kind: "receipt".into(),
+                id: r.id.clone(),
+                subject: label(&r.tool).into(),
+                objective: r.objective.clone(),
+                agent: r.agent.clone(),
+            });
+        }
+        for r in &self.data.runs {
+            if r.status == "needs_reconciliation" && r.decision != "pending" {
+                actions.push(OwnerAction {
+                    kind: "transmission".into(),
+                    id: r.id.clone(),
+                    subject: label(&r.task).into(),
+                    objective: String::new(),
+                    agent: r.agent.clone(),
+                });
+            }
+        }
+        for goal in &self.objectives {
+            let g = self.goal_view(goal, now, &self.data.tasks)?;
+            if g.can_delegate {
+                actions.push(OwnerAction {
+                    kind: "delegate".into(),
+                    id: g.id.clone(),
+                    objective: g.id,
+                    agent: g.lead,
+                    subject: label(&g.title).into(),
+                });
+            }
+        }
+        for h in self.handoffs.values().filter(|h| h.status == "ready") {
+            actions.push(OwnerAction {
+                kind: "handoff".into(),
+                id: h.id.clone(),
+                objective: String::new(),
+                agent: h.agent.clone(),
+                subject: label(&h.title).into(),
+            });
+        }
+        Ok(actions)
+    }
+
+    fn team_status(&self, done: &HashSet<&str>) -> Vec<TeamStatus> {
+        let mut roster: Vec<_> = self
+            .data
+            .agents
+            .iter()
+            .map(|a| TeamStatus {
+                agent: a.id.clone(),
+                state: if a.status == "active" {
+                    "idle".into()
+                } else {
+                    a.status.clone()
+                },
+                task: String::new(),
+                run: String::new(),
+                remaining: 0,
+                blockers: vec![],
+            })
+            .collect();
+        let indices: HashMap<_, _> = self
+            .data
+            .agents
+            .iter()
+            .enumerate()
+            .map(|(i, a)| (a.id.as_str(), i))
+            .collect();
+        let mut ranks = vec![0; roster.len()];
+        for task in self.data.tasks.iter().filter(|t| t.status != "done") {
+            let Some(&i) = indices.get(task.owner.as_str()) else {
+                continue;
+            };
+            let row = &mut roster[i];
+            row.remaining += 1;
+            let missing: Vec<_> = task
+                .dependencies
+                .split(',')
+                .map(str::trim)
+                .filter(|id| !id.is_empty() && !done.contains(id))
+                .map(String::from)
+                .collect();
+            let rank = if missing.is_empty() { 2 } else { 1 };
+            if rank > ranks[i] {
+                ranks[i] = rank;
+                row.task = task.id.clone();
+                row.state = if rank == 1 { "blocked" } else { "assigned" }.into();
+                row.blockers = missing;
+            }
+        }
+        for r in &self.data.runs {
+            let Some(&i) = indices.get(r.agent.as_str()) else {
+                continue;
+            };
+            let (rank, state) = match r.status.as_str() {
+                "running" | "supervising" => (6, "running"),
+                "manual" | "needs_reconciliation" => (5, r.status.as_str()),
+                _ if r.decision == "pending" => (5, "pending"),
+                "queued" | "retry_wait" => (4, r.status.as_str()),
+                _ => continue,
+            };
+            if rank >= ranks[i] {
+                ranks[i] = rank;
+                let row = &mut roster[i];
+                row.state = state.into();
+                row.run = r.id.clone();
+                row.task = r.task.clone();
+                row.blockers.clear();
+            }
+        }
+        roster
+    }
+
+    pub fn brief(&self, now: i64, events: &Value) -> Answer<Value> {
         let d = &self.data;
         let mut count = 0;
         let mut best = None;
@@ -83,6 +201,22 @@ impl Company {
                 });
             }
         }
+        let actions = self.owner_actions(now)?;
+        for a in &actions {
+            offer(0, &|| {
+                format!(
+                    "{} · {} · {}",
+                    match a.kind.as_str() {
+                        "receipt" => "Check receipt",
+                        "transmission" => "Inspect transmission",
+                        "delegate" => "Delegate reviewed work",
+                        _ => "Review handoff",
+                    },
+                    a.subject,
+                    a.id
+                )
+            });
+        }
         if count == 0
             && let Some(m) = d.messages.iter().find(|m| !m.ack)
         {
@@ -141,7 +275,9 @@ impl Company {
         let more = if recent >= 250 { "+" } else { "" };
         let open = d.tasks.len() - done.len();
         let enabled = d.schedules.iter().filter(|s| s.enabled).count();
-        json!({"summary":format!("{open} open tasks · {count} decisions · {enabled} scheduled starts enabled · changes in 24 h · {recent}{more}"),"decision":decision,"risks":risks})
+        Ok(
+            json!({"actions":actions,"team":self.team_status(&done),"summary":format!("{open} open tasks · {count} decisions · {enabled} scheduled starts enabled · changes in 24 h · {recent}{more}"),"decision":decision,"risks":risks}),
+        )
     }
 }
 
@@ -174,7 +310,7 @@ mod tests {
             run("second", "draft", 15),
             run("manual", "manual", 0),
         ];
-        let b = c.brief(10, &json!([{"at":5},{"at":-86400}]));
+        let b = c.brief(10, &json!([{"at":5},{"at":-86400}])).unwrap();
         assert!(b["decision"].as_str().unwrap().ends_with("run first"));
         assert!(
             b["summary"]
@@ -184,18 +320,42 @@ mod tests {
         );
         assert!(!b.to_string().contains("private material"));
         assert!(
-            c.brief(30, &Value::Null)["decision"]
+            c.brief(30, &Value::Null).unwrap()["decision"]
                 .as_str()
                 .unwrap()
                 .ends_with("run expired (expired)")
         );
         c.data.runs.drain(..4);
         assert!(
-            c.brief(30, &Value::Null)["decision"]
+            c.brief(30, &Value::Null).unwrap()["decision"]
                 .as_str()
                 .unwrap()
                 .starts_with("Submit result")
         );
+    }
+    #[test]
+    fn roster_tracks_dependencies_and_live_runs_without_disclosing_drafts() {
+        let mut c = Company::default();
+        c.data.agents.push(Agent {
+            id: "producer".into(),
+            status: "active".into(),
+            ..Default::default()
+        });
+        c.data.tasks.push(Task {
+            id: "task".into(),
+            owner: "producer".into(),
+            dependencies: " other ".into(),
+            ..Default::default()
+        });
+        let read = |c: &Company| c.brief(1, &Value::Null).unwrap();
+        assert_eq!(read(&c)["team"][0]["blockers"], json!(["other"]));
+        c.data.tasks[0].dependencies.clear();
+        assert_eq!(read(&c)["team"][0]["state"], "assigned");
+        c.data.runs.push(run("job", "running", 0));
+        assert_eq!(read(&c)["team"][0]["state"], "running");
+        c.data.runs[0].status = "needs_reconciliation".into();
+        assert_eq!(read(&c)["actions"][0]["id"], "job");
+        assert!(!read(&c).to_string().contains("private material"));
     }
     #[test]
     fn resolved_failures_and_dependencies_disappear() {
@@ -207,7 +367,10 @@ mod tests {
         });
         c.data.runs.push(run("old", "failed", 0));
         assert_eq!(
-            c.brief(1, &Value::Null)["risks"].as_array().unwrap().len(),
+            c.brief(1, &Value::Null).unwrap()["risks"]
+                .as_array()
+                .unwrap()
+                .len(),
             2
         );
         c.data.runs.push(run("new", "succeeded", 0));
@@ -216,6 +379,6 @@ mod tests {
             status: "done".into(),
             ..Default::default()
         });
-        assert_eq!(c.brief(1, &Value::Null)["risks"], json!([]));
+        assert_eq!(c.brief(1, &Value::Null).unwrap()["risks"], json!([]));
     }
 }

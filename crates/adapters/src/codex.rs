@@ -27,6 +27,7 @@ fn configurable_draft_timeout_is_bounded() {
     }
 }
 
+pub mod coding;
 #[cfg(any(windows, test))]
 mod profile;
 #[cfg(windows)]

@@ -123,6 +123,21 @@ if ($LASTEXITCODE -or !$receipt.id) { throw 'Inspect state before retrying' }
 
 Replaying `& $desk @w @start` with identical fields returns the same receipt. A new key requests new work. The queue is shared. In a busy workspace, a tick can select another eligible run. Check the exact receipt ID. A successful worker tick says nothing about review, delivery or business results.
 
+## See the team and outstanding decisions
+
+Run `agentdesk --workspace SLUG brief`. The top `decision` prioritizes expiring reviews. The `actions` array adds ready handoff cards, approved proposals awaiting delegation, uncertain provider transmissions and tool receipts needing inspection. Use `reviews` for pending drafts. These are separate records. Acknowledging a message never dismisses a decision.
+
+| Action kind | Read the current evidence |
+| --- | --- |
+| `handoff` | `handoffs list --id ID` |
+| `delegate` | `objective list` and match the objective ID |
+| `transmission` | `state --view run --record ID` |
+| `receipt` | `execution inspect --id ID` |
+
+The `team` array includes people and agents. Each row highlights one current task, run and state, the number of open assignments in `remaining` and any unmet dependency IDs for the highlighted blocked assignment. A running job takes precedence over review, queued work and other assignments. Counts and statuses are informational. Use the existing review or delegation command with fresh evidence before acting.
+
+The desktop shows the same extra actions on **Today** and in the filtered **Inbox**. Open **Live team** to filter by status, person or task. Select a row or choose **Agent home** in Agents to inspect a member's open tasks, reviews, recent runs, objective conversations, schedules and scoped notes. Select an objective to open its full conversation. The desktop refreshes when workspace changes are detected. The refresh button also rechecks the brief.
+
 ## Hand off a draft for human review
 
 Open **Handoffs → New handoff** for a blank card. From **Activity**, open a successful run and choose **Add to handoffs** to start with the run's output and destination. If the run contains several replies, select the relevant text and create a separate card for each destination. Put the exact HTTPS URL in Destination. Start Reference with an HTTPS link to the source or community rules and put account details in the review note. Save edits before opening a link.
@@ -199,6 +214,45 @@ For an empty workspace use `init --template blank` with a new slug. Import and r
 Start using the reviewed Manual preview and a fresh key, then let a worker prepare the handoff. Inspect the run. To import a draft, supply its ID and returned text to `action result --stdin`. A PowerShell payload can be constructed with `@{id=$runId; text=$draft} | ConvertTo-Json -Compress`. Keep credentials out of the draft.
 
 Review the current text, destination and fingerprint via `reviews`. A human decision uses `decide` with the reviewed `id`, `fingerprint` and `decision`. If a draft changes, review it again. Approval leaves the draft in Agent Desk. Record real delivery evidence with `receipt` only after a separate handoff has occurred. Complete the task with `complete` when its acceptance criteria are met.
+
+### Run a coding task and its dependent test independently
+
+On Windows, `coding start` starts a separate Agent Desk process. It uses the installed Microsoft Store Codex CLI and the local Windows user's ChatGPT login. This is a separate, explicit authorization for one trusted local checkout. The supervised draft profile and saved agent runtimes do not change.
+
+Prepare a claimed task with a branch and a Manual run as above. Wait for the run to reach `manual`. For automatic testing, create an open task owned by a second active Manual agent. Set the same branch and include the implementation task ID in its dependencies. Both agents need their assigned reviewed skills, Manual handoff, Local Git and Supervised drafting permissions. Select only workspaces without monetary ceilings. Normal workspace run limits apply.
+
+```powershell
+& $desk @w coding start --run $receipt.id --then W1-QA --checkout $absoluteWorktreePath --confirm local-codex
+& $desk @w coding status
+```
+
+Omit `--then` to run a single implementation. The optional `--brief` adds owner instructions for both sessions. Keep private details out of arguments. Each session sends its role, task fields, selected repository guides and the brief to Codex. QA also receives the implementation report. The CLI has local shell tools and can read repository files. Select a trusted worktree and review repository instructions first. Implementation uses the workspace-write sandbox and testing uses read-only. Each session has a two-hour limit.
+
+#### Check repository instructions
+
+Run `agentdesk coding instructions --checkout <absolute-worktree-path>` to inspect the effective paths, byte counts and SHA-256 hashes locally. It does not start a run, contact Codex or print document contents.
+
+Every coding role uses the same rules. Agent Desk supplies complete committed `AGENTS.md` and `CONTRIBUTING.md` guides from the root and nested directories. A nonempty `AGENTS.override.md` replaces `AGENTS.md` in its own directory only. Each guide applies within its subtree, with more specific instructions taking precedence there. A conventional `.github/CONTRIBUTING.md` applies repository-wide. Agents must read any required references and report blockers when they cannot follow a requirement. Task text, skills, imported workflows and prior output cannot grant permissions or supersede contributor rules.
+
+The worker checks the same snapshot at launch, during both stages, before host checks and before accepting results. It stops on local changes to guides, untracked guides visible to Git, unsafe links, unreadable content or suspected credentials. The limit is 64 files totaling 128 KiB. Larger sets are rejected without truncation. Repositories without guides produce an empty list. Each agent must return the exact list of loaded paths and explain compliance. The report includes the hashes. Acknowledgment records what the agent reported and cannot prove that every natural-language requirement was satisfied.
+
+Manual and supervised task prompts also direct every role to follow repository guidance. Runs without a selected checkout have no implicit access to local files. They must report missing required guidance before doing repository work.
+
+The worker checks the assignment, local branch, HEAD, pause state, policies and dependencies during work. To stop the current session, use `run cancel --id` with the run ID from `coding status`. Stopping cannot revert files already edited. The process survives closing the launching terminal. A restart of Windows interrupts it. Inspect the worktree and attempts before requesting a fresh run. The worker does not automatically retry uncertain requests.
+
+The run stays in Manual handoff while its `codex-cli` attempt is active. A successful turn needs a completed shell command and a structured completion report. The report is agent testimony about test results. A blocked or failed report leaves work claimed. A successful report completes the assignment and prepares the dependent QA run in the same transaction. QA starts in a fresh Codex session. Reports remain pending review. Task completion grants no publication or release permission.
+
+#### Authorize a Docker and Corepack check
+
+The optional Windows host check gives the assigned agents a way to request specific tests that need Docker Desktop or the Windows user's cached pnpm. The agent shells keep their original sandbox. The owner selects a trusted PowerShell script directly under `coding-checks` in the Agent Desk data directory, reviews its contents and supplies its SHA-256. The script runs as the Windows user. Review every command and any checkout code it runs. Pin the intended worktree, input hashes, test image and disposable database in the script. Keep raw logs private.
+
+```powershell
+$script = Join-Path $env:LOCALAPPDATA 'AgentDesk\coding-checks\reviewed.ps1'
+$hash = (Get-FileHash -LiteralPath $script -Algorithm SHA256).Hash
+& $desk @w coding start --run $receipt.id --then W1-QA --checkout $absoluteWorktreePath --check-script $script --check-sha256 $hash --confirm local-codex-checks
+```
+
+The agent requests verification by returning `verify`. Agent Desk rechecks the grant and starts the pinned script with only `-Checkout` and `-Stage implementation` or `-Stage qa`. The process uses the local Docker Desktop Linux pipe, an empty Docker configuration and offline Corepack resolution. Write a nonempty, credential-free summary of at most 8 KiB to standard output. Exit 0 with empty standard error for success, or exit 1 for a failed check. Successful implementation checks release the QA assignment. QA must request its own fresh verification. The worker records the results in each run, and `coding status` shows `implementation-checks` or `qa-checks` while the script runs. To retry a reported failure, prepare a new Manual run on the claimed task and retain the prior report for review.
 
 ### Let an agent choose skills
 

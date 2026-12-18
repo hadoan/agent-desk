@@ -382,7 +382,28 @@ pub struct Backup {
 }
 #[derive(Debug, Deserialize, Serialize, TS)]
 #[serde(deny_unknown_fields)]
+pub struct OwnerAction {
+    pub kind: String,
+    pub id: String,
+    pub agent: String,
+    pub subject: String,
+    pub objective: String,
+}
+#[derive(Debug, Deserialize, Serialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct TeamStatus {
+    pub agent: String,
+    pub state: String,
+    pub task: String,
+    pub run: String,
+    pub remaining: u32,
+    pub blockers: Vec<String>,
+}
+#[derive(Debug, Deserialize, Serialize, TS)]
+#[serde(deny_unknown_fields)]
 pub struct Brief {
+    pub actions: Vec<OwnerAction>,
+    pub team: Vec<TeamStatus>,
     pub summary: String,
     pub decision: String,
     pub risks: Vec<String>,
@@ -814,6 +835,8 @@ pub(super) fn declarations() -> String {
         Ack::decl(),
         Receipt::decl(),
         Backup::decl(),
+        OwnerAction::decl(),
+        TeamStatus::decl(),
         Brief::decl(),
         Preview::decl(),
         WorkerStatus::decl(),
