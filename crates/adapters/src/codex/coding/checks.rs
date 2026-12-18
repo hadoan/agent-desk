@@ -6,6 +6,7 @@ use std::{process::Command, time::Duration};
 
 pub struct Receipt {
     pub passed: bool,
+    pub failed_check: bool,
     pub summary: String,
 }
 
@@ -119,6 +120,7 @@ pub fn run(
     }
     Ok(Receipt {
         passed: ok && stderr == 0,
+        failed_check: !ok && stderr == 0,
         summary: crate::runtime::import(&summary)?,
     })
 }
@@ -161,6 +163,7 @@ if ($Stage -eq 'qa') {exit 1}
     for qa in [true, false] {
         let r = run(&script, &pin, dir.path(), qa, &AtomicBool::new(false)).unwrap();
         assert_eq!(r.passed, !qa);
+        assert_eq!(r.failed_check, qa);
         assert_eq!(r.summary.trim(), if qa { "qa" } else { "implementation" });
     }
 }

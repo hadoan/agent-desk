@@ -1,12 +1,14 @@
-//! Owner-launched, one-shot coding worker. A Manual handoff is a transport,
+//! Owner-launched, bounded coding worker. A Manual handoff is a transport,
 //! never permission by itself to send a task or edit a repository.
 use super::*;
 use access::Capability::{Git, Supervised};
 use adapters::codex::coding::{self as adapter, Client, Turn};
 use execution::{Attempt, Outcome};
 mod instructions;
+mod publication;
 use instructions::Guides;
 pub(crate) use instructions::RULE as REPOSITORY_RULE;
+pub use publication::Publication;
 use serde::{Deserialize, Serialize};
 #[cfg(test)]
 mod tests;
@@ -30,6 +32,10 @@ pub struct Job {
     pub brief: String,
     #[serde(default)]
     pub check: Option<(PathBuf, String)>,
+    #[serde(default)]
+    pub publication: Option<Publication>,
+    #[serde(default)]
+    pub max_repairs: u8,
     pub confirm: String,
 }
 
@@ -68,7 +74,18 @@ pub fn status(w: &str) -> Answer {
     if !running
         && matches!(
             result["stage"].as_str(),
-            Some("starting" | "implementation" | "testing" | "implementation-checks" | "qa-checks")
+            Some(
+                "starting"
+                    | "implementation"
+                    | "repair"
+                    | "testing"
+                    | "implementation-checks"
+                    | "qa-checks"
+                    | "publication-review"
+                    | "committing"
+                    | "pushing"
+                    | "creating-draft"
+            )
         )
     {
         result["stage"] = json!("interrupted");
@@ -86,7 +103,12 @@ impl Job {
     fn validate(&self) -> Answer<()> {
         let data = Desk::location()?.canonicalize().map_err(err)?;
         let checkout = self.checkout.canonicalize().map_err(err)?;
-        let expected = if let Some((path, pin)) = &self.check {
+        let expected = if let Some(p) = &self.publication {
+            if self.check.is_some() || self.then.is_some() {
+                return Err("invalid coding authorization".into());
+            }
+            p.scope()?
+        } else if let Some((path, pin)) = &self.check {
             let folder = Desk::location()?.join("coding-checks");
             if path.parent() != Some(folder.as_path())
                 || path.canonicalize().map_err(err)?.parent()
@@ -100,6 +122,7 @@ impl Job {
             "local-codex"
         };
         if self.confirm != expected
+            || self.max_repairs > 10
             || !slug(&self.workspace)
             || self.run.is_empty()
             || self.brief.len() > 8192
@@ -119,7 +142,7 @@ impl Job {
             return Err("worker already running".into());
         }
         let pid = adapter::detach(&serde_json::to_vec(&self).map_err(err)?)?;
-        for _ in 0..100 {
+        for _ in 0..600 {
             tokio::time::sleep(Duration::from_millis(100)).await;
             let s = status(&self.workspace)?;
             if s["pid"] == pid && s["stage"] != "starting" {
@@ -159,6 +182,7 @@ impl Job {
                 | "check_pin_mismatch"
                 | "check_summary"
                 | "check_open"
+                | "publication_mismatch"
                 | "policy_denied"
                 | "invalid coding authorization"
                 | "busy"
@@ -200,15 +224,30 @@ impl Job {
         let w = &self.workspace;
         let mut id = self.run.clone();
         let mut testing = false;
+        let mut repairs = 0;
+        let mut expected = None;
         let mut evidence = String::new();
         loop {
             let (mut c, v) = desk.load(w).await?.ok_or("unavailable")?;
             let next = if testing { None } else { self.then.as_deref() };
-            let plan = plan(&c, &id, next, &revision.0, now())?;
+            let current = plan(&c, &id, next, &revision.0, now())?;
+            if expected
+                .take()
+                .is_some_and(|pin: String| pin != current.binding)
+            {
+                return Err("assignment_changed".into());
+            }
             if !checkout_current() {
                 return Err("instructions_changed".into());
             }
-            let mut prompt = plan.prompt(&self.brief, testing, &evidence, &guides);
+            let mut prompt = if let Some(p) = &self.publication {
+                p.review(&current, &self.brief, &guides, &revision)?
+            } else {
+                current.prompt(&self.brief, testing, &evidence, &guides)
+            };
+            if !testing && repairs > 0 {
+                prompt.push_str(&format!("\nRepair {repairs} of {}. The preceding implementation failed verification. Use its diagnostics as evidence. Inspect the current changes, fix the cause within the assigned scope and request fresh verification. Keep tests and acceptance criteria intact. Never suppress checks or change permissions. If a fix requires additional authority or changes outside scope, return blocked with the specific reason.", self.max_repairs));
+            }
             if self.check.is_some() {
                 prompt.push_str("\nA local owner has authorized one pinned verification driver for this stage. Inspect the work and prepare it for validation. For this job, request the Docker and Corepack checks by returning outcome verify once ready. The worker runs them on your behalf, records actual results and requires success before completion. Do not invoke host tools or request elevated access from your shell. Describe checks still to be run as pending. Report blocked or failed for actual implementation problems.");
             }
@@ -237,16 +276,25 @@ impl Job {
                 .await?;
             record(
                 events,
-                if testing { "testing" } else { "implementation" },
+                if self.publication.is_some() {
+                    "publication-review"
+                } else if testing {
+                    "testing"
+                } else if repairs > 0 {
+                    "repair"
+                } else {
+                    "implementation"
+                },
                 &id,
                 "",
             )?;
             let cancel = Arc::new(AtomicBool::new(false));
             let mut handle = {
                 let (client, dir, stop) = (client.clone(), self.checkout.clone(), cancel.clone());
-                let checks = self.check.is_some();
+                let checks = self.check.is_some() || self.publication.is_some();
+                let read_only = testing || self.publication.is_some();
                 tokio::task::spawn_blocking(move || {
-                    client.execute(&dir, prompt, testing, checks, &stop)
+                    client.execute(&dir, prompt, read_only, checks, &stop)
                 })
             };
             let mut checked = false;
@@ -260,12 +308,13 @@ impl Job {
                         if checked || !matches!(t.report.outcome,adapter::Outcome::Verify|adapter::Outcome::Complete) {
                             break Ok(t)
                         }
+                        if self.publication.is_some() {break Ok(t)}
                         let Some((script,pin))=self.check.clone() else{
                             if t.report.outcome==adapter::Outcome::Verify {break Err("policy_denied".into())}
                             break Ok(t)
                         };
                         if t.report.outcome!=adapter::Outcome::Verify || !desk.load(w).await?.is_some_and(|(s,_)|
-                            plan.matches(&s,&id,next,&revision.0)) {
+                            current.matches(&s,&id,next,&revision.0)) {
                             break Err("assignment_changed".into())
                         }
                         if !checkout_current() {break Err("instructions_changed".into())}
@@ -281,7 +330,7 @@ impl Job {
                     }
                     _=tokio::time::sleep(Duration::from_secs(3))=>{
                         let valid=desk.load(w).await.ok().flatten().is_some_and(|(s,_)|
-                            plan.matches(&s,&id,next,&revision.0));
+                            current.matches(&s,&id,next,&revision.0));
                         if !valid || !checkout_current(){
                             cancel.store(true,Ordering::Release);
                             let _=handle.await;
@@ -290,9 +339,34 @@ impl Job {
                     }
                 }
             };
+            let (turn, published) = match (&self.publication, turn) {
+                (Some(p), Ok(mut t))
+                    if t.report.outcome == adapter::Outcome::Verify
+                        && !memory::contains_credential(&json!(t.report).to_string()) =>
+                {
+                    let mut receipt = publication::Receipt::default();
+                    let result = p
+                        .execute(&desk, self, &current, &guides, events, &mut receipt)
+                        .await;
+                    receipt.finish(&mut t, result);
+                    (Ok(t), receipt.head)
+                }
+                (Some(_), Ok(t))
+                    if matches!(
+                        t.report.outcome,
+                        adapter::Outcome::Verify | adapter::Outcome::Complete
+                    ) =>
+                {
+                    (Err("policy_denied".into()), None)
+                }
+                (_, other) => (other, None),
+            };
             let (mut c, v) = desk.load(w).await?.ok_or("unavailable")?;
-            let valid = plan.matches(&c, &id, next, &revision.0);
-            let turn = if checkout_current() {
+            let valid = current.matches(&c, &id, next, &revision.0);
+            let turn = if published.as_ref().map_or_else(checkout_current, |head| {
+                adapter::revision(&self.checkout).is_ok_and(|r| r.0 == revision.0 && r.1 == *head)
+                    && guides.unchanged(&self.checkout)
+            }) {
                 turn
             } else {
                 Err("instructions_changed".into())
@@ -322,12 +396,29 @@ impl Job {
                 },
             )?;
             evidence = render(&turn, &guides);
-            let follow = settle(&mut c, &id, &evidence, pass, next, now())?;
+            let mut follow = settle(&mut c, &id, &evidence, pass, next, now())?;
+            let mut reason = "";
+            if can_repair(&turn.report.outcome, checked, testing) {
+                if repairs >= self.max_repairs {
+                    reason = "repair_limit";
+                } else {
+                    follow = repair(&mut c, &id, next.is_some(), now())?;
+                    if follow.is_none() {
+                        reason = "run_limit";
+                    }
+                }
+            }
+            if let Some(new_id) = &follow {
+                let pending = if pass { None } else { next };
+                expected = Some(plan(&c, new_id, pending, &revision.0, now())?.binding);
+            }
             desk.save(
                 w,
                 v,
                 &mut c,
-                if pass {
+                if !pass && follow.is_some() {
+                    "coding-repair"
+                } else if pass {
                     "coding-complete"
                 } else {
                     "coding-blocked"
@@ -338,9 +429,17 @@ impl Job {
             .await?;
             if let Some(new_id) = follow {
                 id = new_id;
-                testing = true;
+                testing = pass;
+                if !pass {
+                    repairs += 1;
+                }
             } else {
-                return record(events, if pass { "complete" } else { "blocked" }, &id, "");
+                return record(
+                    events,
+                    if pass { "complete" } else { "blocked" },
+                    &id,
+                    reason,
+                );
             }
         }
     }
@@ -360,12 +459,25 @@ fn apply_receipt(t: &mut Turn, receipt: adapter::checks::Receipt) -> Answer<()> 
     }
     t.report.outcome = if receipt.passed {
         adapter::Outcome::Complete
-    } else {
+    } else if receipt.failed_check
+        && !receipt
+            .summary
+            .lines()
+            .any(|line| line.trim_start().starts_with("BLOCKED:"))
+    {
         adapter::Outcome::Failed
+    } else {
+        adapter::Outcome::Blocked
     };
     t.report.checks.push_str("\n\nLocal verification results\n");
     t.report.checks.push_str(&receipt.summary);
     Ok(())
+}
+
+// Only an observed implementation check may schedule a new provider turn.
+// Neither agent prose nor an uncertain process outcome can authorize a retry.
+fn can_repair(outcome: &adapter::Outcome, checked: bool, testing: bool) -> bool {
+    checked && !testing && *outcome == adapter::Outcome::Failed
 }
 
 fn render(t: &Turn, guides: &Guides) -> String {
@@ -532,18 +644,42 @@ fn settle(
     c.apply(Action::Handoff, &fields, time, "owner")?;
     fields.remove("previous");
     fields.remove("text");
-    fields.insert("key".into(), format!("coding-qa-{id}"));
+    start_followup(c, fields, format!("coding-qa-{id}"), time).map(Some)
+}
+
+fn repair(c: &mut Company, id: &str, reserve_qa: bool, time: i64) -> Answer<Option<String>> {
+    if c.data.limit.saturating_sub(c.data.used) <= u32::from(reserve_qa) {
+        return Ok(None);
+    }
+    let failed = c
+        .data
+        .runs
+        .iter()
+        .find(|r| r.id == id && r.status == "succeeded" && r.runtime == "manual")
+        .ok_or("invalid_handoff")?;
+    let fields = Args::from([
+        ("task".into(), failed.task.clone()),
+        ("agent".into(), failed.agent.clone()),
+    ]);
+    start_followup(c, fields, format!("coding-repair-{id}"), time).map(Some)
+}
+
+fn start_followup(c: &mut Company, mut fields: Args, key: String, time: i64) -> Answer<String> {
+    if c.keys.contains_key(&key) {
+        return Err("duplicate follow-up".into());
+    }
+    fields.insert("key".into(), key);
     fields.insert("runtime".into(), "manual".into());
     c.verify_source(&fields)?;
     let receipt = c.apply(Action::Start, &fields, time, "owner")?;
     let new_id = receipt["id"].as_str().ok_or("invalid_handoff")?;
-    let qa = c
+    let run = c
         .data
         .runs
         .iter_mut()
         .find(|r| r.id == new_id && r.status == "queued" && r.runtime == "manual")
         .ok_or("invalid_handoff")?;
-    qa.status = "manual".into();
-    qa.text = adapters::runtime::handoff(&qa.input)?;
-    Ok(Some(new_id.into()))
+    run.status = "manual".into();
+    run.text = adapters::runtime::handoff(&run.input)?;
+    Ok(new_id.into())
 }

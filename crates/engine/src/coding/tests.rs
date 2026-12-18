@@ -16,12 +16,27 @@ fn host_results_gate_every_requested_verification() {
         };
         let receipt = || adapter::checks::Receipt {
             passed,
+            failed_check: !passed,
             summary: "local evidence".into(),
         };
         apply_receipt(&mut turn, receipt()).unwrap();
         assert_eq!(turn.report.outcome == adapter::Outcome::Complete, passed);
+        assert_eq!(can_repair(&turn.report.outcome, true, false), !passed);
+        assert!(!can_repair(&turn.report.outcome, true, true));
+        assert!(!can_repair(&turn.report.outcome, false, false));
         assert!(turn.report.checks.contains("local evidence"));
         assert!(apply_receipt(&mut turn, receipt()).is_err());
+        turn.report.outcome = adapter::Outcome::Verify;
+        apply_receipt(
+            &mut turn,
+            adapter::checks::Receipt {
+                passed: false,
+                failed_check: true,
+                summary: "preflight\nBLOCKED: missing permission".into(),
+            },
+        )
+        .unwrap();
+        assert!(!can_repair(&turn.report.outcome, true, false));
     }
 }
 
@@ -98,6 +113,59 @@ fn blocked_results_do_not_release_qa() {
     assert_eq!(c.data.tasks[1].status, "open");
     assert_eq!(c.data.runs.len(), 1);
     assert!(c.data.messages.is_empty());
+}
+
+#[test]
+fn failed_checks_keep_the_original_claim_and_release_qa_only_after_repair() {
+    let (mut c, id) = fixture();
+    let evidence = "Lint failed in an existing test. Use a typed double.";
+    assert!(
+        settle(&mut c, &id, evidence, false, Some("test"), now())
+            .unwrap()
+            .is_none()
+    );
+    let retry = repair(&mut c, &id, true, now()).unwrap().unwrap();
+    assert_ne!(retry, id);
+    assert_eq!(c.data.runs[0].text, evidence);
+    assert_eq!(c.data.runs[1].agent, "cto");
+    assert_eq!(c.data.runs[1].task, "fix");
+    assert_eq!(c.data.runs[1].status, "manual");
+    assert_eq!(c.data.tasks[0].status, "claimed");
+    assert_eq!(c.data.tasks[1].status, "open");
+    assert_eq!(c.data.used, 2);
+    assert!(c.data.messages.is_empty());
+    assert!(repair(&mut c, &id, true, now()).is_err());
+    let p = plan(&c, &retry, Some("test"), "topic", now()).unwrap();
+    let guides = Guides::select(BTreeMap::new()).unwrap();
+    assert!(p.prompt("", false, evidence, &guides).contains(evidence));
+    let qa = settle(
+        &mut c,
+        &retry,
+        "all checks passed",
+        true,
+        Some("test"),
+        now(),
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(c.data.used, 3);
+    assert_eq!(c.data.tasks[0].status, "done");
+    assert_eq!(c.data.tasks[1].status, "claimed");
+    assert_eq!(c.data.messages.len(), 1);
+    plan(&c, &qa, None, "topic", now()).unwrap();
+}
+
+#[test]
+fn repairs_respect_qa_capacity_and_pause() {
+    let (mut c, id) = fixture();
+    settle(&mut c, &id, "failed", false, Some("test"), now()).unwrap();
+    c.data.limit = 2;
+    assert!(repair(&mut c, &id, true, now()).unwrap().is_none());
+    c.data.limit = 3;
+    c.data.paused = true;
+    assert!(repair(&mut c, &id, true, now()).is_err());
+    assert_eq!(c.data.used, 1);
+    assert_eq!(c.data.runs.len(), 1);
 }
 
 #[test]

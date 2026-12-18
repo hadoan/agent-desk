@@ -4,6 +4,14 @@ Local delivery · main · Windows x64 · 2026-12-17. The scope was ALL. This led
 
 See [current build evidence and remaining work](#codex-session-controls) at the end. Older builds are historical.
 
+## Scoped Git publication for coding jobs
+
+The [owner CLI](../cli.md#authorize-git-publication-for-a-prepared-coding-run) can bind a read-only agent review to a single Git commit, push or GitHub draft request. The worker rechecks the task, branch, revision and guides between operations. Credentials remain with the host tools. Existing jobs retain their local scope. Offline tests cover exact scopes, changed inputs, a dirty index, repository redirects, an isolated commit and draft response verification. No added dependency or schema migration.
+
+## Automatic repairs for failed implementation checks
+
+The [coding worker](../cli.md#let-the-implementer-fix-failed-checks) now passes a failed local check back to the assigned implementer in a new budgeted run. The same checkout, instruction hashes, test driver and pending QA dependency remain in force. Run `cargo test --locked -p engine -p adapters --lib coding::` for synthetic coverage of failure classification, narrow permissions, feedback, retry accounting and the handoff after a passing repair. Existing jobs and stored reports require no migration. No new dependency or live provider is required for these tests.
+
 ## Owner decisions and team visibility · 2026-12-18
 
 The [owner brief](../cli.md#see-the-team-and-outstanding-decisions) includes team workload and links to ready draft handoffs, approved proposals awaiting delegation, uncertain provider sends and unsettled tool receipts. Today and Inbox use those references alongside their existing decisions. The desktop Live team page shows active objectives, run limits, assignment states and dependency blockers. A member page opens current work, recent runs, conversations, scoped memory and schedules. Opening a page grants no authority.

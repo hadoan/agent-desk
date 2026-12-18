@@ -132,7 +132,13 @@ enum Coding {
         /// SHA-256 of exactly the approved script bytes
         #[arg(long, requires = "check_script")]
         check_sha256: Option<String>,
-        /// local-codex, or local-codex-checks to also authorize the pinned host checks
+        /// Extra implementation runs for failed checks (0 disables repairs, maximum 10)
+        #[arg(long, default_value_t = 3, value_parser = clap::value_parser!(u8).range(0..=10))]
+        max_repairs: u8,
+        /// Read one owner-approved Git publication plan from stdin for a read-only agent review
+        #[arg(long, conflicts_with_all = ["then", "check_script"])]
+        publish: bool,
+        /// local-codex, local-codex-checks, or the exact git-* scope in docs/cli.md
         #[arg(long)]
         confirm: String,
     },
@@ -266,6 +272,8 @@ async fn execute(c: Cli) -> Result<Output, Fault> {
                     brief,
                     check_script,
                     check_sha256,
+                    publish,
+                    max_repairs,
                     confirm,
                 } => {
                     engine::coding::Job {
@@ -275,6 +283,8 @@ async fn execute(c: Cli) -> Result<Output, Fault> {
                         checkout,
                         brief,
                         check: check_script.zip(check_sha256),
+                        publication: if publish { Some(read_json()?) } else { None },
+                        max_repairs,
                         confirm,
                     }
                     .start()

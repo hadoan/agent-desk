@@ -13,6 +13,7 @@ use std::{
 };
 type Outcome<T> = Result<T, String>;
 mod instructions;
+pub mod publication;
 pub use instructions::instruction_files;
 const MAX_PATHS: usize = 16;
 const MAX_FILE_BYTES: usize = 1024 * 1024;
@@ -245,8 +246,16 @@ fn check_config(root: &Path) -> Outcome<()> {
             "--list",
         ],
     )?;
+    reject_custom_commands(&config, false)
+}
+
+fn reject_custom_commands(config: &str, publication: bool) -> Outcome<()> {
     for line in config.lines() {
         let key = line.to_ascii_lowercase();
+        if publication && matches!(key.as_str(), "core.hookspath" | "extensions.worktreeconfig") {
+            // Publication checks the effective worktree config and hook paths separately.
+            continue;
+        }
         if [
             "filter.",
             "include.",

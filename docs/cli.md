@@ -226,7 +226,7 @@ Prepare a claimed task with a branch and a Manual run as above. Wait for the run
 & $desk @w coding status
 ```
 
-Omit `--then` to run a single implementation. The optional `--brief` adds owner instructions for both sessions. Keep private details out of arguments. Each session sends its role, task fields, selected repository guides and the brief to Codex. QA also receives the implementation report. The CLI has local shell tools and can read repository files. Select a trusted worktree and review repository instructions first. Implementation uses the workspace-write sandbox and testing uses read-only. Each session has a two-hour limit.
+Omit `--then` to skip QA. The optional `--brief` adds owner instructions for all sessions. Keep private details out of arguments. Each session sends its role, task fields, selected repository guides and the brief to Codex. Repairs receive the previous failed report. QA receives the passing implementation report. The CLI has local shell tools and can read repository files. Select a trusted worktree and review repository instructions first. Implementation uses the workspace-write sandbox and testing uses read-only. Each session has a two-hour limit.
 
 #### Check repository instructions
 
@@ -252,7 +252,46 @@ $hash = (Get-FileHash -LiteralPath $script -Algorithm SHA256).Hash
 & $desk @w coding start --run $receipt.id --then W1-QA --checkout $absoluteWorktreePath --check-script $script --check-sha256 $hash --confirm local-codex-checks
 ```
 
-The agent requests verification by returning `verify`. Agent Desk rechecks the grant and starts the pinned script with only `-Checkout` and `-Stage implementation` or `-Stage qa`. The process uses the local Docker Desktop Linux pipe, an empty Docker configuration and offline Corepack resolution. Write a nonempty, credential-free summary of at most 8 KiB to standard output. Exit 0 with empty standard error for success, or exit 1 for a failed check. Successful implementation checks release the QA assignment. QA must request its own fresh verification. The worker records the results in each run, and `coding status` shows `implementation-checks` or `qa-checks` while the script runs. To retry a reported failure, prepare a new Manual run on the claimed task and retain the prior report for review.
+The agent requests verification by returning `verify`. Agent Desk rechecks the grant and starts the pinned script with only `-Checkout` and `-Stage implementation` or `-Stage qa`. The process uses the local Docker Desktop Linux pipe, an empty Docker configuration and offline Corepack resolution. Write a nonempty, credential-free summary of at most 8 KiB to standard output. Exit 0 with empty standard error for success, or exit 1 for a failed check. Successful implementation checks release the QA assignment. QA must request its own fresh verification. The worker records the results in each run. Run `coding status` to see `implementation-checks` or `qa-checks` during verification and `repair` while the implementer fixes a failure.
+
+#### Let the implementer fix failed checks
+
+A new `coding start` with a pinned check script allows up to three additional implementation runs by default. Set `--max-repairs 0` for one attempt or choose a limit up to 10. Only authorize repeatable checks. For a fixable failure, exit 1 with empty standard error and include the failing path, line and diagnostic in the summary. Keep secrets and raw logs out of the summary because it goes back to the same agent. If the check requires human intervention, include a line beginning with `BLOCKED:` and exit 1.
+
+Each repair uses a new run on the same claimed task and checkout. It counts against the workspace limit and retains the original guide snapshot and script hash. The preceding report remains available for review. The worker leaves one run available for a dependent QA task and starts QA only after verification passes. Pause, cancellation, changed scope, ambiguous execution, agent-reported blockers and QA failures stop the chain. For a stopped chain, inspect the cause before starting a new run.
+
+#### Authorize Git publication for a prepared coding run
+
+Ordinary coding jobs stay local. For a reviewed change, prepare a new Manual run on the claimed task. Use a trusted checkout, verify the current commit, inspect the diff and untracked files, and check the Git identity and signed-in GitHub CLI account. Pass a single JSON object on standard input and use the exact confirmation below. The worker takes the plan from the owner once, before the read-only agent review. Neither a task nor an agent response can supply an authorization.
+
+```powershell
+# Replace the example paths, branch, repository, message and PR description.
+$plan = @{
+    head = (git -C $absoluteWorktreePath rev-parse HEAD)
+    branch = 'topic/fix'
+    files = @{ 'src/fix.rs' = (Get-FileHash (Join-Path $absoluteWorktreePath 'src/fix.rs')).Hash }
+    message = 'Fix the input check'
+    repository = 'example/project'
+    push = $true
+    draft = @{ base = 'main'; title = 'Fix the input check'; body = $reviewedPrBody }
+}
+$plan | ConvertTo-Json -Depth 4 -Compress | & $desk @w coding start --run $receipt.id --checkout $absoluteWorktreePath --publish --confirm git-commit-push-draft
+```
+
+| Confirmation | Fields in addition to `branch` and the full local `head` SHA |
+|---|---|
+| `git-commit` | `files` with SHA-256 values and `message` |
+| `git-push` | `repository`, `push: true` |
+| `git-draft` | `repository`, `draft` with base, title and body |
+| `git-commit-push` | Commit and push fields |
+| `git-push-draft` | Push and draft fields |
+| `git-commit-push-draft` | All fields |
+
+Use the assigned feature branch. Commit supports up to 64 existing ordinary UTF-8 files of up to 240 KiB each, including new files. Start with an empty index. Installed commit or push hooks require manual review. A combined commit and draft requires the GitHub base tip to equal the reviewed parent. Remote steps require an exact HTTPS GitHub origin and the local GitHub CLI sign-in. The host uses Git for the commit and non-force push and `gh api` to verify the remote SHA and create or confirm an open same-repository draft. There is no merge, deployment or reviewer request. Do verification and QA in separate runs before this step.
+
+If a new test reuses a synthetic credential from another test, the optional `fixture_sources` map pairs the destination path with the existing test path in the pinned parent. Only matching lines marked synthetic, dummy, fake or placeholder qualify. The source is read from Git and does not join the commit. Review the values yourself before authorizing this option.
+
+Use `coding status` for progress and the run report for the commit SHA, verified remote SHA, draft URL or blocker. A partial failure can leave staged files, a commit, a remote branch or a draft. Inspect them before authorizing only the missing steps on a fresh run. The worker never retries publication automatically.
 
 ### Let an agent choose skills
 

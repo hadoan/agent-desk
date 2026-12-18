@@ -17,7 +17,7 @@ impl Guides {
         })?;
         Self::select(files)
     }
-    fn select(files: BTreeMap<String, String>) -> Answer<Self> {
+    pub(super) fn select(files: BTreeMap<String, String>) -> Answer<Self> {
         let fingerprint = digest(serde_json::to_vec(&files).map_err(err)?);
         let mut selected = Vec::new();
         for (path, text) in &files {
