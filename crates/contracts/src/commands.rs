@@ -30,6 +30,10 @@ macro_rules! commands {
             pub const fn desktop_only(self) -> bool {
                 matches!(self, Self::Quit | Self::DesktopSettings | Self::DesktopStartup | Self::DesktopShortcut)
             }
+            /// Live pixels and human input. Desktop only, never logged or stored.
+            pub const fn live_view(self) -> bool {
+                matches!(self, Self::BrowserFrame | Self::BrowserInput)
+            }
             pub const fn name(self) -> &'static str {
                 match self { Self::TeamCall => "team-call", $(Self::$variant => $wire,)* }
             }
@@ -144,6 +148,21 @@ commands! {
     HandoffsUpdate "handoffs-update" [id, revision] [title, text, destination, reference, reason, status];
     HandoffsOpen "handoffs-open" [id, revision, field] [];
     HandoffsReport "handoffs-report" [id, revision, confirm] [permalink, objective, note, text];
+    BrowserEngine "browser-engine" [] [path, confirm];
+    BrowserProfiles "browser-profiles" [] [];
+    BrowserProfile "browser-profile" [name, origins] [id, revision, account, check_url, check_selector, check_pointer, start];
+    BrowserProfileRemove "browser-profile-remove" [id, revision, confirm] [];
+    BrowserOpen "browser-open" [profile] [url];
+    BrowserStatus "browser-status" [profile] [];
+    BrowserNavigate "browser-navigate" [profile, url] [];
+    BrowserVerify "browser-verify" [profile] [];
+    BrowserControl "browser-control" [profile, to] [confirm];
+    BrowserStop "browser-stop" [profile] [];
+    BrowserClear "browser-clear" [profile, confirm] [];
+    BrowserGrant "browser-grant" [id, profile, agent, objective, scope, confirm] [uses, minutes, description, text, destination, field, submit, receipt];
+    BrowserRevoke "browser-revoke" [profile] [];
+    BrowserFrame "browser-frame" [profile] [after];
+    BrowserInput "browser-input" [profile, generation, events] [];
     Ack "ack" [id] [];
     PauseAll "pause-all" [] [];
     Resume "resume" [] [];

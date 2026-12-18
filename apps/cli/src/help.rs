@@ -58,6 +58,36 @@ pub(super) fn description(action: Action) -> &'static str {
         HandoffsUpdate => {
             "Edit a card or set pending, hold, ready or skipped at the current revision"
         }
+        BrowserEngine => {
+            "Show the pinned embedded browser engine. With --path print its SHA-256. Add --confirm <sha256> to pin it"
+        }
+        BrowserProfiles => "List browser profiles, live tab state and agent browser access",
+        BrowserProfile => {
+            "Create or edit a profile: approved HTTPS origins, expected account and the reviewed account check"
+        }
+        BrowserProfileRemove => {
+            "Delete a profile and its local session data with --confirm <id>. Does not sign out on the website"
+        }
+        BrowserOpen => {
+            "Open the profile in human-only mode on the running desktop or worker. Sign in from the desktop Browser page"
+        }
+        BrowserStatus => "Show who controls the tab, the verified account and recent activity",
+        BrowserNavigate => "Navigate the tab to an approved destination while a person has control",
+        BrowserVerify => {
+            "Confirm sign-in is finished and check the expected account on the reviewed page"
+        }
+        BrowserControl => {
+            "Change control: --to agent or resume (with --confirm agent), pause, or human to take over"
+        }
+        BrowserStop => "Save the session and close the tab. Access and local data are kept",
+        BrowserClear => {
+            "Delete local session data with --confirm <id>. Revokes agent access. Does not sign out on the website"
+        }
+        BrowserGrant => {
+            "Authorize one agent and objective: --scope read or interact (--confirm browser), or one reviewed write (--confirm external)"
+        }
+        BrowserRevoke => "Revoke all agent access to a profile and return the tab to a person",
+        BrowserFrame | BrowserInput => "Desktop viewport channel. Not available from the CLI",
         Ack => "Acknowledge a workspace message",
         PauseAll => "Pause new dispatch in this workspace",
         Resume => "Resume dispatch after reviewing paused work",

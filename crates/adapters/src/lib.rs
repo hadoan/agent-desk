@@ -6,6 +6,7 @@ pub mod github;
 pub mod harness;
 #[cfg(windows)]
 mod native;
+pub mod obscura;
 #[cfg(windows)]
 pub use native::recovery::recover as recover_native;
 mod process;

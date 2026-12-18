@@ -32,6 +32,15 @@ if(!$card.id -or $card.status -ne 'pending' -or $card.run -ne $item.id){throw 'h
 $held=Invoke-DeskTest @common handoffs update --id $card.id --revision $card.revision --status hold --reason 'Check destination'
 $cards=Invoke-DeskTest @common handoffs list --status hold
 if($held.revision -ne 2 -or $cards.total -ne 1 -or $cards.items[0].id -ne $card.id){throw 'handoff queue'}
+$browser=Invoke-DeskTest @common browser engine
+if($browser.pinned){throw 'browser engine pinned in a fresh data directory'}
+$shop=Invoke-DeskTest @common browser profile --name Shop --origins https://shop.example.com --account ada --check_url https://shop.example.com/whoami --check_pointer /account
+$tabs=Invoke-DeskTest @common browser profiles
+if($tabs.profiles.Count -ne 1 -or $tabs.profiles[0].id -ne $shop.id -or $tabs.profiles[0].live.open){throw 'browser profile'}
+cargo run --locked -q -p agentdesk-cli -- @common browser open --profile $shop.id *> $null
+if($LASTEXITCODE -eq 0){throw 'browser opened without a host or engine'}
+$null=Invoke-DeskTest @common browser profile-remove --id $shop.id --revision $shop.revision --confirm $shop.id
+if((Invoke-DeskTest @common handoffs list --status hold).total -ne 1){throw 'handoffs after browser'}
 $null=Invoke-DeskTest @common action decide "id=$($item.id)" "fingerprint=$($item.fingerprint)" decision=approved
 $null=Invoke-DeskTest @common brief
 $null=Invoke-DeskTest @common action agent id=planner name=Planner manager=owner kind=agent status=active runtime=manual skill=brief

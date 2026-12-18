@@ -38,6 +38,25 @@ pub enum Tool {
         target: String,
         artifact: String,
     },
+    /// One step in a signed-in embedded browser tab. The engine crate runs it.
+    /// `write` is a one-use permission bound to the account, the destination
+    /// and the digest of the reviewed text.
+    Browser {
+        profile: String,
+        account: String,
+        scope: String,
+        expires: i64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        destination: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        field: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        submit: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        receipt: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        content_sha256: Option<String>,
+    },
 }
 
 #[derive(Debug)]
@@ -115,6 +134,11 @@ impl Tool {
             } => "commit",
             Self::Patch { .. } => "experiment",
             Self::Bridge { capability, .. } => capability,
+            Self::Browser { scope, .. } => match scope.as_str() {
+                "read" => "browser_read",
+                "interact" => "browser_interact",
+                _ => "browser_write",
+            },
         }
     }
     pub fn local_git(&self) -> bool {
@@ -123,7 +147,7 @@ impl Tool {
     pub fn external(&self) -> bool {
         matches!(
             self.capability(),
-            "release" | "rollback" | "publish" | "pull_request"
+            "release" | "rollback" | "publish" | "pull_request" | "browser_write"
         )
     }
     pub fn hint(&self) -> Value {
@@ -207,6 +231,50 @@ impl Tool {
                 tools::Registration::trusted(executable, sha256)?;
                 Ok(sha256.clone())
             }
+            Self::Browser {
+                profile,
+                account,
+                scope,
+                expires,
+                destination,
+                field,
+                submit,
+                receipt,
+                content_sha256,
+            } => {
+                let label = |v: &Option<String>| {
+                    v.as_ref().is_some_and(|s| {
+                        !s.trim().is_empty() && s.len() <= 120 && !s.chars().any(char::is_control)
+                    })
+                };
+                let write = [destination, receipt].iter().all(|u| {
+                    u.as_ref().is_some_and(|u| {
+                        crate::browser::https(u).is_ok()
+                            || u.starts_with("http://") && u.len() <= 2048
+                    })
+                }) && label(field)
+                    && label(submit)
+                    && content_sha256.as_ref().is_some_and(|s| hash(s));
+                let none = destination.is_none()
+                    && field.is_none()
+                    && submit.is_none()
+                    && receipt.is_none()
+                    && content_sha256.is_none();
+                if !clean_id(profile)
+                    || account.trim().is_empty()
+                    || account.len() > 160
+                    || account.chars().any(char::is_control)
+                    || *expires <= 0
+                    || !match scope.as_str() {
+                        "read" | "interact" => none,
+                        "write" => write,
+                        _ => false,
+                    }
+                {
+                    return Err("invalid browser scope".into());
+                }
+                Ok(sha(&json!(self).to_string()))
+            }
         }
     }
     pub fn available(&self) -> Result<()> {
@@ -233,6 +301,7 @@ impl Tool {
             return Err("tool changed".into());
         }
         match self {
+            Self::Browser { .. } => Err("browser steps run in the engine".into()),
             Self::Measure { path, pointer } => measurement(path, pointer),
             Self::Inspect {
                 repo,

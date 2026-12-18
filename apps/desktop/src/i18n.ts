@@ -790,6 +790,83 @@ Activity|Aktivität|Hoạt động
 Settings|Einstellungen|Cài đặt
 Outbox|Postausgang|Hộp thư đi
 Handoffs|Übergaben|Bàn giao
+Browser|Browser|Trình duyệt
+Browser profiles|Browser-Profile|Hồ sơ trình duyệt
+Browser viewport|Browser-Ansicht|Khung trình duyệt
+Waiting for the page…|Seite wird geladen…|Đang chờ trang…
+Agent access|Agentenzugriff|Quyền truy cập của tác nhân
+No agent has access to this profile.|Kein Agent hat Zugriff auf dieses Profil.|Chưa tác nhân nào có quyền dùng hồ sơ này.
+steps left|Schritte übrig|bước còn lại
+Agent ID|Agenten-ID|ID tác nhân
+Choose an objective|Ziel auswählen|Chọn mục tiêu
+Read pages|Seiten lesen|Đọc trang
+Read, click and fill non-sensitive fields|Lesen, klicken und unkritische Felder ausfüllen|Đọc, nhấp và điền các trường không nhạy cảm
+Authorize for 60 minutes|Für 60 Minuten freigeben|Cấp quyền trong 60 phút
+Access is limited to this profile, account and approved sites. It ends when the profile changes. A reviewed one-time write is authorized from the CLI.|Der Zugriff gilt nur für dieses Profil, dieses Konto und die freigegebenen Websites. Er endet, sobald das Profil geändert wird. Ein geprüfter einmaliger Schreibvorgang wird über die CLI freigegeben.|Quyền chỉ áp dụng cho hồ sơ, tài khoản và các trang đã duyệt này. Quyền kết thúc khi hồ sơ thay đổi. Thao tác ghi một lần đã duyệt được cấp qua CLI.
+No browser profile yet. Add one under Settings, Browser profiles.|Noch kein Browser-Profil. Legen Sie eines unter Einstellungen, Browser-Profile an.|Chưa có hồ sơ trình duyệt. Thêm hồ sơ trong Cài đặt, Hồ sơ trình duyệt.
+The agent will act in this tab as|Der Agent handelt in diesem Tab als|Tác nhân sẽ thao tác trong thẻ này với tài khoản
+Profile|Profil|Hồ sơ
+Verified account|Bestätigtes Konto|Tài khoản đã xác minh
+Account not verified|Konto nicht bestätigt|Chưa xác minh tài khoản
+Account verified|Konto bestätigt|Đã xác minh tài khoản
+The embedded browser engine is not installed or not pinned. Set it up under Settings, Browser profiles. Handoffs keep working.|Die eingebettete Browser-Engine ist nicht installiert oder nicht festgelegt. Richten Sie sie unter Einstellungen, Browser-Profile ein. Übergaben funktionieren weiterhin.|Chưa cài hoặc chưa ghim bộ máy trình duyệt nhúng. Thiết lập trong Cài đặt, Hồ sơ trình duyệt. Bàn giao vẫn hoạt động.
+Human-only mode. Agents cannot see or act in this tab, and nothing you type is recorded.|Nur-Mensch-Modus. Agenten können diesen Tab weder sehen noch bedienen, und Ihre Eingaben werden nicht aufgezeichnet.|Chế độ chỉ dành cho người. Tác nhân không thể xem hay thao tác trong thẻ này, và nội dung bạn nhập không được ghi lại.
+Sign in|Anmelden|Đăng nhập
+I have finished signing in|Ich habe mich angemeldet|Tôi đã đăng nhập xong
+Give control to agent|Steuerung an Agenten übergeben|Trao quyền điều khiển cho tác nhân
+Take over|Übernehmen|Giành lại quyền điều khiển
+Revoke access|Zugriff entziehen|Thu hồi quyền truy cập
+Delete the local session data of this profile? Agent access is revoked. This does not sign you out on the website and cannot be undone.|Lokale Sitzungsdaten dieses Profils löschen? Der Agentenzugriff wird entzogen. Sie werden dadurch nicht von der Website abgemeldet, und der Vorgang kann nicht rückgängig gemacht werden.|Xóa dữ liệu phiên cục bộ của hồ sơ này? Quyền của tác nhân sẽ bị thu hồi. Thao tác này không đăng xuất bạn khỏi trang web và không thể hoàn tác.
+Clear local session|Lokale Sitzung löschen|Xóa phiên cục bộ
+Last verified|Zuletzt bestätigt|Xác minh lần cuối
+A profile keeps one signed-in browser session for this workspace. Agents never receive passwords, cookies or raw browser control.|Ein Profil speichert eine angemeldete Browser-Sitzung für diesen Arbeitsbereich. Agenten erhalten niemals Passwörter, Cookies oder direkte Browser-Steuerung.|Mỗi hồ sơ giữ một phiên trình duyệt đã đăng nhập cho không gian làm việc này. Tác nhân không bao giờ nhận mật khẩu, cookie hay quyền điều khiển trình duyệt trực tiếp.
+Browser engine|Browser-Engine|Bộ máy trình duyệt
+No engine is pinned. See docs/browser.md for build steps.|Keine Engine festgelegt. Die Build-Schritte stehen in docs/browser.md.|Chưa ghim bộ máy nào. Xem các bước dựng trong docs/browser.md.
+Path to obscura.exe|Pfad zu obscura.exe|Đường dẫn tới obscura.exe
+Compute SHA-256|SHA-256 berechnen|Tính SHA-256
+Pin this engine after comparing the digest|Engine nach Vergleich der Prüfsumme festlegen|Ghim bộ máy này sau khi đối chiếu mã băm
+Profiles|Profile|Hồ sơ
+No expected account|Kein erwartetes Konto|Chưa có tài khoản dự kiến
+Delete this profile and its local session data? This does not sign you out on the website and cannot be undone.|Dieses Profil und seine lokalen Sitzungsdaten löschen? Sie werden dadurch nicht von der Website abgemeldet, und der Vorgang kann nicht rückgängig gemacht werden.|Xóa hồ sơ này và dữ liệu phiên cục bộ của nó? Thao tác này không đăng xuất bạn khỏi trang web và không thể hoàn tác.
+Approved sites (HTTPS origins, separated by spaces)|Freigegebene Websites (HTTPS-Ursprünge, durch Leerzeichen getrennt)|Trang đã duyệt (nguồn HTTPS, cách nhau bằng dấu cách)
+Expected account|Erwartetes Konto|Tài khoản dự kiến
+Account check page|Seite zur Kontoprüfung|Trang kiểm tra tài khoản
+JSON pointer to the account on that page|JSON-Zeiger auf das Konto auf dieser Seite|Con trỏ JSON tới tài khoản trên trang đó
+Or a CSS selector that shows the account|Oder ein CSS-Selektor, der das Konto anzeigt|Hoặc bộ chọn CSS hiển thị tài khoản
+Start page|Startseite|Trang bắt đầu
+Saving changes ends existing agent access to this profile. Stop the browser before editing.|Beim Speichern endet der bestehende Agentenzugriff auf dieses Profil. Stoppen Sie den Browser vor dem Bearbeiten.|Lưu thay đổi sẽ chấm dứt quyền hiện có của tác nhân với hồ sơ này. Hãy dừng trình duyệt trước khi chỉnh sửa.
+New browser profile|Neues Browser-Profil|Hồ sơ trình duyệt mới
+Session data stays on this computer in a private folder readable only by your Windows account. It is not encrypted and is never exported or backed up by Agent Desk.|Sitzungsdaten bleiben auf diesem Computer in einem privaten Ordner, den nur Ihr Windows-Konto lesen kann. Sie sind nicht verschlüsselt und werden von Agent Desk weder exportiert noch gesichert.|Dữ liệu phiên nằm trên máy tính này trong thư mục riêng chỉ tài khoản Windows của bạn đọc được. Dữ liệu không được mã hóa và Agent Desk không bao giờ xuất hay sao lưu nó.
+Paused. Nobody has control|Pausiert. Niemand hat die Steuerung|Đã tạm dừng. Không ai điều khiển
+You have control|Sie haben die Steuerung|Bạn đang điều khiển
+The agent has control|Der Agent hat die Steuerung|Tác nhân đang điều khiển
+Not running|Nicht gestartet|Không chạy
+Pinned file is missing|Festgelegte Datei fehlt|Thiếu tệp đã ghim
+Opened in human-only mode|Im Nur-Mensch-Modus geöffnet|Đã mở ở chế độ chỉ dành cho người
+Agent access revoked|Agentenzugriff entzogen|Đã thu hồi quyền của tác nhân
+Control given to the agent|Steuerung an den Agenten übergeben|Đã trao quyền điều khiển cho tác nhân
+The owner took over|Der Eigentümer hat übernommen|Chủ sở hữu đã giành lại quyền điều khiển
+Agent requested human assistance|Der Agent bittet um Hilfe|Tác nhân yêu cầu người hỗ trợ
+Automation suspended: account not verified|Automatisierung ausgesetzt: Konto nicht bestätigt|Tạm ngừng tự động: chưa xác minh tài khoản
+Paused after repeated steps without progress|Nach wiederholten Schritten ohne Fortschritt pausiert|Tạm dừng sau nhiều bước lặp không tiến triển
+Sign in again to continue. The task is kept.|Melden Sie sich erneut an, um fortzufahren. Die Aufgabe bleibt erhalten.|Đăng nhập lại để tiếp tục. Nhiệm vụ được giữ nguyên.
+The expected account could not be verified. The tab stays in human-only mode.|Das erwartete Konto konnte nicht bestätigt werden. Der Tab bleibt im Nur-Mensch-Modus.|Không xác minh được tài khoản dự kiến. Thẻ vẫn ở chế độ chỉ dành cho người.
+Automation paused: repeated steps made no progress.|Automatisierung pausiert: Wiederholte Schritte brachten keinen Fortschritt.|Tự động đã tạm dừng: các bước lặp lại không tiến triển.
+The browser stopped. Open it again. Work is kept.|Der Browser wurde beendet. Öffnen Sie ihn erneut. Die Arbeit bleibt erhalten.|Trình duyệt đã dừng. Hãy mở lại. Công việc được giữ nguyên.
+The start page could not be opened.|Die Startseite konnte nicht geöffnet werden.|Không mở được trang bắt đầu.
+The embedded browser engine is missing or its pinned digest changed. Manual Handoffs and other features still work.|Die eingebettete Browser-Engine fehlt oder ihre festgelegte Prüfsumme hat sich geändert. Manuelle Übergaben und andere Funktionen arbeiten weiter.|Thiếu bộ máy trình duyệt nhúng hoặc mã băm đã ghim đã thay đổi. Bàn giao thủ công và các tính năng khác vẫn hoạt động.
+Open the desktop or start agentdesk worker start before using a browser session.|Öffnen Sie die Desktop-App oder führen Sie agentdesk worker start aus, bevor Sie eine Browser-Sitzung verwenden.|Mở ứng dụng máy tính hoặc chạy agentdesk worker start trước khi dùng phiên trình duyệt.
+This browser profile is open in another Agent Desk process.|Dieses Browser-Profil ist in einem anderen Agent-Desk-Prozess geöffnet.|Hồ sơ trình duyệt này đang mở trong một tiến trình Agent Desk khác.
+Open this browser profile first.|Öffnen Sie zuerst dieses Browser-Profil.|Hãy mở hồ sơ trình duyệt này trước.
+Control of this tab changed. Check the browser panel before continuing.|Die Steuerung dieses Tabs hat gewechselt. Prüfen Sie das Browser-Panel, bevor Sie fortfahren.|Quyền điều khiển thẻ này đã thay đổi. Kiểm tra bảng trình duyệt trước khi tiếp tục.
+That destination is not approved for this browser profile.|Dieses Ziel ist für dieses Browser-Profil nicht freigegeben.|Đích này chưa được duyệt cho hồ sơ trình duyệt này.
+The signed-in account could not be verified. Sign in again in the browser panel.|Das angemeldete Konto konnte nicht bestätigt werden. Melden Sie sich im Browser-Panel erneut an.|Không xác minh được tài khoản đã đăng nhập. Hãy đăng nhập lại trong bảng trình duyệt.
+Open|Öffnen|Mở
+Stop|Stoppen|Dừng
+Pause|Pausieren|Tạm dừng
+Delete|Löschen|Xóa
+Closed|Geschlossen|Đã đóng
+Connected|Verbunden|Đã kết nối
 New handoff|Neue Übergabe|Bàn giao mới
 Source run|Quelllauf|Lượt chạy nguồn
 Open destination|Ziel öffnen|Mở đích

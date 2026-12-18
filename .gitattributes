@@ -2,3 +2,5 @@
 *.ico binary
 *.png binary
 LICENSE.candidate -text
+# Vendored engine source is stored byte for byte so its pinned digests hold.
+third_party/obscura/** -text

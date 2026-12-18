@@ -33,6 +33,10 @@ const GROUPS: &[(&str, &str)] = &[
         "handoffs",
         "Collect drafts for human review without sending anything",
     ),
+    (
+        "browser",
+        "Manage embedded browser profiles, tab control and agent access",
+    ),
     ("spend", "Manage limits, holds and confirmed charges"),
     ("git", "Review ticket changes and record handoffs"),
     ("activity", "Configure and export the activity history"),

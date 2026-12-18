@@ -267,6 +267,82 @@ pub struct HandoffQueue {
     pub composers: std::collections::BTreeMap<String, String>,
 }
 
+/// Pinned embedded browser engine on this computer.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct BrowserEngineView {
+    pub pinned: bool,
+    pub available: bool,
+    pub path: String,
+    pub sha256: String,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct BrowserEvent {
+    #[ts(type = "number")]
+    pub at: i64,
+    pub text: String,
+}
+
+/// What is happening in one profile's tab right now. Held in memory only.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct BrowserLive {
+    pub open: bool,
+    /// none, human, agent or paused.
+    pub owner: String,
+    pub generation: u32,
+    pub private: bool,
+    pub verified: bool,
+    pub account: String,
+    pub origin: String,
+    pub url: String,
+    pub title: String,
+    pub attention: String,
+    pub activity: Vec<BrowserEvent>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct BrowserProfileView {
+    pub id: String,
+    pub name: String,
+    pub origins: Vec<String>,
+    pub account: String,
+    pub check_url: String,
+    pub check_selector: String,
+    pub check_pointer: String,
+    pub start: String,
+    pub revision: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "number")]
+    pub verified_at: Option<i64>,
+    #[serde(default)]
+    pub live: BrowserLive,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct BrowserBoard {
+    pub engine: BrowserEngineView,
+    pub profiles: Vec<BrowserProfileView>,
+    pub grants: Vec<HarnessGrantView>,
+}
+
+/// Newest viewport image. `data` is empty when nothing newer exists.
+#[derive(Debug, Default, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct BrowserFrameView {
+    pub sequence: u32,
+    pub data: String,
+    pub width: u32,
+    pub height: u32,
+    pub owner: String,
+    pub generation: u32,
+    pub open: bool,
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
 pub struct DraftHistory {
@@ -564,6 +640,21 @@ replies! {
     Release => Ack,
     Handoff => Ack,
     HandoffsList => HandoffQueue,
+    BrowserEngine => BrowserEngineView,
+    BrowserProfiles => BrowserBoard,
+    BrowserProfile => BrowserProfileView,
+    BrowserProfileRemove => Ack,
+    BrowserOpen => BrowserProfileView,
+    BrowserStatus => BrowserProfileView,
+    BrowserNavigate => BrowserProfileView,
+    BrowserVerify => BrowserProfileView,
+    BrowserControl => BrowserProfileView,
+    BrowserStop => BrowserProfileView,
+    BrowserClear => BrowserProfileView,
+    BrowserGrant => Ack,
+    BrowserRevoke => BrowserProfileView,
+    BrowserFrame => BrowserFrameView,
+    BrowserInput => Ack,
     HandoffsCreate => HandoffCard,
     HandoffsUpdate => HandoffCard,
     HandoffsOpen => Ack,
@@ -702,6 +793,12 @@ pub(super) fn declarations() -> String {
         Autonomy::decl(),
         AgentMessage::decl(),
         HarnessGrantView::decl(),
+        BrowserEngineView::decl(),
+        BrowserEvent::decl(),
+        BrowserLive::decl(),
+        BrowserProfileView::decl(),
+        BrowserBoard::decl(),
+        BrowserFrameView::decl(),
         ExecutionRecord::decl(),
         HarnessView::decl(),
         ObjectiveActivity::decl(),

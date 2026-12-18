@@ -23,6 +23,7 @@ import type { Agent, Task, Run, Schedule, EventRow } from "./generated";
 import { Submit } from "./Editor";
 import { HandoffRecord } from "./TaskHandoff";
 import { Handoffs } from "./Handoffs";
+import { Browser } from "./Browser";
 import { Pilot } from "./Pilot";
 import { Brief, DecisionRow, decisions, type Decision } from "./Brief";
 import { ActivityHistory } from "./ActivityHistory";
@@ -149,6 +150,8 @@ export function Pages(props: PageProps) {
   const reset = JSON.stringify([workspace, page, query, filter, alternate]);
   if (!query && page === "Handoffs")
     return <Handoffs key={workspace} workspace={workspace} save={props.save} />;
+  if (!query && page === "Browser")
+    return <Browser key={workspace} workspace={workspace} />;
   if (!query && page === "Objectives")
     return (
       <Suspense fallback={<p role="status">{t("Loading…")}</p>}>

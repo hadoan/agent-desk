@@ -521,6 +521,24 @@ In a second terminal select the **same data directory** and workspace, then run 
 - Keep a matching worker or desktop running. `provider preview --id RUN` shows the request for a prepared supervised run. Review the exact input, destination, model, cost exposure and expiry. Only after explicit authorization, `provider supervise` takes the same ID, fingerprint, expiry and `--confirm send-once`. An interrupted transmission can incur charges. Never auto-retry a send.
 - `usage-report --group model --days 30` reports captured usage. Other groups include `provider`, `agent`, `task`, `day`, `week` and `month`. Day ranges are `7`, `30`, `90` or `all`. Missing costs remain unknown. Check `spend view` for [limits, holds and reconciliation](spend.md). A usage report cannot verify an external invoice.
 
+## Let an agent continue in a signed-in browser tab
+
+The [embedded browser](browser.md) keeps one signed-in tab per profile inside the running desktop or `worker start`. You sign in yourself in the desktop Browser page. The CLI manages profiles, control and agent access. It never shows the page and never accepts page input, passwords or codes.
+
+```powershell
+$profile=& $desk @w browser profile --name Shop --origins https://app.example.com --account ada --check_url https://app.example.com/whoami --check_pointer /account | ConvertFrom-Json
+& $desk @w browser open --profile $profile.id
+# Sign in on the desktop Browser page, then:
+& $desk @w browser verify --profile $profile.id
+& $desk @w browser grant --id shop-read --profile $profile.id --agent $agent --objective $objective --scope read --confirm browser
+& $desk @w browser control --profile $profile.id --to agent --confirm agent
+& $desk @w browser status --profile $profile.id
+```
+
+`browser control --to pause` stops the agent, `--to human` takes over and `--to resume --confirm agent` returns control after a fresh account check. `browser stop` saves and closes the tab. `browser revoke` ends agent access. `browser clear --confirm ID` deletes local session data and does not sign out on the website. Each agent step appears in `execution list` with a sanitized receipt. An uncertain write is held as `needs_reconciliation` and is never repeated.
+
+Without the engine, without a running host or on an unsupported site, these commands fail with a fixed message and [Handoffs](#hand-off-a-draft-for-human-review) keep working.
+
 ## Find a feature
 
 Use `commands NAME` for the fields of any canonical action. Use `--workspace SLUG` for workspace data.
@@ -530,6 +548,7 @@ Use `commands NAME` for the fields of any canonical action. Use `--workspace SLU
 | Read context | `brief`, `state --view overview`, `state --view task --record ID`, `history` | [Command contract](commands.md) |
 | Staff and handoffs | `agent list`, `agent set`, `tasks`, `claim`, `handoff`, `ack`, `release` | [Operator guide](guide.md) |
 | Draft handoffs | `handoffs create`, `handoffs list`, `handoffs update` | [Human review](#hand-off-a-draft-for-human-review) |
+| Signed-in browser tabs | `browser profiles`, `browser open`, `browser control`, `browser grant` | [Embedded browser](browser.md) |
 | Schedules and workflows | `schedule set`, `schedule preview --date YYYY-MM-DD`, `workflow --help` | [Planning](planning.md) |
 | Review and delivery | `inbox list`, `reviews`, `draft-history`, `post --help` | [Delivery](pilot.md) |
 | Skills and publisher trust | `skill list`, `skill set`, `skill-test`, `review-skill`, `publisher-keys` | [Skills](skills.md) · [Publishers](publishers.md) |

@@ -1,0 +1,69 @@
+.browser-page {
+  display: grid;
+  gap: 14px;
+}
+.browser-bar,
+.browser-actions,
+.browser-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.browser-bar > span {
+  color: var(--muted);
+}
+.browser-origin {
+  font-family: ui-monospace, monospace;
+  color: var(--ink);
+}
+.browser-private,
+.browser-confirm {
+  background: var(--pale);
+  border: 1px solid var(--teal);
+  border-radius: var(--radius);
+  padding: 10px 14px;
+}
+.browser-viewport {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  overflow: hidden;
+  min-height: 200px;
+  display: grid;
+  place-items: center;
+}
+.browser-viewport:focus-visible {
+  outline: 3px solid var(--teal);
+}
+.browser-viewport[data-owner="agent"],
+.browser-viewport[data-owner="paused"] {
+  cursor: not-allowed;
+}
+.browser-viewport img {
+  width: 100%;
+  height: auto;
+  display: block;
+  user-select: none;
+}
+.browser-activity,
+.browser-grants,
+.browser-profiles {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.browser-activity time {
+  color: var(--muted);
+}
+.browser-grant,
+.browser-engine,
+.browser-profile-form {
+  display: grid;
+  gap: 8px;
+  margin-block: 10px;
+}
+.browser-profiles button {
+  margin-inline-start: 8px;
+}
