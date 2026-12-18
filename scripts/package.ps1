@@ -4,7 +4,12 @@ $separator=[char]31
 $flags=@("--remap-path-prefix=$env:USERPROFILE=/user","--remap-path-prefix=$PWD=/source")
 $env:CARGO_ENCODED_RUSTFLAGS= $flags -join $separator
 $env:CARGO_BUILD_JOBS='8'
-pnpm --dir apps/desktop exec tauri build --bundles nsis
+# Build the vendored browser engine first. Its digest is compiled into the app,
+# which then accepts only this exact file from its own install folder.
+$engine=pwsh -NoProfile -File scripts/obscura/build.ps1 | ConvertFrom-Json
+if($LASTEXITCODE -or $engine.sha256 -notmatch '^[0-9a-f]{64}$'){throw 'Browser engine build failed'}
+$env:AGENTDESK_BROWSER_ENGINE_SHA256=$engine.sha256
+pnpm --dir apps/desktop exec tauri build --bundles nsis --config src-tauri/tauri.engine.conf.json
 if($LASTEXITCODE){throw 'Windows packaging failed'}
 $metadata=cargo metadata --locked --no-deps --format-version 1 | ConvertFrom-Json
 $target=$metadata.target_directory

@@ -112,6 +112,21 @@ fn allowed(action: Action) -> bool {
             | Action::HandoffsUpdate
             | Action::HandoffsReport
             | Action::HandoffsOpen
+            | Action::BrowserEngine
+            | Action::BrowserProfiles
+            | Action::BrowserProfile
+            | Action::BrowserProfileRemove
+            | Action::BrowserOpen
+            | Action::BrowserStatus
+            | Action::BrowserNavigate
+            | Action::BrowserVerify
+            | Action::BrowserControl
+            | Action::BrowserStop
+            | Action::BrowserClear
+            | Action::BrowserGrant
+            | Action::BrowserRevoke
+            | Action::BrowserFrame
+            | Action::BrowserInput
             | Action::Ack
             | Action::PauseAll
             | Action::Resume
@@ -417,6 +432,8 @@ impl Local {
                         return Err(Fault::new(FaultCode::WorkerRequired));
                     }
                     let service = Desk::at(self.root.clone(), now).await?;
+                    // A one-shot process cannot keep a browser tab alive.
+                    service.browser_transient();
                     return dispatch(&service, op).await;
                 }
                 let pipe = identity::bind(&self.name, &self.user, true)

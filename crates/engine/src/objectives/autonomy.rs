@@ -1436,6 +1436,11 @@ impl Desk {
         let Some((mut c, v)) = self.load(w).await? else {
             return Ok(false);
         };
+        if !c.data.paused && self.browser_refresh(w, &mut c, now).await {
+            self.save(w, v, &mut c, "browser-observation", "scheduler", now)
+                .await?;
+            return Ok(true);
+        }
         if !c.data.paused && Box::pin(self.harness_tick(w, &mut c, v, now)).await? {
             return Ok(true);
         }

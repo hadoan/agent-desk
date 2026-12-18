@@ -412,7 +412,7 @@ async fn execute(c: Cli) -> Result<Output, Fault> {
             action
         }
     };
-    if a == Key::WorkerStart || (a.desktop_only() && !w.is_empty()) {
+    if a == Key::WorkerStart || a.live_view() || (a.desktop_only() && !w.is_empty()) {
         return Err("unsupported CLI action".into());
     }
     let request = CommandRequest::parse(w, a, fields)?;

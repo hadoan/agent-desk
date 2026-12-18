@@ -30,6 +30,7 @@ export type Page =
   | "Work"
   | "Inbox"
   | "Handoffs"
+  | "Browser"
   | "Organization"
   | "Agents"
   | "Skills"

@@ -53,6 +53,13 @@ faults! {
     InvalidPublisher => "Publisher verification failed. Check the archive, manifest and independently trusted public key.",
     CodexUnavailable => "Check the Codex installation and ChatGPT sign-in in AI Providers, then reconnect this agent.",
     RuntimeBusy => "Cancel active work and disable this agent's schedules before switching runtimes.",
+    BrowserEngineMissing => "The embedded browser engine is missing or its pinned digest changed. Manual Handoffs and other features still work.",
+    BrowserHostRequired => "Open the desktop or start agentdesk worker start before using a browser session.",
+    BrowserProfileBusy => "This browser profile is open in another Agent Desk process.",
+    BrowserNotOpen => "Open this browser profile first.",
+    BrowserControlChanged => "Control of this tab changed. Check the browser panel before continuing.",
+    BrowserDestination => "That destination is not approved for this browser profile.",
+    BrowserIdentity => "The signed-in account could not be verified. Sign in again in the browser panel.",
     ActionFailed => "The action failed. Check its prerequisites and current state.",
 }
 
@@ -180,6 +187,17 @@ impl From<&str> for Fault {
             | "device credential unavailable"
             | "invalid bearer credential" => InvalidCredential,
             "invalid publisher proof" => InvalidPublisher,
+            "browser engine missing"
+            | "browser engine changed"
+            | "browser engine unavailable"
+            | "browser engine unreadable"
+            | "the embedded browser requires Windows" => BrowserEngineMissing,
+            "browser host required" => BrowserHostRequired,
+            "browser profile in use" => BrowserProfileBusy,
+            "browser not open" | "engine connection lost" => BrowserNotOpen,
+            "browser control changed" | "stale element" => BrowserControlChanged,
+            "destination not approved" => BrowserDestination,
+            "browser identity unverified" => BrowserIdentity,
             "workspace paused" => Paused,
             "Shortcut already in use" => ShortcutConflict,
             "claim task first" | "not claimant" => ClaimRequired,

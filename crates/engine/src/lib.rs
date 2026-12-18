@@ -2,6 +2,7 @@ mod access;
 mod activity;
 #[cfg(windows)]
 mod broker;
+mod browser;
 pub mod coding;
 mod connections;
 mod domain;
@@ -40,6 +41,7 @@ pub type Answer<T = Value> = Result<T, String>;
 pub type Args = BTreeMap<String, String>;
 #[derive(Clone)]
 pub struct Desk {
+    browser: std::sync::Arc<browser::Host>,
     selection_seen: std::sync::Arc<std::sync::Mutex<BTreeMap<String, (i64, i64)>>>,
     pool: SqlitePool,
     pages: pages::Cache,
@@ -142,6 +144,7 @@ impl Desk {
                     );
                 }
                 Action::Workspaces => return Ok(json!(self.spaces().await?)),
+                Action::BrowserEngine => return self.browser_engine_reply(&args).await,
                 Action::Catalog => return Ok(adapters::runtime::catalog()),
                 Action::TemplatePreview => {
                     let name = required(&args, "template")?;
@@ -215,9 +218,28 @@ impl Desk {
                     | Action::McpPreview
                     | Action::McpEcho
                     | Action::Permission
+                    | Action::BrowserEngine
+                    | Action::BrowserProfiles
+                    | Action::BrowserProfile
+                    | Action::BrowserProfileRemove
+                    | Action::BrowserOpen
+                    | Action::BrowserStatus
+                    | Action::BrowserNavigate
+                    | Action::BrowserVerify
+                    | Action::BrowserControl
+                    | Action::BrowserStop
+                    | Action::BrowserClear
+                    | Action::BrowserGrant
+                    | Action::BrowserRevoke
+                    | Action::BrowserFrame
+                    | Action::BrowserInput
             )
         {
             return Err("permission denied".into());
+        }
+        // Pixels and human input bypass the workspace record entirely.
+        if a.live_view() {
+            return self.browser_stream(&w, a, &args).await;
         }
         if a == Action::State && actor == "owner" && !args.is_empty() {
             return self.snapshot_page(&w, &args).await;
@@ -498,6 +520,20 @@ impl Desk {
             | Action::ObjectiveRun
             | Action::ObjectiveWatch => {
                 return Box::pin(self.harness_action(&w, state, v, a, &args, time)).await;
+            }
+            Action::BrowserGrant => return self.browser_grant(&w, state, v, &args, time).await,
+            Action::BrowserProfiles
+            | Action::BrowserProfile
+            | Action::BrowserProfileRemove
+            | Action::BrowserOpen
+            | Action::BrowserStatus
+            | Action::BrowserNavigate
+            | Action::BrowserVerify
+            | Action::BrowserControl
+            | Action::BrowserStop
+            | Action::BrowserClear
+            | Action::BrowserRevoke => {
+                return self.browser_action(&w, state, v, a, &args, time).await;
             }
             Action::Objectives => return state.objective_board(time),
             Action::AutonomyStatus => return Ok(json!(state.selections(None))),

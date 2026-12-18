@@ -29,6 +29,8 @@ pub struct Company {
     pub autonomy: BTreeMap<String, crate::objectives::autonomy::Enrollment>,
     #[serde(skip_serializing_if = "crate::harness::Harness::empty")]
     pub harness: crate::harness::Harness,
+    #[serde(skip_serializing_if = "crate::browser::Book::empty")]
+    pub browser: crate::browser::Book,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub objectives: Vec<crate::objectives::Goal>,
     pub review_dates: Args,
@@ -354,6 +356,7 @@ impl Company {
         self.clear_selection(None);
         self.engineering.freeze();
         self.harness.freeze();
+        self.browser.freeze();
         self.grants.clear();
         self.connections.clear();
         for agent in &mut self.data.agents {
@@ -494,7 +497,7 @@ impl Company {
         if let Some((_, brief)) = selection {
             input.push_str(brief);
         }
-        let tools = self.offer_tools(agent, task, &mut input);
+        let tools = self.offer_tools(agent, task, &mut input, time);
         if methods.len() > 1 {
             skill_set::report_instruction(&mut input);
         }
@@ -861,6 +864,7 @@ impl Company {
             Action::Emergency => {
                 self.clear_selection(None);
                 self.harness.freeze();
+                self.browser.freeze();
                 self.local_slots.clear();
                 self.slot_epoch = uid();
                 self.data.paused = true;

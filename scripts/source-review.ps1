@@ -6,7 +6,14 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $utf8 = [Text.UTF8Encoding]::new($false,$true)
-$limit = 8MB
+$limit = 16MB
+
+# The vendored browser engine is reviewed as a whole. Every file under it must
+# match the digest pinned in the manifest. Regenerate the manifest with
+# scripts/obscura/pin-source.ps1 after reviewing a change to that tree.
+$vendor = 'third_party/obscura/'
+$vendorManifest = 'third_party/obscura.sha256'
+$pinned = @{}
 
 # These five reviewed images are the only binary source assets. Pin their
 # bytes rather than accepting arbitrary data under an image extension.
@@ -19,6 +26,12 @@ $images = @{
 }
 
 function Test-SourceBlob([string]$Name,[byte[]]$Bytes,[string[]]$Terms) {
+    if ($Name.StartsWith($vendor,[StringComparison]::Ordinal)) {
+        if ($Name -match '[\x00-\x1f\x7f]|\.(?:exe|dll|msi|pdb|so|dylib)$') { return 'private-or-generated-path' }
+        $digest = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($Bytes)).ToLowerInvariant()
+        if ($pinned[$Name] -cne $digest) { return 'vendor-review-required' }
+        return
+    }
     if ($Name -match '[\x00-\x1f\x7f]|(?:^|/)(?:\.env[^/]*|\.private|\.ssh|node_modules|target|dist|coverage|\.npmrc|\.netrc|id_rsa|id_ed25519)(?:/|$)|\.(?:local|adskill|sqlite\d*|db)(?:-(?:wal|shm|journal))?$|\.(?:log|pem|pfx|p12|key|exe|dll|msi|pdb|so|dylib|wasm|zip|7z|tar|gz|class|jar)$') {
         return 'private-or-generated-path'
     }
@@ -73,7 +86,8 @@ function Test-ReviewFixtures {
         @('fixture-tenant/code.rs','', 'local-identifier'),
         @('app.ts', ('@sen' + 'try/browser'), 'telemetry-review'),
         @('main.ts', ('navigator.' + 'sendBeacon()'), 'telemetry-review'),
-        @('main.ts', ('VITE_' + 'E2E_MODE'), 'test-control-review')
+        @('main.ts', ('VITE_' + 'E2E_MODE'), 'test-control-review'),
+        @('third_party/obscura/unpinned.rs','fn main() {}', 'vendor-review-required')
     )
     $i = 0
     foreach ($case in $cases) {
@@ -151,6 +165,13 @@ try {
     } finally { $listing.Dispose() }
     $batch = Start-LocalGit @('cat-file','--batch')
     try {
+        foreach ($entry in $entries.Split([char]0,[StringSplitOptions]::RemoveEmptyEntries)) {
+            if ($entry -cmatch '(?s)^100644 ([0-9a-f]{40}|[0-9a-f]{64}) 0\t(.+)$' -and $Matches[2] -ceq $vendorManifest) {
+                foreach ($line in $utf8.GetString((Read-IndexBlob $batch $Matches[1])).Split([char]10)) {
+                    if ($line -cmatch '^([0-9a-f]{64})  (\S.*)$') { $pinned[$vendor + $Matches[2]] = $Matches[1] }
+                }
+            }
+        }
         foreach ($entry in $entries.Split([char]0,[StringSplitOptions]::RemoveEmptyEntries)) {
             $ordinal++
             if ($entry -cnotmatch '(?s)^100(?:644|755) ([0-9a-f]{40}|[0-9a-f]{64}) 0\t(.+)$') {

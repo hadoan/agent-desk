@@ -24,6 +24,7 @@ import { Submit } from "./Editor";
 import { HandoffRecord } from "./TaskHandoff";
 import { LiveTeam, OwnerQueue, OwnerRow, actionName } from "./LiveTeam";
 import { Handoffs } from "./Handoffs";
+import { Browser } from "./Browser";
 import { Pilot } from "./Pilot";
 import { Brief, DecisionRow, decisions, type Decision } from "./Brief";
 import { ActivityHistory } from "./ActivityHistory";
@@ -176,6 +177,8 @@ export function Pages(props: PageProps) {
         save={props.save}
       />
     );
+  if (!query && page === "Browser")
+    return <Browser key={workspace} workspace={workspace} />;
   if (!query && page === "Objectives")
     return (
       <Suspense fallback={<p role="status">{t("Loading…")}</p>}>

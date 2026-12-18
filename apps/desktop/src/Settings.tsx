@@ -13,6 +13,7 @@ import { Spending } from "./Spending";
 import { UsageReport } from "./UsageReport";
 import { Engineering } from "./Engineering";
 import { Team } from "./Team";
+import { BrowserProfiles } from "./Browser";
 
 const exportText = {
   "Optional template content": [
@@ -138,6 +139,7 @@ export default function Settings({
     ["team", "Team"],
     ["access", "Access and limits"],
     ["providers", "Connections"],
+    ["browser", "Browser profiles"],
     ["git", "Git"],
     ["data", "Data and recovery"],
     ["runtimes", "Runtime"],
@@ -223,6 +225,15 @@ export default function Settings({
             aria-label={t("Connections")}
           >
             <Connections s={s} save={save} workspace={workspace} />
+          </div>
+          <div
+            className="settings-section"
+            tabIndex={-1}
+            id="settings-browser"
+            role="group"
+            aria-label={t("Browser profiles")}
+          >
+            <BrowserProfiles key={workspace} workspace={workspace} />
           </div>
         </div>
         <div>

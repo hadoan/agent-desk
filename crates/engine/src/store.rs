@@ -110,6 +110,7 @@ impl Desk {
             pages: Default::default(),
             basis: Default::default(),
             selection_seen: Default::default(),
+            browser: Default::default(),
         })
     }
     pub(crate) async fn selection_version(&self, w: &str) -> Answer<Option<i64>> {
