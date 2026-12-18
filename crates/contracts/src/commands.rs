@@ -233,7 +233,7 @@ commands! {
     AutonomyCodex "autonomy-codex" [objective, agents, limit, confirm] [];
     AutonomyDisable "autonomy-disable" [objective, agent] [];
     MessageList "message-list" [objective] [agent];
-    MessageSend "message-send" [objective, from, to, text] [reply];
+    MessageSend "message-send" [objective, from, to, text] [reply, plan];
     ObjectivePreview "objective-preview" [title, metric, target, lead, due, limit, supervised] [base, context];
     ObjectiveLaunch "objective-launch" [title, metric, target, lead, due, limit, supervised, fingerprint, confirm] [base, context];
     ObjectiveUpdate "objective-update" [id, fingerprint, operation] [channel, count, sample, evidence, confirm, task, limit];

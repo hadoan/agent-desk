@@ -254,6 +254,18 @@ async fn budget_mode_reconsiders_only_evidence_visible_to_the_idle_agent() -> An
         .unwrap()
         .input;
     assert!(input.contains("Relevant observation") && !input.contains("Unrelated"));
+    autonomous_turn(&d, &next.selection, |_, _| {
+        Ok(Draft {
+            text: json!({"task":null,"reason":"No change in outcomes"}).to_string(),
+            ..Default::default()
+        })
+    })
+    .await?;
+    d.tick(W).await?;
+    d.call(request("note",json!({"id":"product-source","scope":"cpo","text":"Relevant observation","status":"active","version":"1"}))).await?;
+    assert_eq!(d.tick(W).await?, "idle");
+    d.call(request("note",json!({"id":"product-source","scope":"cpo","text":"Material change","status":"active","version":"2"}))).await?;
+    assert_eq!(d.tick(W).await?, "selection");
     Ok(())
 }
 
@@ -454,6 +466,171 @@ async fn codex_team_short_discussion_preserves_reply_and_stops_at_budget() -> An
     assert_eq!(c.transmissions[&reply]["outcome"], "uncertain");
     d.tick(W).await?;
     assert_eq!(d.tick(W).await?, "idle");
+    Ok(())
+}
+
+#[tokio::test]
+async fn codex_group_chat_resolves_short_replies_and_records_the_lead_plan() -> Answer<()> {
+    let (_tmp, d, preview, _) = configured_team("8", "codex-team", "budget").await?;
+    let selection = |c: &Company, who: &str| {
+        c.selections(None)
+            .into_iter()
+            .find(|s| s.agent == who)
+            .unwrap()
+            .selection
+    };
+    let first = selection(&d.load(W).await?.unwrap().0, "cpo");
+    autonomous_turn(&d, &first, |input, _| {
+        assert!(input.contains("Group chat") && input.contains("Only the lead chief"));
+        Ok(Draft {text:json!({"task":null,"reason":"Need a shared plan","messages":[{"to":"team","text":"Proposal: measure usage first."}]}).to_string(), ..Default::default()})
+    })
+    .await?;
+    d.tick(W).await?;
+    d.tick(W).await?;
+    let reply = selection(&d.load(W).await?.unwrap().0, "chief");
+    autonomous_turn(&d, &reply, |input, _| {
+        assert!(
+            input.contains("Proposal: measure usage first.")
+                && input.contains(r#""id":"M1""#)
+                && input.contains("You are the lead")
+        );
+        Ok(Draft {text:json!({"task":null,"reason":"Agreed","messages":[{"to":"team","text":"Final: cpo measures usage, chief reviews.","reply":"M1","plan":true}]}).to_string(), ..Default::default()})
+    })
+    .await?;
+    d.tick(W).await?;
+    let messages = d
+        .call(request("message-list", json!({"objective":preview["id"]})))
+        .await?;
+    assert_eq!(messages[1]["reply"], messages[0]["id"]);
+    assert_eq!(messages[1]["plan"], true);
+    assert_eq!(messages[1]["to"], "team");
+    let board = d.call(request("objectives", json!({}))).await?;
+    assert_eq!(board["objectives"][0]["plan"]["id"], messages[1]["id"]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn owner_group_message_gives_a_delegated_member_one_answer_and_keeps_it_on_standby()
+-> Answer<()> {
+    let (_tmp, d, g, _) = configured_team("10", "codex-team-lead", "budget").await?;
+    let wait: Fixture = |_, _| {
+        Ok(Draft {
+            text: json!({"task":null,"reason":"Waiting for evidence"}).to_string(),
+            ..Default::default()
+        })
+    };
+    let pick = current_choice(&d, "chief").await;
+    autonomous_turn(&d, &pick, wait).await?;
+    d.tick(W).await?;
+    d.call(request(
+        "message-send",
+        json!({"objective":g["id"],"from":"owner","to":"team","text":"What is the plan?"}),
+    ))
+    .await?;
+    let mut answered = Vec::new();
+    for round in 0..14 {
+        d.tick(W).await?;
+        let (c, _) = d.load(W).await?.unwrap();
+        let Some(turn) = c
+            .selections(None)
+            .into_iter()
+            .find(|s| s.state == "choosing")
+        else {
+            continue;
+        };
+        let fixture: Fixture = match (turn.agent.as_str(), answered.contains(&turn.agent)) {
+            ("cpo", false) => |input, _| {
+                assert!(
+                    input.contains("Group discussion turn")
+                        && input.contains("What is the plan?")
+                        && input.contains("Eligible tasks: []")
+                );
+                Ok(Draft {text:json!({"task":null,"reason":"Answer the owner","messages":[{"to":"team","text":"Product can test onboarding first."}]}).to_string(), ..Default::default()})
+            },
+            ("chief", false) => |input, _| {
+                assert!(input.contains("you have not answered there"));
+                Ok(Draft {text:json!({"task":null,"reason":"State the plan","messages":[{"to":"team","text":"Plan: cpo tests onboarding.","plan":true}]}).to_string(), ..Default::default()})
+            },
+            ("chief", true) => wait,
+            _ => panic!("a delegated member answered twice in round {round}"),
+        };
+        autonomous_turn(&d, &turn.selection, fixture).await?;
+        answered.push(turn.agent);
+    }
+    assert!(answered.contains(&"cpo".to_owned()) && answered.contains(&"chief".to_owned()));
+    let (c, _) = d.load(W).await?.unwrap();
+    let member = c
+        .selections(None)
+        .into_iter()
+        .find(|s| s.agent == "cpo")
+        .unwrap();
+    assert!(member.enabled && member.state == "standby");
+    assert!(
+        c.data
+            .tasks
+            .iter()
+            .filter(|t| t.owner == "cpo" && t.id.contains("-select-"))
+            .all(|t| t.status == "done")
+    );
+    let messages = d
+        .call(request(
+            "message-list",
+            json!({"objective":g["id"],"agent":"team"}),
+        ))
+        .await?;
+    let texts = messages
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| (m["from"].as_str().unwrap(), m["text"].as_str().unwrap()))
+        .collect::<Vec<_>>();
+    assert_eq!(texts.len(), 3);
+    assert!(texts.contains(&("cpo", "Product can test onboarding first.")));
+    let board = d.call(request("objectives", json!({}))).await?;
+    assert_eq!(
+        board["objectives"][0]["plan"]["text"],
+        "Plan: cpo tests onboarding."
+    );
+
+    // An answer outside the group is discarded and the member stays available.
+    d.call(request(
+        "message-send",
+        json!({"objective":g["id"],"from":"owner","to":"team","text":"Anything else?"}),
+    ))
+    .await?;
+    for _ in 0..14 {
+        d.tick(W).await?;
+        let (c, _) = d.load(W).await?.unwrap();
+        let Some(turn) = c
+            .selections(None)
+            .into_iter()
+            .find(|s| s.state == "choosing")
+        else {
+            continue;
+        };
+        let fixture: Fixture = if turn.agent == "cpo" {
+            |_, _| {
+                Ok(Draft {text:json!({"task":"T1","reason":"Take work","messages":[{"to":"team","text":"Discard me"}]}).to_string(), ..Default::default()})
+            }
+        } else {
+            wait
+        };
+        autonomous_turn(&d, &turn.selection, fixture).await?;
+    }
+    let (c, _) = d.load(W).await?.unwrap();
+    let member = c
+        .selections(None)
+        .into_iter()
+        .find(|s| s.agent == "cpo")
+        .unwrap();
+    assert!(member.enabled && member.state == "standby");
+    let messages = d
+        .call(request(
+            "message-list",
+            json!({"objective":g["id"],"agent":"team"}),
+        ))
+        .await?;
+    assert!(!messages.to_string().contains("Discard me"));
     Ok(())
 }
 
@@ -1095,6 +1272,101 @@ fn assign_experiment(input: &str, _: &std::sync::atomic::AtomicBool) -> Answer<D
             "new_task":{"title":"Trial welcome variant","criteria":"Deliver a shorter variant and specify when to revert."}}).to_string(),
         ..Default::default()
     })
+}
+
+#[tokio::test]
+async fn lead_batches_independent_work_and_rechecks_after_restart() -> Answer<()> {
+    for mode in ["success", "interrupt", "revoke", "over-budget"] {
+        let limit = if mode == "over-budget" { "3" } else { "8" };
+        let (dir, d, g, _) = configured_team(limit, "codex-team-lead", "budget").await?;
+        let pick = current_choice(&d, "chief").await;
+        autonomous_turn(&d,&pick,|_,_|Ok(Draft{
+            text:json!({"task":null,"reason":"Independent checks",
+            "new_task":{"title":"Measure responses","criteria":"Report evidence"},
+            "additional":[{"delegate":"cpo","new_task":{"title":"Check accessibility","criteria":"Check focus"}}]}).to_string(),
+            ..Default::default()
+        })).await?;
+        d.tick(W).await?;
+        let (c, _) = d.load(W).await?.unwrap();
+        if mode == "over-budget" {
+            assert!(!c.data.tasks.iter().any(|t| t.title == "Measure responses"));
+            continue;
+        }
+        let first = c
+            .selections(None)
+            .into_iter()
+            .find(|e| e.agent == "chief")
+            .unwrap()
+            .run;
+        assert!(!first.is_empty());
+        assert!(
+            !c.data
+                .tasks
+                .iter()
+                .any(|t| t.title == "Check accessibility")
+        );
+        let response: Fixture = if mode == "interrupt" {
+            |_, _| Err("timeout".into())
+        } else {
+            |_, _| {
+                Ok(Draft {
+                    text: "Observation".into(),
+                    ..Default::default()
+                })
+            }
+        };
+        autonomous_turn(&d, &first, response).await?;
+        if mode == "revoke" {
+            d.call(request(
+                "autonomy-disable",
+                json!({"objective":g["id"],"agent":"cpo"}),
+            ))
+            .await?;
+        }
+        drop(d);
+        let d = Desk::at(dir.path().into(), || NOW + 5).await?;
+        d.tick(W).await?;
+        let (c, _) = d.load(W).await?.unwrap();
+        if mode == "revoke" {
+            assert!(
+                !c.data
+                    .tasks
+                    .iter()
+                    .any(|t| t.title == "Check accessibility")
+            );
+            continue;
+        }
+        let second = c
+            .selections(None)
+            .into_iter()
+            .find(|e| e.agent == "chief")
+            .unwrap()
+            .run;
+        assert_ne!(first, second);
+        if mode == "interrupt" {
+            let held = c.data.runs.iter().find(|r| r.id == first).unwrap();
+            assert_eq!(held.status, "needs_reconciliation");
+            assert_eq!(held.attempt, 1);
+        }
+        assert!(
+            c.data
+                .runs
+                .iter()
+                .any(|r| r.id == second && r.agent == "cpo")
+        );
+        autonomous_turn(&d, &second, |_, _| {
+            Ok(Draft {
+                text: "Focus checked".into(),
+                ..Default::default()
+            })
+        })
+        .await?;
+        d.tick(W).await?;
+        let board = d.call(request("objectives", json!({}))).await?;
+        assert_eq!(board["objectives"][0]["activity"]["selection_runs"], 1);
+        assert_eq!(board["objectives"][0]["activity"]["work_runs"], 2);
+    }
+    Ok(())
 }
 
 #[tokio::test]

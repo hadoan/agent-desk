@@ -262,7 +262,7 @@ impl Profile {
         exchange_for(
             &mut cmd,
             cancel,
-            Duration::from_secs(85),
+            super::draft_timeout(),
             false,
             move |mut stdin, stdout, _| {
                 stdin

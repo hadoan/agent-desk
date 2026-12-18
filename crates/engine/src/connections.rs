@@ -421,7 +421,13 @@ impl Desk {
         let mut attempt = execution::Attempt::start(r, time, state.pins[&id].clone());
         attempt.runtime = format!("{} / {}", connection.provider, connection.model);
         state.attempts.push(attempt);
-        state.leases.insert(id.clone(), time + 105);
+        let lease = if connection.provider == CODEX {
+            // Leave time for process teardown and the final durable result.
+            adapters::codex::draft_timeout().as_secs() as i64 + 20
+        } else {
+            105
+        };
+        state.leases.insert(id.clone(), time + lease);
         state.transmissions.insert(id.clone(),json!({"scheduled":scheduled,"fingerprint":preview["fingerprint"],"provider":connection.provider,"model":connection.model,"destination":preview["destination"],"at":time,"outcome":if local{"no external effects"}else{"uncertain"}}));
         self.save(
             w,

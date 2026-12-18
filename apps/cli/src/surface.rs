@@ -10,7 +10,7 @@ fn action(spec: &CommandSpec) -> Key {
 const GROUPS: &[(&str, &str)] = &[
     (
         "message",
-        "Read and send objective messages between local agents",
+        "Read and send objective messages and group chat between local agents",
     ),
     (
         "autonomy",

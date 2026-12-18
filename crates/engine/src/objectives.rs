@@ -457,6 +457,7 @@ Return one JSON object. The required string advice is your recommendation or que
                 completed_tasks: work.filter(|s| s.task.status == "done").count() as u32,
             },
             messages: (!g.messages.is_empty()).then(|| g.messages.clone()),
+            plan: g.team_plan().filter(|_| self.group_chat()).cloned(),
             eligible: Some(
                 team.iter()
                     .filter(|a| a.kind == "agent")

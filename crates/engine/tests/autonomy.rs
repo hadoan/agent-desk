@@ -509,6 +509,143 @@ async fn manual_messages_require_the_same_team_and_replies_must_reverse_particip
 }
 
 #[tokio::test]
+async fn group_chat_reaches_every_teammate_and_only_the_lead_posts_the_final_plan() -> Answer<()> {
+    let (_tmp, d, g) = setup().await;
+    let post =
+        |from: &str, to: &str, text: &str| json!({"objective":g,"from":from,"to":to,"text":text});
+    let opened = call(
+        &d,
+        "message-send",
+        post("owner", "team", "What should we test first?"),
+    )
+    .await?;
+    for (from, to) in [("owner", "a"), ("outside", "team"), ("team", "a")] {
+        assert!(
+            call(&d, "message-send", post(from, to, "no"))
+                .await
+                .is_err()
+        );
+    }
+    let mut reply = post("a", "team", "Compare last week's cases.");
+    reply["reply"] = opened["id"].clone();
+    let idea = call(&d, "message-send", reply.clone()).await?;
+    // Nobody answers their own group message. A direct reply cannot cite it
+    // unless it goes to the author.
+    reply["reply"] = idea["id"].clone();
+    assert!(call(&d, "message-send", reply).await.is_err());
+    let mut aside = post("b", "chief", "Which week?");
+    aside["reply"] = idea["id"].clone();
+    assert!(call(&d, "message-send", aside.clone()).await.is_err());
+    aside["to"] = json!("a");
+    call(&d, "message-send", aside).await?;
+
+    let agreed = format!(
+        "A reviews facts, then B compares evidence. {}",
+        "x".repeat(2000)
+    );
+    let mut plan = post("a", "team", &agreed);
+    plan["plan"] = json!("true");
+    assert!(call(&d, "message-send", plan.clone()).await.is_err());
+    plan["from"] = json!("chief");
+    plan["to"] = json!("a");
+    assert!(call(&d, "message-send", plan.clone()).await.is_err());
+    plan["to"] = json!("team");
+    plan["text"] = json!("x".repeat(4001));
+    assert!(call(&d, "message-send", plan.clone()).await.is_err());
+    plan["plan"] = json!("yes");
+    assert!(call(&d, "message-send", plan.clone()).await.is_err());
+    plan["plan"] = json!("true");
+    plan["text"] = json!(agreed);
+    let settled = call(&d, "message-send", plan).await?;
+    assert!(
+        call(&d, "message-send", post("chief", "team", &"y".repeat(1201)))
+            .await
+            .is_err()
+    );
+    let view = call(&d, "objectives", json!({})).await?["objectives"][0].clone();
+    assert_eq!(view["plan"]["id"], settled["id"]);
+    assert_eq!(view["plan"]["from"], "chief");
+    assert_eq!(view["messages"][0].get("plan"), None);
+    let seen = call(&d, "message-list", json!({"objective":g,"agent":"b"})).await?;
+    assert_eq!(seen.as_array().unwrap().len(), 4);
+
+    // A teammate who never took part reads the whole discussion and plan.
+    enable(&d, &g, "b", "2").await?;
+    d.tick(W).await?;
+    d.tick(W).await?;
+    let picking = status(&d, "b").await["selection"].clone();
+    let run = call(&d, "state", json!({"view":"run","record":picking})).await?;
+    let input = run["runs"][0]["input"].as_str().unwrap();
+    for expected in [
+        "What should we test first?",
+        "Compare last week's cases.",
+        "A reviews facts, then B compares evidence.",
+        "current final plan",
+        "Only the lead chief posts the final plan",
+    ] {
+        assert!(input.contains(expected), "{expected}");
+    }
+    choose(&d,"b",json!({"task":null,"reason":"The plan covers my part","messages":[{"to":"team","text":"I can start on the evidence.","reply":settled["id"]}]})).await?;
+    d.tick(W).await?;
+    let thread = call(&d, "message-list", json!({"objective":g})).await?;
+    assert_eq!(thread[4]["from"], "b");
+    assert_eq!(thread[4]["to"], "team");
+    assert_eq!(thread[4]["reply"], settled["id"]);
+    assert_eq!(thread[4]["run"], picking);
+    assert_eq!(d.tick(W).await?, "idle");
+
+    // An owner question wakes the idle teammate. A teammate's own decision
+    // cannot replace the lead's plan.
+    call(
+        &d,
+        "message-send",
+        post("owner", "team", "Anything missing?"),
+    )
+    .await?;
+    assert_eq!(d.tick(W).await?, "selection");
+    d.tick(W).await?;
+    choose(&d,"b",json!({"task":null,"reason":"Override","messages":[{"to":"team","text":"B decides everything.","plan":true}]})).await?;
+    d.tick(W).await?;
+    assert_eq!(status(&d, "b").await["state"], "blocked");
+    assert_eq!(
+        call(&d, "message-list", json!({"objective":g}))
+            .await?
+            .as_array()
+            .unwrap()
+            .len(),
+        6
+    );
+
+    // The lead revises the plan from its own decision.
+    let planning =
+        call(&d, "objectives", json!({})).await?["objectives"][0]["steps"][0]["run_id"].clone();
+    call(&d, "cancel", json!({"id":planning})).await?;
+    enable(&d, &g, "chief", "1").await?;
+    d.tick(W).await?;
+    d.tick(W).await?;
+    let deciding = status(&d, "chief").await["selection"].clone();
+    let run = call(&d, "state", json!({"view":"run","record":deciding})).await?;
+    let input = run["runs"][0]["input"].as_str().unwrap();
+    assert!(input.contains("You are the lead") && input.contains("Anything missing?"));
+    choose(&d,"chief",json!({"task":null,"reason":"Evidence first","messages":[{"to":"team","text":"Revised: B compares evidence first.","plan":true}]})).await?;
+    d.tick(W).await?;
+    let view = call(&d, "objectives", json!({})).await?["objectives"][0].clone();
+    assert_eq!(view["plan"]["text"], "Revised: B compares evidence first.");
+    assert_eq!(view["plan"]["run"], deciding);
+    assert_eq!(view["progress"], Value::Null);
+    let state = call(&d, "state", json!({})).await?;
+    assert!(
+        state["tasks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|t| t["id"].as_str().unwrap().starts_with('T'))
+            .all(|t| t["status"] == "open")
+    );
+    Ok(())
+}
+
+#[tokio::test]
 async fn withdrawn_work_costs_no_run_and_reopening_it_is_actionable() -> Answer<()> {
     let (_tmp, d, g) = setup().await;
     enable(&d, &g, "a", "3").await?;

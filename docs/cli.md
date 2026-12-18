@@ -311,6 +311,27 @@ The next worker check validates the exact task, dependencies, owner, objective e
 
 To let two agents exchange questions, enable both for the same objective. Allow at least two decisions for the agent asking a question if it should reconsider after the reply. A teammate message can wake an idle agent once while the underlying work and evidence stay the same. Further replies stay in the conversation for the next useful turn. This survives restarts. A manual message can still wake its recipient. A disabled recipient can still receive a message. Check `autonomy status` before expecting an answer. Each objective allows up to 64 manual messages. Agent messages are bounded separately by the decision count and three messages per decision. Codex receives short reply references for its current inbox. The engine resolves them to the stored IDs and validates both participants. CLI users still use the permanent IDs from `message list`.
 
+### Discuss an objective in the group chat
+
+Every objective has a group chat. A message addressed to `team` reaches each eligible agent on the objective except its author. Agents read it with their direct messages before their next decision or draft. The owner can open a topic under their own name. An agent's decision can post with `"to":"team"` in its `messages`.
+
+```powershell
+& $desk @w message send --objective $objectiveId --from owner --to team --text "Which channel should we test first?"
+& $desk @w message send --objective $objectiveId --from $agentId --to team --reply $messageId --text "Search has the only baseline."
+& $desk @w message list --objective $objectiveId --agent team
+```
+
+A group reply stays in the group and cannot answer the sender's own message. A direct message may cite a group message only when it goes to that message's author. The owner speaks only in the group chat. Only the objective lead closes a discussion with the final plan.
+
+```powershell
+& $desk @w message send --objective $objectiveId --from $leadId --to team --plan true --text "Reader measures search first. Planner reviews the result on Friday."
+& $desk @w objective list
+```
+
+A plan holds up to 4,000 UTF-8 bytes. Other messages keep the 1,200 byte limit. A lead agent sets `"plan":true` on a team message in its decision. A plan flag from any other agent invalidates that decision. The lead's latest plan appears as `plan` on the objective and in **Agent conversation**. It stays in every teammate's input after newer messages displace it. A revised plan replaces it and earlier plans remain in the history.
+
+A plan coordinates the team. It assigns no task, starts no run and grants no authority. Use `objective update` or an authorized lead decision to assign work. An owner message to the group can wake each enabled idle agent for one decision, and each decision costs a run. An agent that has not yet answered the owner in the group is told to answer there. With `--confirm codex-team-lead`, each teammate on delegated work only also gets one discussion turn per owner message. That turn offers no task, can only post to `team` and returns the teammate to standby. It waits until the lead is idle with no queued assignments and at least three runs remain. Teammate messages never trigger these turns. The group chat allows 256 manual messages per objective, separate from the 64 direct ones. A workspace with an agent whose ID is `team` keeps direct messages to that agent and has no group chat.
+
 ### Run a Codex team on one objective
 
 The local owner can authorize automatic Codex decisions and drafts within the objective's current run budget. New grants have no hourly cutoff. Follow [workspace sign-in](providers.md#codex-with-chatgpt-sign-in) first. Check the executable, workspace, accounts, objective and eligible backlog. Codex receives task summaries, roles, skills, applicable memory and recent internal messages. Selected work sends its own context. ChatGPT plan limits or credits apply. A configured monetary ceiling blocks this mode.
@@ -358,7 +379,13 @@ $team = @($goal.lead, $firstAgentId, $secondAgentId) | Select-Object -Unique
 
 Only the lead chooses. Recipients show `standby` in the CLI and **Delegated work only** on the desktop. Both display the decision lead. Recipients spend no runs waiting. A numeric decision limit applies to the lead. In budget mode the whole group shares the original objective ceiling.
 
-The lead can wait, take an eligible task, create its own local task or give a new task to one authorized recipient. To delegate, its decision sets `task` to null, supplies `new_task` with a title and criteria, and adds a top-level `delegate` with an eligible agent ID. The recipient chooses its own skills. A message alone assigns no work. The selection and the resulting draft each cost one run. The lead's status links to that work run and the assignment shows the actual recipient.
+The lead can wait, take an eligible task, create its own local task or give a new task to an authorized recipient. To delegate, its decision sets `task` to null, supplies `new_task` with a title and criteria, and adds a top-level `delegate` with an eligible agent ID. The recipient chooses its own skills. A message alone assigns no work.
+
+With `--limit budget`, the lead can group independent assignments into a single decision. When creating a new task it may include an `additional` array of objects, each with a distinct `delegate` and a `new_task` containing `title` and `criteria`. Each recipient appears at most once. One decision and three work runs cost four runs in total. The lead's status links to the current work run. Check `objective watch` for the individual assignments.
+
+Assignments run in order. The queue survives a restart. Each assignment is checked again before it starts and consumes no budget while waiting. A revoked recipient is skipped. Changed readings, new messages or changed lead context can invalidate the remaining queue. Rewriting the same visible notes no longer wakes an idle lead. Keep refresh timestamps in the reporting system and update shared notes when the results change.
+
+If a Codex request is interrupted, Agent Desk retains it for reconciliation and can start the next independent assignment without repeating the request. To allow longer drafts, set `AGENTDESK_CODEX_TIMEOUT_SECONDS` in the environment of the desktop or worker before launching it. The broker reads the setting once. Valid values are 1 through 3600 seconds. Missing or invalid values use 85 seconds. The recovery lease includes 20 extra seconds for cleanup. The setting does not extend the objective deadline or any authorization.
 
 The engine rechecks both profiles, permissions and provider bindings. Each team authorization is distinct. Stopping a recipient revokes it for future handoffs. Stopping the lead ends the group. Requests already sent can still consume credits. Existing approvals, external delivery, release controls and recording measured progress remain separate. This mode does not approve any draft automatically.
 

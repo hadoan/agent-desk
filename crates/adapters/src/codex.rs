@@ -3,6 +3,30 @@
 use crate::runtime::Draft;
 use std::{path::Path, sync::atomic::AtomicBool};
 
+/// Read once in the broker so the process deadline and its recovery lease agree.
+pub fn draft_timeout() -> std::time::Duration {
+    static DEADLINE: std::sync::OnceLock<std::time::Duration> = std::sync::OnceLock::new();
+    *DEADLINE.get_or_init(|| {
+        let value = std::env::var("AGENTDESK_CODEX_TIMEOUT_SECONDS").ok();
+        std::time::Duration::from_secs(timeout_seconds(value.as_deref()))
+    })
+}
+
+fn timeout_seconds(value: Option<&str>) -> u64 {
+    value
+        .and_then(|s| s.parse().ok())
+        .filter(|s| (1..=3600).contains(s))
+        .unwrap_or(85)
+}
+
+#[test]
+fn configurable_draft_timeout_is_bounded() {
+    assert_eq!(timeout_seconds(Some("240")), 240);
+    for invalid in [None, Some("0"), Some("3601"), Some("unlimited")] {
+        assert_eq!(timeout_seconds(invalid), 85);
+    }
+}
+
 #[cfg(any(windows, test))]
 mod profile;
 #[cfg(windows)]

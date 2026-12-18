@@ -136,10 +136,10 @@ pub(super) fn description(action: Action) -> &'static str {
             "Authorize connected Codex agents (comma-separated IDs) to select, discuss and draft for one objective. Use --limit budget for continuing work within the current shared run budget or --limit 1 through 8 for a per-agent decision cap. No hourly expiry. Enables supervised mode. Plan usage applies. Pass --confirm codex-team for existing work or --confirm codex-team-create to also allow new local tasks. With --confirm codex-team-lead include the objective lead and recipients. Only the lead chooses and may assign new local drafts directly to those teammates"
         }
         MessageList => {
-            "Read internal conversations on one objective, optionally filtered to a participant"
+            "Read internal conversations on one objective, optionally filtered to a participant. Use --agent team for the group chat only"
         }
         MessageSend => {
-            "Record a manual agent message on an objective. Use --reply ID to answer a teammate"
+            "Record a manual agent message on an objective. Use --reply ID to answer a teammate. Use --to team for the group chat, where --from owner speaks as the owner. The lead closes a discussion with --to team --plan true"
         }
         AutonomyEnable => {
             "Allow an idle agent to choose work for one objective. Set a decision limit and --confirm select. Each selection and task consumes a run"

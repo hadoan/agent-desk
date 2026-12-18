@@ -71,6 +71,13 @@ Reply|Antworten|Trả lời
 From agent|Von Agent|Từ tác nhân
 To agent|An Agent|Đến tác nhân
 Send internally|Intern senden|Gửi nội bộ
+Whole team|Gesamtes Team|Cả nhóm
+Workspace owner|Inhaber des Arbeitsbereichs|Chủ không gian làm việc
+Final plan|Endgültiger Plan|Kế hoạch cuối cùng
+Earlier plan|Früherer Plan|Kế hoạch trước đó
+Post as the final plan|Als endgültigen Plan veröffentlichen|Đăng làm kế hoạch cuối cùng
+Messages to the whole team form this objective's group chat. Every eligible agent reads it before its next decision. The lead closes a discussion with the final plan.|Nachrichten an das gesamte Team bilden den Gruppenchat dieses Ziels. Jeder berechtigte Agent liest ihn vor seiner nächsten Entscheidung. Die Leitung schließt eine Diskussion mit dem endgültigen Plan ab.|Tin nhắn gửi cả nhóm tạo thành cuộc trò chuyện nhóm của mục tiêu này. Mỗi tác nhân đủ điều kiện đọc nó trước quyết định tiếp theo. Trưởng nhóm kết thúc thảo luận bằng kế hoạch cuối cùng.
+A plan coordinates the team. It assigns no task and grants no authority.|Ein Plan koordiniert das Team. Er weist keine Aufgabe zu und erteilt keine Befugnis.|Kế hoạch giúp điều phối nhóm. Kế hoạch không giao nhiệm vụ và không cấp quyền hạn.
 Execution harness|Ausführungsumgebung|Bộ thực thi
 Target|Zielwert|Mục tiêu
 Filter by agent|Nach Agent filtern|Lọc theo tác nhân

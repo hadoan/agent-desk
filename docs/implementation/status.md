@@ -4,6 +4,16 @@ Local delivery · main · Windows x64 · 2026-12-17. The scope was ALL. This led
 
 See [current build evidence and remaining work](#codex-session-controls) at the end. Older builds are historical.
 
+## Autonomous team execution · 2026-12-18
+
+The CLI and desktop use the same Rust scheduler. A budget-authorized lead may group independent assignments into one decision. Only the current assignment is claimed and charged. Engine tests cover restart, changed evidence, revoked recipients and budget rejection. Idle decisions compare visible note content while in-flight runs retain revision checks. External actions still require separate authority.
+
+## Objective group chat and final plan · 2026-12-18
+
+Each objective has a [group chat](../cli.md#discuss-an-objective-in-the-group-chat). A message to `team` reaches every eligible agent except its author. The owner can post under their own name from the CLI or the desktop **Agent conversation** panel. Only the lead can mark a team message as the final plan. The latest plan appears on the objective and stays in each teammate's input. A plan assigns no task and grants no authority.
+
+Engine tests cover owner and agent posts, group and private replies, plan limits, a rejected plan from a non-lead decision, waking an idle teammate and Codex short reply references. A desktop test covers owner posts, the lead's plan control and group replies. An owner message gives each teammate on delegated work only one discussion turn that can only post to the group. A test covers a valid answer, a discarded answer that tried to take a task, and the return to standby. No live provider took part in the tests. Nothing turns an agreed plan into assignments automatically.
+
 ## Handoffs for human review
 
 The [browser transfer controls](../cli.md#move-a-draft-to-the-browser) support user-opened X post and reply composers, Reddit text submissions and dragging plain text into a chosen editor. Reddit discussion URLs remain links to the original conversation. Composer URL tests run offline and do not demonstrate acceptance by a live web editor.

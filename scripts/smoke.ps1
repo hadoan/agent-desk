@@ -93,6 +93,9 @@ if($proof.observed -ne '4' -or !$proof.completed -or $proof.status -ne 'passed')
 if((Invoke-DeskTest @common experiment results --id $proof.id).run -ne $selected.run){throw 'Wrong experiment run'}
 $watched=Invoke-DeskTest @common objective watch --id $choicePlan.id
 if($null -ne $watched.progress -or $watched.activity.completed_tasks -ne 1){throw 'Unexpected objective progress'}
+$null=Invoke-DeskTest @common message send --objective $choicePlan.id --from owner --to team --text 'Agree the order of checks.'
+$null=Invoke-DeskTest @common message send --objective $choicePlan.id --from planner --to team --plan true --text 'Reader measures first.'
+if(((Invoke-DeskTest @common objective list).objectives | Where-Object id -eq $choicePlan.id).plan.text -ne 'Reader measures first.'){throw 'Team plan missing'}
 $null=Invoke-DeskTest @common harness learn --id $proof.id --scope reader --confirm remember
 $null=Invoke-DeskTest @common pause-all
-'PASS doctor / templates / 3 calendar days / restart / replay / dispatch / approval / multi-skill selection / autonomous claims and messages / measured experiment / learning / pause'
+'PASS doctor / templates / 3 calendar days / restart / replay / dispatch / approval / multi-skill selection / autonomous claims and messages / group chat plan / measured experiment / learning / pause'

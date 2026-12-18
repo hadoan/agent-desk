@@ -329,6 +329,91 @@ it("replies to the original agent in the same objective without a handoff", asyn
   expect(requests.some((r) => r.action === "handoff")).toBe(false);
 });
 
+it("posts to the group chat as the owner and lets only the lead close with a final plan", async () => {
+  const message = {
+    id: "g1",
+    run: "",
+    from: "owner",
+    to: "team",
+    text: "What should we test first?",
+    at: 1770000000,
+    reply: "",
+  };
+  const plan = {
+    ...message,
+    id: "g2",
+    from: "co-ceo",
+    text: "Reader checks coverage first.",
+    plan: true,
+  };
+  const { user, requests } = setup([
+    { ...goal, eligible: ["co-ceo", "reader"], messages: [message, plan], plan },
+  ]);
+  await user.click(await screen.findByText(/Agent conversation/));
+  expect(screen.getAllByText("Final plan")).toHaveLength(2);
+  expect(screen.getAllByText("Reader checks coverage first.")).toHaveLength(2);
+  expect(screen.queryByLabelText("Post as the final plan")).toBeNull();
+  const body = screen.getByLabelText("Manual message");
+  await user.type(body, "Any objections?");
+  await user.click(screen.getByText("Send internally"));
+  await waitFor(() =>
+    expect(requests).toContainEqual({
+      workspace: "one",
+      action: "message-send",
+      args: {
+        objective: goal.id,
+        from: "owner",
+        to: "team",
+        text: "Any objections?",
+      },
+    }),
+  );
+  await user.selectOptions(screen.getByLabelText("From agent"), "reader");
+  expect(screen.queryByLabelText("Post as the final plan")).toBeNull();
+  await user.selectOptions(screen.getByLabelText("From agent"), "co-ceo");
+  await user.click(screen.getByLabelText("Post as the final plan"));
+  await user.type(screen.getByLabelText("Manual message"), "Revised plan.");
+  await user.click(screen.getByText("Send internally"));
+  await waitFor(() =>
+    expect(requests).toContainEqual({
+      workspace: "one",
+      action: "message-send",
+      args: {
+        objective: goal.id,
+        from: "co-ceo",
+        to: "team",
+        text: "Revised plan.",
+        plan: "true",
+      },
+    }),
+  );
+  // The newest message comes first, below the message box.
+  const rows = screen.getAllByRole("article");
+  expect(rows[1].textContent).toContain("Reader checks coverage first.");
+  expect(rows[2].textContent).toContain("What should we test first?");
+  expect(
+    screen.getByText("Send internally").compareDocumentPosition(rows[0]) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  // A group reply stays in the group and cannot come from its author.
+  await user.click(screen.getAllByRole("button", { name: "Reply" })[0]);
+  await user.type(screen.getByLabelText("Manual message"), "Agreed.");
+  await user.click(screen.getByText("Send internally"));
+  await waitFor(() =>
+    expect(requests).toContainEqual({
+      workspace: "one",
+      action: "message-send",
+      args: {
+        objective: goal.id,
+        reply: "g2",
+        from: "owner",
+        to: "team",
+        text: "Agreed.",
+      },
+    }),
+  );
+});
+
 it("keeps decision history separate from completed work", async () => {
   const { user } = setup([{
     ...goal,

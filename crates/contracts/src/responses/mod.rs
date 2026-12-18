@@ -69,6 +69,10 @@ pub struct Autonomy {
 #[derive(Clone, Debug, Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
 pub struct AgentMessage {
+    // The lead's final plan for the objective group chat.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub plan: Option<bool>,
     pub id: String,
     pub from: String,
     pub to: String,
@@ -136,6 +140,9 @@ pub struct ObjectiveView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub messages: Option<Vec<AgentMessage>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub plan: Option<AgentMessage>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub eligible: Option<Vec<String>>,

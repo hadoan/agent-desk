@@ -234,6 +234,10 @@ function Creator({
   );
 }
 
+// Reserved participants of the objective group chat, as the engine names them.
+const TEAM = "team";
+const OWNER = "owner";
+
 function Conversation({
   workspace,
   goal,
@@ -243,16 +247,51 @@ function Conversation({
   const stamp = useStamp();
   const client = useQueryClient();
   const [reply, setReply] = useState<AgentMessage>();
-  const [sender, setSender] = useState("");
+  const [sender, setSender] = useState(OWNER);
+  const [recipient, setRecipient] = useState(TEAM);
+  const [final, setFinal] = useState(false);
   const [body, setBody] = useState("");
   const messages = goal.messages ?? [];
   const team = goal.eligible ?? [];
-  const from = reply?.to ?? (team.includes(sender) ? sender : team[0]);
+  // An agent that already uses the reserved ID keeps its direct messages.
+  const grouped = !team.includes(TEAM);
+  const shared = (m: AgentMessage) => grouped && m.to === TEAM;
+  // A direct reply reverses its participants. A group reply stays in the
+  // group and may come from the owner or any other teammate.
+  const direct = reply && !shared(reply);
+  const senders = [...(grouped ? [OWNER] : []), ...team].filter(
+    (id) => id !== reply?.from,
+  );
+  const from = direct
+    ? reply.to
+    : senders.includes(sender)
+      ? sender
+      : senders[0];
+  const recipients = [
+    ...(grouped ? [TEAM] : []),
+    ...(from === OWNER ? [] : team.filter((id) => id !== from)),
+  ];
+  const to = reply
+    ? direct
+      ? reply.from
+      : TEAM
+    : recipients.includes(recipient)
+      ? recipient
+      : recipients[0];
+  const closing = grouped && to === TEAM && from === goal.lead;
+  const plan = closing && final;
+  const name = (id: string) =>
+    grouped && id === TEAM
+      ? t("Whole team")
+      : grouped && id === OWNER
+        ? t("Workspace owner")
+        : id;
   const send = useMutation({
     mutationFn: (args: CommandArgs<"message-send">) =>
       call(workspace, "message-send", args),
     onSuccess: () => {
       setBody("");
+      setFinal(false);
       setReply(undefined);
       return client.invalidateQueries({ queryKey: [workspace, "objectives"] });
     },
@@ -269,87 +308,83 @@ function Conversation({
           "Internal messages give teammates context for their next decision. They do not assign work or contact anyone outside this workspace.",
         )}
       </p>
-      {messages.map((m) => {
-        const parent = messages.find((x) => x.id === m.reply);
-        return (
-          <article className="selection-row" key={m.id}>
-            <div className="actions">
-              <strong>
-                <bdi>{m.from}</bdi> → <bdi>{m.to}</bdi>
-              </strong>
-              <small>
-                {stamp(m.at)} · {t(m.run ? "Agent decision" : "Manual message")}
-              </small>
-              {writable && team.includes(m.from) && team.includes(m.to) && (
-                <button disabled={send.isPending} onClick={() => setReply(m)}>
-                  {t("Reply")}
-                </button>
-              )}
-            </div>
-            {parent && <blockquote>{parent.text}</blockquote>}
-            <p className="objective-advice">{m.text}</p>
-          </article>
-        );
-      })}
+      {grouped && (
+        <small>
+          {t(
+            "Messages to the whole team form this objective's group chat. Every eligible agent reads it before its next decision. The lead closes a discussion with the final plan.",
+          )}
+        </small>
+      )}
       {writable && (
         <form
           className="objective-grid"
           onSubmit={(e) => {
             e.preventDefault();
             if (send.isPending || !body.trim()) return;
-            const to = reply?.from ?? values(e.currentTarget)("to").to;
             send.mutate({
               objective: goal.id,
               from,
               to,
               text: body,
               ...(reply ? { reply: reply.id } : {}),
+              ...(plan ? { plan: "true" } : {}),
             });
           }}
         >
-          {reply ? (
+          {reply && (
             <div className="wide">
               <p>
-                {t("Reply")} · {reply.to} → {reply.from}
+                {t("Reply")} · {name(from)} → {name(to)}
               </p>
               <blockquote>{reply.text}</blockquote>
               <button type="button" onClick={() => setReply(undefined)}>
                 {t("Cancel")}
               </button>
             </div>
-          ) : (
-            <>
-              <label>
-                {t("From agent")}
-                <select
-                  value={from}
-                  onChange={(e) => setSender(e.target.value)}
-                >
-                  {team.map((id) => (
-                    <option key={id}>{id}</option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                {t("To agent")}
-                <select name="to" key={from} required>
-                  {team
-                    .filter((id) => id !== from)
-                    .map((id) => (
-                      <option key={id}>{id}</option>
-                    ))}
-                </select>
-              </label>
-            </>
+          )}
+          {!direct && (
+            <label>
+              {t("From agent")}
+              <select value={from} onChange={(e) => setSender(e.target.value)}>
+                {senders.map((id) => (
+                  <option key={id} value={id}>
+                    {name(id)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {!reply && (
+            <label>
+              {t("To agent")}
+              <select value={to} onChange={(e) => setRecipient(e.target.value)}>
+                {recipients.map((id) => (
+                  <option key={id} value={id}>
+                    {name(id)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {closing && (
+            <label className="wide">
+              <input
+                type="checkbox"
+                checked={final}
+                onChange={(e) => setFinal(e.target.checked)}
+                disabled={send.isPending}
+              />{" "}
+              {t("Post as the final plan")}
+            </label>
           )}
           <label className="wide">
             {t("Manual message")}
             <textarea
               value={body}
               onChange={(e) => setBody(e.target.value)}
-              rows={3}
+              rows={plan ? 8 : 3}
               required
-              maxLength={1200}
+              maxLength={plan ? 4000 : 1200}
               disabled={send.isPending}
             />
           </label>
@@ -359,6 +394,51 @@ function Conversation({
         </form>
       )}
       <Alert error={send.error} focus />
+      {goal.plan && (
+        <article className="selection-row team-plan">
+          <div className="actions">
+            <strong>{t("Final plan")}</strong>
+            <small>
+              <bdi>{goal.plan.from}</bdi> · {stamp(goal.plan.at)}
+            </small>
+          </div>
+          <p className="objective-advice">{goal.plan.text}</p>
+          <small>
+            {t(
+              "A plan coordinates the team. It assigns no task and grants no authority.",
+            )}
+          </small>
+        </article>
+      )}
+      {[...messages].reverse().map((m) => {
+        const parent = messages.find((x) => x.id === m.reply);
+        return (
+          <article className="selection-row" key={m.id}>
+            <div className="actions">
+              <strong>
+                <bdi>{name(m.from)}</bdi> → <bdi>{name(m.to)}</bdi>
+              </strong>
+              {m.plan && (
+                <Badge>
+                  {t(m.id === goal.plan?.id ? "Final plan" : "Earlier plan")}
+                </Badge>
+              )}
+              <small>
+                {stamp(m.at)} · {t(m.run ? "Agent decision" : "Manual message")}
+              </small>
+              {writable &&
+                (shared(m) ||
+                  (team.includes(m.from) && team.includes(m.to))) && (
+                  <button disabled={send.isPending} onClick={() => setReply(m)}>
+                    {t("Reply")}
+                  </button>
+                )}
+            </div>
+            {parent && <blockquote>{parent.text}</blockquote>}
+            <p className="objective-advice">{m.text}</p>
+          </article>
+        );
+      })}
     </details>
   );
 }

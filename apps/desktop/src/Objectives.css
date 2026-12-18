@@ -52,6 +52,12 @@
 .selection-row .actions {
   flex-wrap: wrap;
 }
+.selection-row.team-plan {
+  border: 1px solid var(--teal);
+  border-radius: var(--radius);
+  background: var(--surface);
+  padding: 2px 12px 10px;
+}
 .task-selection blockquote {
   margin: 6px 0;
   padding: 5px 12px;
