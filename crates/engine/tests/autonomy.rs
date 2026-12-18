@@ -74,6 +74,138 @@ async fn choose(d: &Desk, id: &str, decision: Value) -> Answer {
     .await
 }
 #[tokio::test]
+async fn manual_post_defaults_to_destination_or_allows_no_link() -> Answer<()> {
+    let (_tmp, d, goal) = setup().await;
+    for (title, destination, field, expected) in [
+        (
+            "One",
+            "https://example.org/thread",
+            None,
+            "https://example.org/thread",
+        ),
+        (
+            "Two",
+            "https://example.org/thread",
+            Some("  "),
+            "https://example.org/thread",
+        ),
+        ("Three", "Local channel", None, ""),
+        ("Four", "", Some(""), ""),
+        (
+            "Five",
+            "https://example.org/thread",
+            Some("https://example.org/comment"),
+            "https://example.org/comment",
+        ),
+    ] {
+        let card = call(
+            &d,
+            "handoffs-create",
+            json!({"title":title,"text":title,"destination":destination}),
+        )
+        .await?;
+        let mut report =
+            json!({"id":card["id"],"revision":"1","objective":goal,"confirm":"posted"});
+        if let Some(value) = field {
+            report["permalink"] = json!(value);
+        }
+        let receipt = call(&d, "handoffs-report", report.clone()).await?;
+        assert_eq!(receipt["posted"]["permalink"], expected);
+        assert!(call(&d, "handoffs-report", report).await.is_err());
+    }
+    let messages = call(&d, "message-list", json!({"objective":goal})).await?;
+    assert_eq!(messages.as_array().unwrap().len(), 5);
+    assert!(
+        messages[0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("Saved destination https://example.org/thread")
+    );
+    assert!(
+        messages[2]["text"]
+            .as_str()
+            .unwrap()
+            .contains("No public link")
+    );
+    Ok(())
+}
+#[tokio::test]
+async fn owner_post_reaches_lead_and_author_and_wakes_an_idle_lead_once() -> Answer<()> {
+    let (_tmp, d, g) = setup().await;
+    // The fixture leaves the lead's first manual planning run open.
+    let planning =
+        call(&d, "objectives", json!({})).await?["objectives"][0]["steps"][0]["run_id"].clone();
+    call(&d, "cancel", json!({"id":planning})).await?;
+    enable(&d, &g, "a", "1").await?;
+    d.tick(W).await?;
+    d.tick(W).await?;
+    choose(
+        &d,
+        "a",
+        json!({"task":"T2","reason":"Prepare reply","skills":["qa-plan"]}),
+    )
+    .await?;
+    assert_eq!(d.tick(W).await?, "selection");
+    assert_eq!(status(&d, "a").await["state"], "claimed");
+    let run = status(&d, "a").await["run"].clone();
+    d.tick(W).await?;
+    call(&d, "result", json!({"id":run,"text":"First draft"})).await?;
+    let card = call(
+        &d,
+        "handoffs-create",
+        json!({"run":run,"title":"Reply","destination":"https://example.org/thread"}),
+    )
+    .await?;
+    enable(&d, &g, "chief", "2").await?;
+    assert_eq!(d.tick(W).await?, "selection");
+    assert_eq!(d.tick(W).await?["status"], "manual");
+    choose(
+        &d,
+        "chief",
+        json!({"task":null,"reason":"Waiting for a public link"}),
+    )
+    .await?;
+    d.tick(W).await?;
+    assert_eq!(d.tick(W).await?, "idle");
+    let mut report = json!({"id":card["id"],"revision":"1","permalink":"file:///bad","confirm":"posted","text":"Actual wording","note":"Watch replies"});
+    assert!(call(&d, "handoffs-report", report.clone()).await.is_err());
+    report["permalink"] = json!("https://example.org/reply/9");
+    let mut wrong = report.clone();
+    wrong["objective"] = json!("unrelated");
+    assert!(call(&d, "handoffs-report", wrong).await.is_err());
+    let saved = call(&d, "handoffs-report", report.clone()).await?;
+    assert_eq!(saved["posted"]["recipients"], json!(["chief", "a"]));
+    assert_eq!(saved["posted"]["text"], "Actual wording");
+    assert_eq!(saved["text"], "First draft");
+    assert!(call(&d, "handoffs-report", report).await.is_err());
+    assert!(
+        call(
+            &d,
+            "handoffs-update",
+            json!({"id":card["id"],"revision":"2","status":"pending"})
+        )
+        .await
+        .is_err()
+    );
+    let messages = call(&d, "message-list", json!({"objective":g})).await?;
+    assert_eq!(messages.as_array().unwrap().len(), 2);
+    assert_eq!(messages[0]["from"], "owner");
+    assert_eq!(
+        call(&d, "objectives", json!({})).await?["objectives"][0]["progress"],
+        Value::Null
+    );
+    assert_eq!(d.tick(W).await?, "selection");
+    let selection = status(&d, "chief").await["selection"].clone();
+    let next = call(&d, "state", json!({"view":"run","record":selection})).await?;
+    assert!(
+        next["runs"][0]["input"]
+            .as_str()
+            .unwrap()
+            .contains("https://example.org/reply/9")
+    );
+    Ok(())
+}
+#[tokio::test]
 async fn manual_quota_cannot_block_a_decision_or_its_agent_messages() -> Answer<()> {
     let (_tmp, d, g) = setup().await;
     let msg = json!({"objective":g,"from":"b","to":"a","text":"Evidence available"});

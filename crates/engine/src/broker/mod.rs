@@ -107,6 +107,11 @@ fn allowed(action: Action) -> bool {
             | Action::Release
             | Action::Complete
             | Action::Handoff
+            | Action::HandoffsList
+            | Action::HandoffsCreate
+            | Action::HandoffsUpdate
+            | Action::HandoffsReport
+            | Action::HandoffsOpen
             | Action::Ack
             | Action::PauseAll
             | Action::Resume

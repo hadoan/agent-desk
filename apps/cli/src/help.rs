@@ -45,6 +45,19 @@ pub(super) fn description(action: Action) -> &'static str {
         Task => "Create or update a task and its acceptance criteria",
         Release => "Release a task claim",
         Handoff => "Send work to another participant with context and evidence",
+        HandoffsOpen => {
+            "Open destination, reference, permalink or compose. Compose sends the saved draft to the platform for manual review"
+        }
+        HandoffsReport => {
+            "Report a manual post with --confirm posted. The optional --permalink defaults to the saved HTTPS destination"
+        }
+        HandoffsList => {
+            "List 20 local review cards, filtered by pending, hold, ready, skipped or posted"
+        }
+        HandoffsCreate => "Prepare a review card from text or a successful run. No external action",
+        HandoffsUpdate => {
+            "Edit a card or set pending, hold, ready or skipped at the current revision"
+        }
         Ack => "Acknowledge a workspace message",
         PauseAll => "Pause new dispatch in this workspace",
         Resume => "Resume dispatch after reviewing paused work",

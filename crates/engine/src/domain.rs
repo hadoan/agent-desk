@@ -66,6 +66,7 @@ pub struct Company {
     deciders: Args,
     #[serde(default)]
     pub draft_history: BTreeMap<String, contracts::responses::DraftHistory>,
+    pub handoffs: BTreeMap<String, contracts::responses::HandoffCard>,
     pub history: Vec<Note>,
     pub attempts: Vec<crate::execution::Attempt>,
     generation: u32,

@@ -4,7 +4,17 @@ Local delivery · main · Windows x64 · 2026-12-17. The scope was ALL. This led
 
 See [current build evidence and remaining work](#codex-session-controls) at the end. Older builds are historical.
 
+## Handoffs for human review
+
+The [browser transfer controls](../cli.md#move-a-draft-to-the-browser) support user-opened X post and reply composers, Reddit text submissions and dragging plain text into a chosen editor. Reddit discussion URLs remain links to the original conversation. Composer URL tests run offline and do not demonstrate acceptance by a live web editor.
+
+The desktop Handoffs page and [owner CLI](../cli.md#hand-off-a-draft-for-human-review) share a workspace queue. A card holds one local working copy, optional source run and fingerprint, destination, reference and review note. Revision checks protect concurrent edits. Windows users can open a saved HTTPS link and report a manual publication. The report records the owner's evidence and sends internal objective messages to the lead and eligible author in one workspace transaction. It grants no delivery authority and credits no conversions. Task transfers and publication reviews keep their existing commands.
+
 ## Agent execution harness
+
+The [social handoff workflow](../skills.md#social-handoffs-for-codex-desktop) includes four marketing methods and a Codex desktop skill. The local adapter lists eligible runs and renders escaped, destination-checked previews. Synthetic CLI checks cover profile binding, search, post and reply previews, changed skill digests, ambiguous JSON and lookalike domains. Two live marketing agents selected their channel methods and created pending searches. No website action, post, reply or authenticated account was verified. The Codex CLI profile still runs without desktop tools.
+
+The browser inbox refreshes from the local CLI and separates reviewable handoffs from unstructured drafts. Computer Use verified the visible profile label and exercised both filters in Chrome. The watcher writes local snapshots only. No social website actions were exercised.
 
 The local CLI, desktop and worker use the same Rust grant checks, execution history and experiment results. Agent decisions can select tools within an objective. Verified measurements inform later decisions. Task completion requires an explicit grant and a passing test. Objective progress still requires independent observations. See the [CLI guide](../cli.md#run-the-execution-harness) and [adapter protocol](../harness.md).
 

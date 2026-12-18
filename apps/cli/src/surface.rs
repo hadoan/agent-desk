@@ -29,6 +29,10 @@ const GROUPS: &[(&str, &str)] = &[
     ("experiment", "Compare outcomes with baselines and targets"),
     ("workflow", "Create, advance or cancel workflows"),
     ("post", "Prepare, review and reconcile publication drafts"),
+    (
+        "handoffs",
+        "Collect drafts for human review without sending anything",
+    ),
     ("spend", "Manage limits, holds and confirmed charges"),
     ("git", "Review ticket changes and record handoffs"),
     ("activity", "Configure and export the activity history"),

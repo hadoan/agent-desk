@@ -27,6 +27,11 @@ $usage=Invoke-DeskTest @common action usage-report group=provider days=30
 if($usage.total.requests -ne 0 -or $null -ne $usage.total.estimated_usd){throw 'demo counted as paid usage'}
 $inbox=Invoke-DeskTest @common inbox list
 $item=$inbox.reviews[0]
+$card=Invoke-DeskTest @common handoffs create --run $item.id --fingerprint $item.fingerprint --title 'Review in context'
+if(!$card.id -or $card.status -ne 'pending' -or $card.run -ne $item.id){throw 'handoff source'}
+$held=Invoke-DeskTest @common handoffs update --id $card.id --revision $card.revision --status hold --reason 'Check destination'
+$cards=Invoke-DeskTest @common handoffs list --status hold
+if($held.revision -ne 2 -or $cards.total -ne 1 -or $cards.items[0].id -ne $card.id){throw 'handoff queue'}
 $null=Invoke-DeskTest @common action decide "id=$($item.id)" "fingerprint=$($item.fingerprint)" decision=approved
 $null=Invoke-DeskTest @common brief
 $null=Invoke-DeskTest @common action agent id=planner name=Planner manager=owner kind=agent status=active runtime=manual skill=brief

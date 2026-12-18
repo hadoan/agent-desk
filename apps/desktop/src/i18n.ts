@@ -782,6 +782,52 @@ Workflows|Abläufe|Quy trình
 Activity|Aktivität|Hoạt động
 Settings|Einstellungen|Cài đặt
 Outbox|Postausgang|Hộp thư đi
+Handoffs|Übergaben|Bàn giao
+New handoff|Neue Übergabe|Bàn giao mới
+Source run|Quelllauf|Lượt chạy nguồn
+Open destination|Ziel öffnen|Mở đích
+Drag draft|Entwurf ziehen|Kéo bản nháp
+Drop cancelled. Use the copy option if the editor blocks drops.|Ablegen abgebrochen. Kopieren Sie den Text, falls der Editor das Ablegen blockiert.|Thao tác thả đã bị hủy. Dùng nút sao chép nếu trình soạn thảo chặn thả.
+Copy and open Reddit|Kopieren und Reddit öffnen|Sao chép và mở Reddit
+Draft copied. Press Ctrl+V in the reply box.|Entwurf kopiert. Drücken Sie Strg+V im Antwortfeld.|Đã sao chép bản nháp. Nhấn Ctrl+V trong ô trả lời.
+Drop into an open reply box to insert the text. Review before posting.|In das offene Antwortfeld ziehen und vor dem Veröffentlichen prüfen.|Thả vào ô trả lời đang mở để chèn nội dung. Kiểm tra trước khi đăng.
+Prefill Reddit post|Reddit-Beitrag ausfüllen|Điền trước bài đăng Reddit
+Prefill X post|X-Beitrag ausfüllen|Điền trước bài đăng X
+Prefill X reply|X-Antwort ausfüllen|Điền trước câu trả lời trên X
+Prefill puts the saved draft in the browser URL. Check the account and destination before posting.|Beim Ausfüllen steht der gespeicherte Entwurf in der Browser-URL. Vor dem Veröffentlichen Konto und Ziel prüfen.|Nội dung nháp sẽ xuất hiện trong URL của trình duyệt. Kiểm tra tài khoản và đích trước khi đăng.
+Open reference|Referenz öffnen|Mở tài liệu tham khảo
+Open published post|Veröffentlichung öffnen|Mở bài đã đăng
+posted|Veröffentlicht|Đã đăng
+Posted manually|Manuell veröffentlicht|Đã đăng thủ công
+Team notified|Team informiert|Đã thông báo cho nhóm
+I posted this|Ich habe dies veröffentlicht|Tôi đã đăng nội dung này
+Objective|Ziel|Mục tiêu
+An active objective is required.|Ein aktives Ziel ist erforderlich.|Cần có một mục tiêu đang hoạt động.
+Record a post you already published. This sends an internal update only.|Erfassen Sie eine bereits erfolgte Veröffentlichung. Nur das Team wird informiert.|Ghi nhận bài bạn đã đăng. Chỉ gửi cập nhật nội bộ.
+Public link to your post or reply (optional)|Öffentlicher Link zu Ihrem Beitrag oder Ihrer Antwort (optional)|Liên kết công khai đến bài đăng hoặc câu trả lời (không bắt buộc)
+Leave blank to use the saved destination.|Leer lassen, um das gespeicherte Ziel zu verwenden.|Để trống để dùng địa chỉ đích đã lưu.
+Exact text you posted|Veröffentlichter Wortlaut|Nội dung chính xác bạn đã đăng
+Note for the team|Hinweis für das Team|Ghi chú cho nhóm
+Review report|Meldung prüfen|Xem lại báo cáo
+Confirm and notify team|Bestätigen und Team informieren|Xác nhận và thông báo cho nhóm
+Notify team|Team informieren|Thông báo cho nhóm
+Source changed since this handoff was created.|Die Quelle wurde seit der Übergabe geändert.|Nguồn đã thay đổi kể từ khi tạo bàn giao.
+A newer revision exists. Copy your edits before reloading.|Es gibt eine neuere Version. Kopieren Sie Ihre Änderungen vor dem Neuladen.|Có phiên bản mới hơn. Hãy sao chép thay đổi trước khi tải lại.
+Discard edits|Änderungen verwerfen|Bỏ thay đổi
+Add to handoffs|Zu Übergaben hinzufügen|Thêm vào bàn giao
+Save handoff|Übergabe speichern|Lưu bàn giao
+Draft text|Entwurfstext|Nội dung nháp
+Reference|Referenz|Tài liệu tham khảo
+Review note|Prüfhinweis|Ghi chú duyệt
+Copy draft|Entwurf kopieren|Sao chép bản nháp
+Copied|Kopiert|Đã sao chép
+Copy manually|Manuell kopieren|Sao chép thủ công
+All statuses|Alle Status|Mọi trạng thái
+hold|Zurückgestellt|Tạm hoãn
+Ready for review|Bereit zur Prüfung|Sẵn sàng xem xét
+Editing a handoff never sends or approves the original.|Das Bearbeiten einer Übergabe versendet das Original nicht und gibt es nicht frei.|Chỉnh sửa bàn giao không gửi hay phê duyệt bản gốc.
+Add a successful run from Activity or write a draft here.|Übernehmen Sie einen erfolgreichen Lauf aus der Aktivität oder schreiben Sie hier einen Entwurf.|Thêm một lượt chạy thành công từ Hoạt động hoặc soạn bản nháp tại đây.
+Review notes are required for held or skipped drafts.|Zurückgestellte oder übersprungene Entwürfe benötigen einen Prüfhinweis.|Cần có ghi chú khi tạm hoãn hoặc bỏ qua bản nháp.
 Overview|Übersicht|Tổng quan
 Team|Team|Nhóm
 Automation|Automatisierung|Tự động hóa

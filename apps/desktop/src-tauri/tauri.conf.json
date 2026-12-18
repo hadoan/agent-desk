@@ -12,6 +12,7 @@
     "windows": [
       {
         "label": "main",
+        "dragDropEnabled": false,
         "title": "Agent Desk",
         "width": 1180,
         "height": 780,

@@ -123,6 +123,68 @@ if ($LASTEXITCODE -or !$receipt.id) { throw 'Inspect state before retrying' }
 
 Replaying `& $desk @w @start` with identical fields returns the same receipt. A new key requests new work. The queue is shared. In a busy workspace, a tick can select another eligible run. Check the exact receipt ID. A successful worker tick says nothing about review, delivery or business results.
 
+## Hand off a draft for human review
+
+Open **Handoffs → New handoff** for a blank card. From **Activity**, open a successful run and choose **Add to handoffs** to start with the run's output and destination. If the run contains several replies, select the relevant text and create a separate card for each destination. Put the exact HTTPS URL in Destination. Start Reference with an HTTPS link to the source or community rules and put account details in the review note. Save edits before opening a link.
+
+Expand **Source run** to compare the saved working copy with the latest run output. A warning appears if the stored fingerprint differs. The local owner CLI and desktop use the same queue. A controlling agent can prepare a card with the successful run ID from the previous example.
+
+```powershell
+$run = (& $desk @w state --view run --record $receipt.id | ConvertFrom-Json).runs[0]
+$card = & $desk @w handoffs create --title 'Review response' --run $run.id `
+    --fingerprint $run.fingerprint --destination 'https://example.org/thread' `
+    --reference 'https://example.org/rules' | ConvertFrom-Json
+if ($LASTEXITCODE) { throw 'Check the source run' }
+$held = & $desk @w handoffs update --id $card.id --revision $card.revision `
+    --status hold --reason 'Check the requested delivery date' | ConvertFrom-Json
+if ($LASTEXITCODE) { throw 'Read the latest revision before retrying' }
+& $desk @w handoffs list --status hold
+```
+
+For a standalone draft use `handoffs create --title "Review response" --text "Draft text"`. Supplying `--text` with a run lets you select an excerpt. Check the returned card ID before retrying creation. The queue returns up to 20 items and a filtered total. Use `--offset 20` for the next page, or omit `--status` to see all cards. The canonical actions are `handoffs-create`, `handoffs-list` and `handoffs-update`.
+
+| Status | Meaning |
+| --- | --- |
+| `pending` | New draft or an edit without an explicit status |
+| `hold` | Waiting for context. Supply a review note with `--reason`. |
+| `ready` | Ready for human review. A destination is required. |
+| `skipped` | Set aside with a reason. Expand the card to revisit it. |
+| `posted` | A person reported a publication. The card retains the text, public link, timestamp, note and team recipients. |
+
+Save changes before leaving the page. A stale revision cannot overwrite a newer card. The source run and fingerprint identify the original snapshot, even after edits. Use **Copy draft** to copy the current text locally. Editing a card never authorizes delivery, changes the original review or records an outcome. Use the existing approval and receipt workflow separately. The singular `handoff` command still transfers task ownership.
+
+### Move a draft to the browser
+
+Save the card first. The desktop shows a **Prefill** button when the saved destination has a recognized composer and the encoded URL fits the browser limit. Only click it for public copy. Prefill puts the draft into the URL, so the platform and browser history can see it before publication. Check the signed-in account, wording and reply parent before posting.
+
+| Saved destination | Desktop action |
+| --- | --- |
+| `https://x.com/compose/post` | **Prefill X post** opens the X composer with the saved text. |
+| `https://x.com/username/status/123` | **Prefill X reply** passes the post ID and text to X. Check that the parent appears. |
+| `https://www.reddit.com/r/community/submit` | **Prefill Reddit post** requests a text post on old.reddit.com using the card title and draft. Use a public title. |
+| Reddit thread or comment link | **Open destination**, open the correct reply box, then drag **Drag draft** into it. Only the draft text transfers. |
+
+Place Agent Desk and the browser side by side for dragging. The handle uses plain text, including unsaved edits, and leaves the clipboard unchanged. Dragging depends on the desktop and the target editor. For Reddit comments, **Copy and open Reddit** puts the saved reply on the clipboard and opens the original conversation. Click the reply box and press Ctrl+V. A comment link never opens a new post. Skipped and reported cards have no prefill action.
+
+The CLI returns supported card IDs in `handoffs list` under `composers`. To open a saved composer on the user's request, use `handoffs open --id ID --revision REVISION --field compose`. Opening a composer never clicks Publish, marks the card posted or contacts teammates.
+
+### After you post manually
+
+On Windows, **Open destination** and **Open reference** open the saved HTTPS links. A workspace with a configured social browser binding uses its designated Chrome profile and fails closed if the binding expires. Other workspaces use the default browser. Verify the account, conversation and rules yourself.
+
+After you publish, expand **I posted this**. The optional public link defaults to the saved HTTPS destination, even if you clear the field. Replace it with a direct link to your reply if you have one. Cards without a web destination can be reported without a link. Correct the prefilled text to match what you actually sent and add any observations. Check the recipients, choose **Review report**, then **Confirm and notify team**. A linked run supplies the objective. For a standalone card select an active objective.
+
+```powershell
+# Use the current card ID and revision. Open a saved field only on request.
+& $desk @w handoffs open --id $held.id --revision $held.revision --field destination
+# Omit --permalink to reuse the destination, or add --permalink $publicUrl.
+& $desk @w handoffs report --id $held.id --revision $held.revision `
+    --objective $objectiveId --text $finalText --note $observations --confirm posted
+& $desk @w handoffs list --status posted
+```
+
+For a standalone draft pass `--objective ID` to `handoffs report`. Omit `--text` only if you published the exact saved draft. The report locks the card and sends an internal owner update to the objective lead and eligible author, once each. It uses the objective's existing message quota. An enabled agent can reconsider its work within the existing run budget. A report grants no new permissions, verifies no business outcome, and cannot publish anything. Check **Posted** before retrying an interrupted report.
+
 ## Organize real work
 
 For an empty workspace use `init --template blank` with a new slug. Import and review a [skill](skills.md) first. Use `agent set` for an agent, `task` to define work and `claim` to assign it. When editing existing records read their current fields first. Preserve any settings you want to keep. For example, continue in the isolated lab with the existing `brief` skill.
@@ -440,6 +502,7 @@ Use `commands NAME` for the fields of any canonical action. Use `--workspace SLU
 | --- | --- | --- |
 | Read context | `brief`, `state --view overview`, `state --view task --record ID`, `history` | [Command contract](commands.md) |
 | Staff and handoffs | `agent list`, `agent set`, `tasks`, `claim`, `handoff`, `ack`, `release` | [Operator guide](guide.md) |
+| Draft handoffs | `handoffs create`, `handoffs list`, `handoffs update` | [Human review](#hand-off-a-draft-for-human-review) |
 | Schedules and workflows | `schedule set`, `schedule preview --date YYYY-MM-DD`, `workflow --help` | [Planning](planning.md) |
 | Review and delivery | `inbox list`, `reviews`, `draft-history`, `post --help` | [Delivery](pilot.md) |
 | Skills and publisher trust | `skill list`, `skill set`, `skill-test`, `review-skill`, `publisher-keys` | [Skills](skills.md) · [Publishers](publishers.md) |

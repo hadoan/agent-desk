@@ -639,6 +639,33 @@ function Work({
     </>
   );
 }
+function NewHandoff({ run, save }: { run?: Run; save: Save }) {
+  return (
+    <Submit
+      save={save}
+      label="Add to handoffs"
+      command={(pick) => [
+        "handoffs-create",
+        {
+          ...(run && { run: run.id, fingerprint: run.fingerprint }),
+          ...pick("title", "text", "destination", "reference", "reason"),
+        },
+      ]}
+    >
+      <Field name="title" label="Title" value={run?.task} required />
+      <Field name="destination" label="Destination" value={run?.destination} />
+      <Field
+        name="text"
+        label="Draft text"
+        kind="area"
+        value={run?.text}
+        required
+      />
+      <Field name="reference" label="Reference" />
+      <Field name="reason" label="Review note" />
+    </Submit>
+  );
+}
 function Result({
   record: r,
   save,
@@ -653,6 +680,7 @@ function Result({
   const stamp = useStamp();
   const t = useText();
   const { id, fingerprint } = r;
+  const [preparing, prepare] = useState(false);
   const [reported, setReported] = useState<string[]>([]);
   const provider = runtimeOf(s, r);
   // Only explain known worker failures. A draft can contain the very same
@@ -787,6 +815,16 @@ function Result({
           <h3>{t("Result")}</h3>
           {failure !== r.text && <p>{failure}</p>}
           <Json value={r.text} />
+          {r.status === "succeeded" && (
+            <details
+              onToggle={(event) => {
+                if (event.currentTarget.open) prepare(true);
+              }}
+            >
+              <summary>{t("Add to handoffs")}</summary>
+              {preparing && <NewHandoff run={r} save={save} />}
+            </details>
+          )}
         </>
       )}
       {r.decision && (
@@ -1513,6 +1551,8 @@ export function Editor({ panel: p, s, workspace, open, save }: Props) {
       return <Workflow record={p.record} {...{ s, save }} />;
     case "post":
       return <Publication record={p.record} save={save} />;
+    case "handoff":
+      return <NewHandoff save={save} />;
     case "emergency":
       return (
         <>

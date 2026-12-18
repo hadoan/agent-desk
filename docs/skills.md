@@ -6,6 +6,35 @@ A skill is a set of instructions and optional supporting files. Review each revi
 
 Package bytes are shared by digest. Source and trust belong to each skill ID and revision. Importing the same bytes from a folder or archive does not give the new ID the built-in label or another skill's approval. Earlier versions kept only one origin for identical packages. The editor displays Unknown when it cannot identify the original source. Check the original package and use a new ID if you need to establish its provenance.
 
+## Social handoffs for Codex desktop
+
+The [marketing skill examples](../examples/marketing) cover channel coordination, X, Reddit and a shared handoff method. Review and assign the relevant folders using the normal multi-skill workflow. Profile names and account details belong in workspace configuration. The background Codex provider remains text-only. An installed desktop plugin and an interactive desktop session are separate requirements for Computer Use.
+
+The [desktop skill](../.agents/skills/agent-desk-social/SKILL.md) can receive a local preview. The [PowerShell adapter](../crates/adapters/social-handoff.ps1) reads a trusted local binding at `$env:LOCALAPPDATA\AgentDesk\<workspace>-tools\social-handoff\binding.json`. Store the workspace slug in `workspace`, objective ID in `objective`, permitted agent IDs in `participants`, local expiry in Unix seconds in `until`, verified Chrome directory name in `profile`, and the visible account label in `label`. Use the absolute CLI path in `agentdesk`, its uppercase SHA-256 in `digest` and the reviewed social-computer-handoff digest in `skillDigest`. Only the local operator may change these values. The binding selects a trusted executable and must stay outside the repository. Never include a password, token or browser session.
+
+```powershell
+pwsh -NoProfile -File crates/adapters/social-handoff.ps1 -Workspace $workspace -List
+pwsh -NoProfile -File crates/adapters/social-handoff.ps1 -Workspace $workspace -Run $run
+pwsh -NoProfile -File crates/adapters/social-handoff.ps1 -Workspace $workspace -Inbox
+pwsh -NoProfile -File crates/adapters/social-handoff.ps1 -Workspace $workspace -Inbox -Watch
+```
+
+Listing shows candidate runs without draft content. A preview requires a single structured request, either alone or in one JSON code block. Search queries can also appear in a standalone JSON paragraph surrounded by notes. The parser excludes unrelated instructions, escapes content and restricts link targets. Previews remain local files until removed. Use a STOP file in the handoff folder to block new previews.
+
+To route replies into the [desktop Handoffs queue](cli.md#hand-off-a-draft-for-human-review), add `-QueueRepliesFor reddit` or `-QueueRepliesFor x` to the inbox command. This opt-in operation writes pending cards through the local owner CLI. Run only one watcher per workspace.
+
+```powershell
+pwsh -NoProfile -File crates/adapters/social-handoff.ps1 -Workspace $workspace -Inbox -QueueRepliesFor reddit -Watch
+```
+
+Only pending replies for the selected channel can create a card. The adapter checks the objective, participant, skill revision, expiry and destination. It leaves existing cards alone when it finds the same source run or destination. The source run keeps its original approval state. The watcher cannot approve, post or record a receipt. Omitting `-QueueRepliesFor` keeps the inbox in preview mode.
+
+Open the returned inbox file in the Chrome profile specified in the binding. The file groups eligible items, collapses exact duplicates, and counts malformed handoffs separately. The browser only offers destinations for searches and approved drafts. It never submits requests, posts or replies automatically. Keep the optional watcher running to rebuild the local file every minute. The browser refreshes visible tabs periodically and disables expired actions after three minutes without an update. A pause, STOP file, expired authorization or changed CLI stops the watcher. Restart the watcher after sign-out or reboot.
+
+Neither the queue nor a preview is account verification or proof of delivery. Respect [X's automation rules](https://help.x.com/en/rules-and-policies/x-automation) and [Reddit's Responsible Builder Policy](https://support.reddithelp.com/hc/en-us/articles/42728983564564-Responsible-Builder-Policy).
+
+Run `pwsh -NoProfile -File scripts/social-handoff-test.ps1` after building the debug CLI to exercise the local workflow with synthetic data.
+
 ## Verify an archive before import
 
 In the Skills editor open **Check publisher signature offline**. Supply the local archive path, its detached manifest and an Ed25519 public key you have verified independently. Check the returned publisher, version, digest and fingerprint. **Import verified copy for review** rechecks the signature and digest against the package being imported and leaves the new revision unapproved. If the file changed, verify it again.

@@ -180,6 +180,10 @@ function fixture(spaces: string[] = [], runtime: "demo" | "codex" = "demo") {
       case "decide":
         run.decision = "approved";
         return { ok: true };
+      case "handoffs-create":
+        return { ...r.args, id: "card-1", revision: 1, status: "pending" };
+      case "handoffs-list":
+        return { items: [], total: 0 };
       case "flow_create":
       case "permission":
         return { ok: true };
@@ -198,6 +202,30 @@ function fixture(spaces: string[] = [], runtime: "demo" | "codex" = "demo") {
   return { requests, user: userEvent.setup(), s, run, client };
 }
 describe("desktop actions", () => {
+  it("creates a working copy from the selected run and opens Handoffs without approving", async () => {
+    const { user, requests, s, run } = fixture(["demo"]);
+    s.runs.push(run);
+    await user.click(await screen.findByRole("button", { name: /^Inbox 1/ }));
+    await user.click(await screen.findByRole("button", { name: /DEMO-1/ }));
+    const panel = within(screen.getByRole("dialog"));
+    await user.click(
+      panel.getByText("Add to handoffs", { selector: "summary" }),
+    );
+    const text = await panel.findByRole("textbox", { name: /Draft text/ });
+    expect((text as HTMLTextAreaElement).value).toBe(run.text);
+    await user.click(panel.getByRole("button", { name: "Add to handoffs" }));
+    await screen.findByRole("heading", { name: "Handoffs" });
+    expect(
+      requests.find((r) => r.action === "handoffs-create")?.args,
+    ).toMatchObject({
+      run: run.id,
+      fingerprint: run.fingerprint,
+      title: run.task,
+      destination: run.destination,
+      text: run.text,
+    });
+    expect(run.decision).toBe("pending");
+  });
   it("refreshes CLI workspace creation without switching the active company or discarding setup", async () => {
     const names = ["north"];
     const { user, client, requests } = fixture(names);

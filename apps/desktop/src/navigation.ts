@@ -18,6 +18,7 @@ export type Panel =
   | { kind: "schedule"; record?: Schedule }
   | { kind: "flow"; record?: Flow }
   | { kind: "post"; record?: Post }
+  | { kind: "handoff" }
   | { kind: "event"; record: EventRow }
   | { kind: "emergency" }
   | { kind: "response"; value: unknown };
@@ -27,6 +28,7 @@ export type Page =
   | "Objectives"
   | "Work"
   | "Inbox"
+  | "Handoffs"
   | "Organization"
   | "Agents"
   | "Skills"

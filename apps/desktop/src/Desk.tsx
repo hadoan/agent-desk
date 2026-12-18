@@ -14,6 +14,7 @@ import {
   Bot,
   BookOpen,
   CalendarClock,
+  ClipboardCheck,
   ChartNoAxesGantt,
   ChevronDown,
   Database,
@@ -52,6 +53,7 @@ const navigation: [string, [Page, LucideIcon][]][] = [
       ["Objectives", Target],
       ["Work", FolderKanban],
       ["Inbox", Inbox],
+      ["Handoffs", ClipboardCheck],
       ["Outbox", Send],
     ],
   ],
@@ -83,6 +85,7 @@ const create: Partial<Record<Page, [string, Panel]>> = {
   Schedules: ["New schedule", { kind: "schedule" }],
   Workflows: ["New workflow", { kind: "flow" }],
   Outbox: ["New draft", { kind: "post" }],
+  Handoffs: ["New handoff", { kind: "handoff" }],
 };
 export function Desk({
   workspace,
@@ -248,6 +251,10 @@ export function Desk({
         set({ kind: "response", value: result });
       } else {
         set(undefined);
+        if (action === "handoffs-create") {
+          go("Handoffs");
+          filter("");
+        }
         if (action === "start") {
           go("Activity");
           filter("");
@@ -482,6 +489,7 @@ export function Desk({
                   busy={busy}
                   focusField={
                     panel.kind === "task" ||
+                    panel.kind === "handoff" ||
                     panel.kind === "agent" ||
                     panel.kind === "schedule" ||
                     panel.kind === "note" ||
@@ -506,6 +514,7 @@ export function Desk({
                         schedule: "Schedules",
                         flow: "Workflows",
                         post: "Outbox",
+                        handoff: "New handoff",
                         event: "Activity",
                         emergency: "Emergency stop",
                         response: "Result",
@@ -567,9 +576,15 @@ function PanelEditor(props: ComponentProps<typeof Editor>) {
   const full =
     !!token &&
     !detail &&
-    !["task", "event", "emergency", "response", "note", "post"].includes(
-      panel.kind,
-    );
+    ![
+      "task",
+      "event",
+      "emergency",
+      "response",
+      "note",
+      "post",
+      "handoff",
+    ].includes(panel.kind);
   const record = useRecord(workspace, token, panel);
   const run = panel.kind === "run" ? record.data?.runs[0] : undefined;
   useLayoutEffect(() => {

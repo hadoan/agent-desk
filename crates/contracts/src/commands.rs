@@ -139,6 +139,11 @@ commands! {
     Task "task" [id, title] [owner, criteria, priority, due, dependencies, branch, link, collaborators];
     Release "release" [task, agent] [];
     Handoff "handoff" [task, agent, text] [due, previous, parent, evidence, criteria];
+    HandoffsList "handoffs-list" [] [status, offset];
+    HandoffsCreate "handoffs-create" [title] [run, fingerprint, text, destination, reference, reason];
+    HandoffsUpdate "handoffs-update" [id, revision] [title, text, destination, reference, reason, status];
+    HandoffsOpen "handoffs-open" [id, revision, field] [];
+    HandoffsReport "handoffs-report" [id, revision, confirm] [permalink, objective, note, text];
     Ack "ack" [id] [];
     PauseAll "pause-all" [] [];
     Resume "resume" [] [];

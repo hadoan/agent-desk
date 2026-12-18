@@ -6,6 +6,7 @@ mod connections;
 mod domain;
 mod draft_history;
 mod engineering;
+mod handoffs;
 use objectives::harness;
 mod execution;
 mod knowledge;
@@ -499,6 +500,17 @@ impl Desk {
             Action::Objectives => return state.objective_board(time),
             Action::AutonomyStatus => return Ok(json!(state.selections(None))),
             Action::MessageList => return state.agent_messages(&args),
+            Action::HandoffsList => return state.handoff_queue(&args),
+            Action::HandoffsOpen => {
+                let url = state.handoff_url(&args)?;
+                adapters::browser::open(&self.root, &w, &url, time)?;
+                return Ok(json!({"ok":true}));
+            }
+            Action::HandoffsCreate | Action::HandoffsUpdate | Action::HandoffsReport => {
+                let result = state.review_card(a, &args, time)?;
+                self.save(&w, v, &mut state, a.name(), actor, time).await?;
+                return Ok(result);
+            }
             Action::MessageSend => {
                 let id = state.manual_message(&args, time)?;
                 self.save(&w, v, &mut state, a.name(), actor, time).await?;

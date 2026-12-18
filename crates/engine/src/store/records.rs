@@ -43,6 +43,7 @@ const MAPS: &[&str] = &[
     "/grants",
     "/deciders",
     "/draft_history",
+    "/handoffs",
     "/ledger/roles",
     "/ledger/entries",
 ];
@@ -53,10 +54,12 @@ fn name(path: &str) -> &str {
 type Counts = BTreeMap<String, usize>;
 // Early schema 12 manifests have neither a placeholder nor a count.
 // Only this exact pair is optional. Unexpected rows still fail validation.
-fn legacy_drafts(root: &mut Value, counts: &mut Counts) {
-    if root.get("draft_history").is_none() && !counts.contains_key("draft_history") {
-        root["draft_history"] = Value::Null;
-        counts.insert("draft_history".into(), 0);
+fn legacy_maps(root: &mut Value, counts: &mut Counts) {
+    for key in ["draft_history", "handoffs"] {
+        if root.get(key).is_none() && !counts.contains_key(key) {
+            root[key] = Value::Null;
+            counts.insert(key.into(), 0);
+        }
     }
 }
 // The manifest and the selected records must describe the same transaction.
@@ -70,7 +73,7 @@ async fn validate(
 ) -> Answer<(Value, usize, usize, usize)> {
     let mut root: Value = serde_json::from_str(body).map_err(err)?;
     let mut expected: Counts = serde_json::from_str(counts).map_err(err)?;
-    legacy_drafts(&mut root, &mut expected);
+    legacy_maps(&mut root, &mut expected);
     let tasks = *expected.get("tasks").ok_or(INVALID)?;
     let messages = *expected.get("messages").ok_or(INVALID)?;
     let runs = *expected.get("runs").ok_or(INVALID)?;
@@ -138,6 +141,11 @@ pub(super) fn split(state: &Company, basis: Option<&Basis>) -> Answer<(String, O
     let mut counts = Counts::new();
     let mut values = BTreeMap::new();
     for &path in ARRAYS.iter().chain(MAPS) {
+        // Keep the existing layout for workspaces that have never used the queue.
+        if path == "/handoffs" && state.handoffs.is_empty() {
+            root.as_object_mut().ok_or(INVALID)?.remove("handoffs");
+            continue;
+        }
         let value = root.pointer_mut(path).ok_or(INVALID)?.take();
         let count = match &value {
             Value::Array(a) if ARRAYS.contains(&path) => a.len(),
@@ -297,7 +305,7 @@ pub(super) async fn read(
 ) -> Answer<Company> {
     let mut root: Value = serde_json::from_str(body).map_err(err)?;
     let mut counts: Counts = serde_json::from_str(counts).map_err(err)?;
-    legacy_drafts(&mut root, &mut counts);
+    legacy_maps(&mut root, &mut counts);
     for &path in ARRAYS {
         let slot = root.pointer_mut(path).ok_or(INVALID)?;
         if !slot.is_null() {

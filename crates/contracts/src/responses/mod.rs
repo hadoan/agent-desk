@@ -218,6 +218,48 @@ pub struct DraftRevision {
     pub review: Option<DraftDecision>,
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct HandoffCard {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub posted: Option<ManualPost>,
+    pub id: String,
+    pub revision: u32,
+    pub title: String,
+    pub text: String,
+    pub destination: String,
+    pub reference: String,
+    pub reason: String,
+    pub status: String,
+    pub run: String,
+    pub agent: String,
+    pub fingerprint: String,
+    #[ts(type = "number")]
+    pub updated: i64,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct ManualPost {
+    pub objective: String,
+    pub recipients: Vec<String>,
+    pub permalink: String,
+    pub text: String,
+    pub note: String,
+    #[ts(type = "number")]
+    pub at: i64,
+}
+
+#[derive(Debug, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct HandoffQueue {
+    pub items: Vec<HandoffCard>,
+    pub total: u32,
+    #[serde(default)]
+    pub composers: std::collections::BTreeMap<String, String>,
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
 pub struct DraftHistory {
@@ -514,6 +556,11 @@ replies! {
     Task => Ack,
     Release => Ack,
     Handoff => Ack,
+    HandoffsList => HandoffQueue,
+    HandoffsCreate => HandoffCard,
+    HandoffsUpdate => HandoffCard,
+    HandoffsOpen => Ack,
+    HandoffsReport => HandoffCard,
     Ack => Ack,
     PauseAll => Ack,
     Resume => Ack,
@@ -655,6 +702,9 @@ pub(super) fn declarations() -> String {
         ObjectiveStep::decl(),
         Observation::decl(),
         DraftHistory::decl(),
+        HandoffCard::decl(),
+        HandoffQueue::decl(),
+        ManualPost::decl(),
         DraftDecision::decl(),
         DraftRevision::decl(),
         Ack::decl(),
