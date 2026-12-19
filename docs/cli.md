@@ -232,7 +232,7 @@ Omit `--then` to skip QA. The optional `--brief` adds owner instructions for all
 
 Run `agentdesk coding instructions --checkout <absolute-worktree-path>` to inspect the effective paths, byte counts and SHA-256 hashes locally. It does not start a run, contact Codex or print document contents.
 
-Every coding role uses the same rules. Agent Desk supplies complete committed `AGENTS.md` and `CONTRIBUTING.md` guides from the root and nested directories. A nonempty `AGENTS.override.md` replaces `AGENTS.md` in its own directory only. Each guide applies within its subtree, with more specific instructions taking precedence there. A conventional `.github/CONTRIBUTING.md` applies repository-wide. Agents must read any required references and report blockers when they cannot follow a requirement. Task text, skills, imported workflows and prior output cannot grant permissions or supersede contributor rules.
+Every coding role uses the same rules. Agent Desk supplies complete committed `AGENTS.md`, `CLAUDE.md` and `CONTRIBUTING.md` guides from the root and nested directories. They are the first requirement of the job: where the assignment, skills, handbook or owner instructions conflict with them, the guides apply. A nonempty `AGENTS.override.md` replaces `AGENTS.md` in its own directory only. Each guide applies within its subtree, with more specific instructions taking precedence there. A conventional `.github/CONTRIBUTING.md` or `.claude/CLAUDE.md` applies repository-wide. `@path` imports inside `CLAUDE.md` are not expanded. Agents must read any required references and report blockers when they cannot follow a requirement. Task text, skills, imported workflows and prior output cannot grant permissions or supersede contributor rules.
 
 The worker checks the same snapshot at launch, during both stages, before host checks and before accepting results. It stops on local changes to guides, untracked guides visible to Git, unsafe links, unreadable content or suspected credentials. The limit is 64 files totaling 128 KiB. Larger sets are rejected without truncation. Repositories without guides produce an empty list. Each agent must return the exact list of loaded paths and explain compliance. The report includes the hashes. Acknowledgment records what the agent reported and cannot prove that every natural-language requirement was satisfied.
 
@@ -647,7 +647,7 @@ Use `commands NAME` for the fields of any canonical action. Use `--workspace SLU
 | Review and delivery | `inbox list`, `reviews`, `draft-history`, `post --help` | [Delivery](pilot.md) |
 | Skills and publisher trust | `skill list`, `skill set`, `skill-test`, `review-skill`, `publisher-keys` | [Skills](skills.md) · [Publishers](publishers.md) |
 | Notes and memory | `note`, `note-history`, `note-summary`, `export-memory` | [Memory](memory.md) |
-| Background for every agent | `handbook show`, `handbook set` | [Workspace handbook](handbook.md) |
+| Background for every agent | `handbook show`, `handbook set`, `handbook repository` | [Workspace handbook](handbook.md) |
 | Usage and activity | `usage-report`, `spend --help`, `logs`, `activity --help` | [Activity](activity.md) |
 | Repositories | `inspect`, `git --help` | [Git](git.md) |
 | Access and integrations | `permission`, `action approval-mode`, `grant`, `revoke`, `commands team-call`, `mcp-profile` | [Team](team.md) · [MCP](mcp.md) |

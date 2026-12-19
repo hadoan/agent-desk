@@ -6,7 +6,7 @@ use adapters::codex::coding::{self as adapter, Client, Turn};
 use execution::{Attempt, Outcome};
 mod instructions;
 mod publication;
-use instructions::Guides;
+pub(crate) use instructions::Guides;
 pub(crate) use instructions::RULE as REPOSITORY_RULE;
 pub use publication::Publication;
 use serde::{Deserialize, Serialize};

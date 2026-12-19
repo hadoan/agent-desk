@@ -14,7 +14,7 @@ use std::{
 type Outcome<T> = Result<T, String>;
 mod instructions;
 pub mod publication;
-pub use instructions::instruction_files;
+pub use instructions::{instruction_files, repository_root, root_instruction_files};
 const MAX_PATHS: usize = 16;
 const MAX_FILE_BYTES: usize = 1024 * 1024;
 const MAX_TOTAL_BYTES: usize = 4 * MAX_FILE_BYTES;

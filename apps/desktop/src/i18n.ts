@@ -1197,6 +1197,18 @@ AGENTS.md is not plain UTF-8 text.|AGENTS.md ist kein reiner UTF-8-Text.|AGENTS.
 AGENTS.md cannot be read as an ordinary file.|AGENTS.md lässt sich nicht als gewöhnliche Datei lesen.|Không thể đọc AGENTS.md như một tệp thông thường.
 Agents cannot start runs until it is fixed. Saving here replaces the file and keeps the old one in the history folder.|Agenten können keine Läufe starten, bis das behoben ist. Beim Speichern hier wird die Datei ersetzt und die alte im Ordner history aufbewahrt.|Tác nhân không thể bắt đầu lần chạy cho đến khi lỗi này được khắc phục. Lưu tại đây sẽ thay thế tệp và giữ tệp cũ trong thư mục history.
 The workspace handbook cannot be used. Keep AGENTS.md as plain text of at most 8 KiB with no credentials.|Das Arbeitsbereichs-Handbuch kann nicht verwendet werden. AGENTS.md muss reiner Text mit höchstens 8 KiB und ohne Zugangsdaten sein.|Không thể dùng sổ tay không gian làm việc. AGENTS.md phải là văn bản thuần, tối đa 8 KiB và không chứa thông tin xác thực.
+Source repository (optional)|Quellcode-Repository (optional)|Kho mã nguồn (không bắt buộc)
+Full path of a local Git repository. Every agent follows its committed AGENTS.md and CLAUDE.md before anything else.|Vollständiger Pfad eines lokalen Git-Repositorys. Jeder Agent befolgt vor allem anderen dessen eingecheckte AGENTS.md und CLAUDE.md.|Đường dẫn đầy đủ tới một kho Git cục bộ. Mọi tác nhân tuân theo AGENTS.md và CLAUDE.md đã commit trong kho trước mọi thứ khác.
+Link repository|Repository verknüpfen|Liên kết kho mã
+Remove link|Verknüpfung entfernen|Gỡ liên kết
+Guides agents follow|Anleitungen für die Agenten|Hướng dẫn mà tác nhân tuân theo
+None found|Keine gefunden|Không tìm thấy
+The linked folder is not an available Git repository.|Der verknüpfte Ordner ist kein verfügbares Git-Repository.|Thư mục được liên kết không phải là kho Git khả dụng.
+The repository has uncommitted changes in its agent guides.|Das Repository enthält nicht eingecheckte Änderungen an den Agentenanleitungen.|Kho mã có thay đổi chưa commit trong hướng dẫn cho tác nhân.
+An agent guide in the repository appears to contain a credential.|Eine Agentenanleitung im Repository enthält offenbar Zugangsdaten.|Một tệp hướng dẫn trong kho mã có vẻ chứa thông tin xác thực.
+The agent guides in the repository cannot be read.|Die Agentenanleitungen im Repository können nicht gelesen werden.|Không thể đọc hướng dẫn cho tác nhân trong kho mã.
+Agents cannot start runs until it is fixed.|Agenten können keine Läufe starten, bis das behoben ist.|Tác nhân không thể bắt đầu lần chạy cho đến khi lỗi này được khắc phục.
+The source repository cannot be used. Select the root of a local Git repository. Commit its AGENTS.md and CLAUDE.md files and keep them free of credentials.|Das Quellcode-Repository kann nicht verwendet werden. Wählen Sie das Stammverzeichnis eines lokalen Git-Repositorys. Checken Sie AGENTS.md und CLAUDE.md ein und halten Sie sie frei von Zugangsdaten.|Không thể dùng kho mã nguồn. Hãy chọn thư mục gốc của một kho Git cục bộ, commit AGENTS.md và CLAUDE.md và không để thông tin xác thực trong đó.
 `
     .trim()
     .split("\n")

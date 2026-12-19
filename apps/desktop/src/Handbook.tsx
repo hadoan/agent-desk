@@ -29,6 +29,14 @@ const problems: Record<string, string> = {
   unreadable: "AGENTS.md cannot be read as an ordinary file.",
 };
 
+const repositoryProblems: Record<string, string> = {
+  unavailable: "The linked folder is not an available Git repository.",
+  uncommitted: "The repository has uncommitted changes in its agent guides.",
+  sensitive:
+    "An agent guide in the repository appears to contain a credential.",
+  invalid: "The agent guides in the repository cannot be read.",
+};
+
 export function Handbook({ workspace }: { workspace: string }) {
   const t = useText();
   const client = useQueryClient();
@@ -36,6 +44,7 @@ export function Handbook({ workspace }: { workspace: string }) {
   // An edit keeps the digest it started from. A later refresh must never
   // attach a newer digest to text the owner has not compared with the file.
   const [draft, setDraft] = useState<{ text: string; digest: string }>();
+  const [folder, setFolder] = useState<string>();
   const [error, fail] = useState<unknown>();
   const [busy, wait] = useState(false);
   const [saved, done] = useState(false);
@@ -73,9 +82,29 @@ export function Handbook({ workspace }: { workspace: string }) {
       wait(false);
     }
   }
+  async function link(path: string) {
+    wait(true);
+    fail(undefined);
+    done(false);
+    try {
+      const next = await call(
+        workspace,
+        "handbook-repository",
+        path ? { path, confirm: workspace } : { confirm: workspace },
+      );
+      // An unsaved text draft keeps the digest it started from.
+      client.setQueryData([workspace, "handbook-show", {}], next);
+      setFolder(undefined);
+    } catch (reason) {
+      fail(reason);
+    } finally {
+      wait(false);
+    }
+  }
   async function reload() {
     fail(undefined);
     done(false);
+    setFolder(undefined);
     setDraft(undefined);
     await book.refetch();
   }
@@ -129,15 +158,60 @@ export function Handbook({ workspace }: { workspace: string }) {
                 {t("Insert outline")}
               </button>
             )}
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void reload()}
-            >
+            <button type="button" disabled={busy} onClick={() => void reload()}>
               {t("Reload from file")}
             </button>
           </div>
           {saved && <p role="status">{t("Saved")}</p>}
+          <label className="wide">
+            {t("Source repository (optional)")}
+            <input
+              type="text"
+              value={folder ?? data.repository}
+              spellCheck={false}
+              onChange={(event) => setFolder(event.currentTarget.value)}
+            />
+          </label>
+          <small>
+            {t(
+              "Full path of a local Git repository. Every agent follows its committed AGENTS.md and CLAUDE.md before anything else.",
+            )}
+          </small>
+          {data.repository_problem && (
+            <p role="alert" className="warn">
+              {t(
+                repositoryProblems[data.repository_problem] ??
+                  repositoryProblems.invalid,
+              )}{" "}
+              {t("Agents cannot start runs until it is fixed.")}
+            </p>
+          )}
+          {data.repository && !data.repository_problem && (
+            <dl className="facts">
+              <dt>{t("Guides agents follow")}</dt>
+              <dd>{data.guides.join(", ") || t("None found")}</dd>
+            </dl>
+          )}
+          <div className="actions">
+            <button
+              type="button"
+              disabled={
+                busy || !folder?.trim() || folder.trim() === data.repository
+              }
+              onClick={() => void link(folder?.trim() ?? "")}
+            >
+              {t("Link repository")}
+            </button>
+            {(data.repository || data.repository_problem) && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void link("")}
+              >
+                {t("Remove link")}
+              </button>
+            )}
+          </div>
         </>
       )}
     </Card>

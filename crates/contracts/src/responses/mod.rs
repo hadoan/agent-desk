@@ -745,6 +745,7 @@ replies! {
     MemoryFile => FileExport,
     HandbookShow => HandbookView,
     HandbookSet => HandbookView,
+    HandbookRepository => HandbookView,
     Inspect => GitInspection,
     GitPlan => GitTicket,
     GitCheckout => GitTicket,

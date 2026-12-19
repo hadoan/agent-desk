@@ -103,6 +103,7 @@ fn allowed(action: Action) -> bool {
             | Action::MemoryFile
             | Action::HandbookShow
             | Action::HandbookSet
+            | Action::HandbookRepository
             | Action::Agent
             | Action::Task
             | Action::Claim

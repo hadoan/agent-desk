@@ -224,6 +224,7 @@ commands! {
     MemoryFile "memory-file" [scope, format, confirm] [];
     HandbookShow "handbook-show" [] [];
     HandbookSet "handbook-set" [text, confirm] [digest];
+    HandbookRepository "handbook-repository" [confirm] [path];
     Inspect "inspect" [path] [];
     GitPlan "git-plan" [task, path, parent, issue, tests] [];
     GitCheckout "git-checkout" [task, fingerprint] [];

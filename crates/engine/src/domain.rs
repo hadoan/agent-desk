@@ -481,7 +481,12 @@ impl Company {
             .map(|n| format!("{}: {}", n.source, n.text))
             .collect::<Vec<_>>()
             .join("\n");
-        let mut input = format!(
+        // A linked repository's guides come first, ahead of the assignment.
+        let mut input = self.handbook.repository_prompt()?;
+        if !input.is_empty() {
+            input.push('\n');
+        }
+        input.push_str(&format!(
             "{} · {}\n{}\n{}\n{}\n{}",
             agent.role,
             agent.goal,
@@ -489,7 +494,7 @@ impl Company {
             task.criteria,
             skill_set::instructions(&methods)?,
             notes.chars().take(4000).collect::<String>()
-        );
+        ));
         let handbook = self.handbook.prompt()?;
         if !handbook.is_empty() {
             input.push('\n');

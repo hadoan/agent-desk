@@ -21,6 +21,9 @@ const view = (changes: Partial<HandbookView> = {}): HandbookView => ({
   bytes: 0,
   limit: 8192,
   problem: "",
+  repository: "",
+  guides: [],
+  repository_problem: "",
   ...changes,
 });
 type Payload = { action: string; args: Record<string, string> };
@@ -98,7 +101,9 @@ it("explains an unusable file and keeps the draft when a save is stale", async (
   await user.type(area, "Replacement");
   await user.click(button("Save"));
   expect(
-    await screen.findByText(/The record changed\. Refresh and review it again\./),
+    await screen.findByText(
+      /The record changed\. Refresh and review it again\./,
+    ),
   ).toBeTruthy();
   expect((await box()).value).toBe("Replacement");
   await user.click(button("Reload from file"));
@@ -111,4 +116,49 @@ it("blocks a save above the byte limit", async () => {
   await user.type(await box(), "héllo");
   expect(screen.getByText(/6 \/ 4/)).toBeTruthy();
   expect(button("Save").disabled).toBe(true);
+});
+
+it("links an optional repository without losing an unsaved draft", async () => {
+  desk(view({ text: "Old", digest: "d1" }), (args) =>
+    view({
+      text: "Old",
+      digest: "d1",
+      repository: args.path ?? "",
+      guides: args.path ? ["AGENTS.md", "CLAUDE.md"] : [],
+    }),
+  );
+  const user = open();
+  await user.type(await box(), " and new");
+  expect(button("Link repository").disabled).toBe(true);
+  expect(screen.queryByRole("button", { name: "Remove link" })).toBeNull();
+  await user.type(
+    screen.getByLabelText("Source repository (optional)"),
+    "C:\\code\\product",
+  );
+  await user.click(button("Link repository"));
+  expect(invoke).toHaveBeenLastCalledWith("desk", {
+    workspace: "sample",
+    action: "handbook-repository",
+    args: { path: "C:\\code\\product", confirm: "sample" },
+  });
+  expect(await screen.findByText("AGENTS.md, CLAUDE.md")).toBeTruthy();
+  expect((await box()).value).toBe("Old and new");
+  await user.click(button("Remove link"));
+  expect(invoke).toHaveBeenLastCalledWith("desk", {
+    workspace: "sample",
+    action: "handbook-repository",
+    args: { confirm: "sample" },
+  });
+});
+
+it("explains why a linked repository stops runs", async () => {
+  desk(
+    view({ repository: "C:\\code", repository_problem: "uncommitted" }),
+    () => view(),
+  );
+  open();
+  expect(
+    await screen.findByText(/uncommitted changes in its agent guides/),
+  ).toBeTruthy();
+  expect(button("Remove link").disabled).toBe(false);
 });

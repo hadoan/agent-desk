@@ -190,6 +190,8 @@ pub enum NoteResult {
 
 /// The owner's local AGENTS.md for one workspace. `text` and `digest` are
 /// empty while the file is missing, empty or rejected with a `problem`.
+/// `repository` is the optional linked source repository, with the names of
+/// the guides that open every agent's input.
 #[derive(Debug, Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
 pub struct HandbookView {
@@ -201,6 +203,10 @@ pub struct HandbookView {
     pub limit: u32,
     /// Empty, too_large, not_text, credential or unreadable.
     pub problem: String,
+    pub repository: String,
+    pub guides: Vec<String>,
+    /// Empty, unavailable, uncommitted, sensitive or invalid.
+    pub repository_problem: String,
 }
 #[derive(Debug, Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]

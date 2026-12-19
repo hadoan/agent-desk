@@ -4,6 +4,12 @@ Local delivery · main · Windows x64 · 2026-12-17. The scope was ALL. This led
 
 See [current build evidence and remaining work](#codex-session-controls) at the end. Older builds are historical.
 
+## Linked source repository · 2026-12-19
+
+A workspace handbook can [link a local Git repository](../handbook.md#link-a-source-repository) through **Settings → Workspace handbook** or `handbook repository`. Its committed root `AGENTS.md` and `CLAUDE.md` guides open every run input as the first requirement. They grant no authority. Uncommitted, sensitive or unavailable guides stop new run inputs in that workspace with `repository_invalid`. The coding worker now also loads `CLAUDE.md` from its checkout, so a root `CLAUDE.md` that is untracked or ignored stops a coding job until it is committed or removed.
+
+Reproduce with `cargo test --locked -p adapters --lib instructions`, `cargo test --locked -p engine --test handbook` and the desktop `Handbook.test.tsx`. Tests use disposable repositories and the offline demo template. The contract adds one owner command, three reply fields and one fault code. No schema migration or new dependency. Manual and Codex inputs carry the updated contributor rule, so refresh outstanding previews when switching builds.
+
 ## Approval mode for the run loop · 2026-12-18
 
 The owner can set a workspace [approval mode](../providers.md#approval-mode) of `manual`, `plan` or `auto` in Settings or with `action approval-mode`. `plan` treats the previewed plan digest as the single approval and sends the provider request once. `auto` also starts without a preview and approves the draft as `mode:auto`. Runs carry the mode they were started under, capped by the current mode. Scheduled, objective and selection runs, WebAssembly sends, publication, external writes, trust decisions and workflow gates are unchanged. Restrictions, run and spending limits, pause, emergency stop and restore all outrank the mode.
