@@ -589,6 +589,20 @@ No tools|Keine Werkzeuge|Không có công cụ
 Demo only|Nur Demo|Chỉ mô phỏng
 This handoff is manual. Check the destination before sharing.|Manuelle Übergabe. Prüfen Sie vor der Weitergabe das Ziel.|Bàn giao thủ công. Kiểm tra nơi nhận trước khi chia sẻ.
 Permissions|Berechtigungen|Quyền hạn
+Approval mode|Freigabemodus|Chế độ phê duyệt
+Change mode|Modus ändern|Đổi chế độ
+current|aktuell|hiện tại
+Plan|Plan|Kế hoạch
+Auto|Automatisch|Tự động
+Ask before each start, send and draft approval.|Vor jedem Start, jedem Senden und jeder Entwurfsfreigabe nachfragen.|Hỏi trước mỗi lần chạy, mỗi lần gửi và mỗi lần duyệt bản nháp.
+Review the plan once. The request is then sent without another click. You still approve the draft.|Prüfen Sie den Plan einmal. Die Anfrage wird danach ohne weiteren Klick gesendet. Den Entwurf geben Sie weiterhin selbst frei.|Xem kế hoạch một lần. Sau đó yêu cầu được gửi mà không cần bấm thêm. Bạn vẫn tự duyệt bản nháp.
+Start, send and approve drafts without asking. Limits and restrictions still apply.|Starten, senden und Entwürfe freigeben, ohne nachzufragen. Limits und Einschränkungen gelten weiterhin.|Chạy, gửi và duyệt bản nháp mà không hỏi. Giới hạn và hạn chế vẫn được áp dụng.
+Applies to runs you start from now on. Publishing, external writes, skill and provider trust and workflow gates always ask.|Gilt für Läufe, die Sie ab jetzt starten. Veröffentlichungen, externe Schreibzugriffe, das Vertrauen in Skills und Anbieter sowie Workflow-Freigaben erfordern immer Ihre Bestätigung.|Áp dụng cho các lượt chạy bạn bắt đầu từ bây giờ. Việc xuất bản, ghi ra bên ngoài, tin cậy kỹ năng và nhà cung cấp, cùng các cổng duyệt quy trình luôn cần bạn xác nhận.
+Approval mode sends this request to the connected provider when you choose Run now. Plan limits or charges may apply.|Im aktuellen Freigabemodus wird diese Anfrage mit „Jetzt starten“ an den verbundenen Anbieter gesendet. Es können Tariflimits oder Kosten anfallen.|Với chế độ phê duyệt hiện tại, yêu cầu này được gửi đến nhà cung cấp đã kết nối khi bạn chọn Chạy ngay. Có thể áp dụng giới hạn gói hoặc phí.
+Request sent. The draft will appear in Activity.|Anfrage gesendet. Der Entwurf erscheint unter Aktivität.|Đã gửi yêu cầu. Bản nháp sẽ xuất hiện trong Hoạt động.
+approval-mode|Freigabemodus geändert|Đã đổi chế độ phê duyệt
+approval-mode-sent|Vom Freigabemodus gesendet|Đã gửi theo chế độ phê duyệt
+approval-mode-approved|Vom Freigabemodus freigegeben|Đã duyệt theo chế độ phê duyệt
 Restrictions apply together. Allowing one scope cannot override another.|Alle Einschränkungen gelten gleichzeitig. Eine Freigabe in einem Bereich hebt die Sperre in einem anderen Bereich nicht auf.|Các hạn chế được áp dụng đồng thời. Cấp quyền trong một phạm vi không gỡ bỏ hạn chế ở phạm vi khác.
 Draft offline|Offline entwerfen|Soạn nháp ngoại tuyến
 Manual handoff|Manuelle Übergabe|Bàn giao thủ công
@@ -1170,6 +1184,31 @@ invalid module|Ungültiges Modul|Mô-đun không hợp lệ
 guest imports forbidden|Importe des Gastmoduls sind nicht zulässig|Mô-đun khách không được phép nhập hàm hoặc tài nguyên
 missing_file|Programmdatei fehlt|Thiếu tệp chương trình
 unsupported_file|Nicht unterstützte Programmdatei|Tệp chương trình không được hỗ trợ
+Workspace handbook|Arbeitsbereichs-Handbuch|Sổ tay không gian làm việc
+Background that every agent in this workspace receives with each run. It is context only and grants no permissions.|Hintergrundwissen, das jeder Agent in diesem Arbeitsbereich bei jedem Lauf erhält. Es dient nur als Kontext und erteilt keine Berechtigungen.|Thông tin nền mà mọi tác nhân trong không gian làm việc này nhận được ở mỗi lần chạy. Đây chỉ là ngữ cảnh và không cấp quyền nào.
+Handbook text|Handbuchtext|Nội dung sổ tay
+Size in bytes|Größe in Byte|Kích thước tính bằng byte
+Local file|Lokale Datei|Tệp cục bộ
+Insert outline|Gliederung einfügen|Chèn dàn ý
+Reload from file|Aus Datei neu laden|Tải lại từ tệp
+AGENTS.md is larger than the limit.|AGENTS.md überschreitet die zulässige Größe.|AGENTS.md vượt quá giới hạn kích thước.
+AGENTS.md appears to contain a credential.|AGENTS.md enthält offenbar Zugangsdaten.|AGENTS.md có vẻ chứa thông tin xác thực.
+AGENTS.md is not plain UTF-8 text.|AGENTS.md ist kein reiner UTF-8-Text.|AGENTS.md không phải là văn bản UTF-8 thuần.
+AGENTS.md cannot be read as an ordinary file.|AGENTS.md lässt sich nicht als gewöhnliche Datei lesen.|Không thể đọc AGENTS.md như một tệp thông thường.
+Agents cannot start runs until it is fixed. Saving here replaces the file and keeps the old one in the history folder.|Agenten können keine Läufe starten, bis das behoben ist. Beim Speichern hier wird die Datei ersetzt und die alte im Ordner history aufbewahrt.|Tác nhân không thể bắt đầu lần chạy cho đến khi lỗi này được khắc phục. Lưu tại đây sẽ thay thế tệp và giữ tệp cũ trong thư mục history.
+The workspace handbook cannot be used. Keep AGENTS.md as plain text of at most 8 KiB with no credentials.|Das Arbeitsbereichs-Handbuch kann nicht verwendet werden. AGENTS.md muss reiner Text mit höchstens 8 KiB und ohne Zugangsdaten sein.|Không thể dùng sổ tay không gian làm việc. AGENTS.md phải là văn bản thuần, tối đa 8 KiB và không chứa thông tin xác thực.
+Source repository (optional)|Quellcode-Repository (optional)|Kho mã nguồn (không bắt buộc)
+Full path of a local Git repository. Every agent follows its committed AGENTS.md and CLAUDE.md before anything else.|Vollständiger Pfad eines lokalen Git-Repositorys. Jeder Agent befolgt vor allem anderen dessen eingecheckte AGENTS.md und CLAUDE.md.|Đường dẫn đầy đủ tới một kho Git cục bộ. Mọi tác nhân tuân theo AGENTS.md và CLAUDE.md đã commit trong kho trước mọi thứ khác.
+Link repository|Repository verknüpfen|Liên kết kho mã
+Remove link|Verknüpfung entfernen|Gỡ liên kết
+Guides agents follow|Anleitungen für die Agenten|Hướng dẫn mà tác nhân tuân theo
+None found|Keine gefunden|Không tìm thấy
+The linked folder is not an available Git repository.|Der verknüpfte Ordner ist kein verfügbares Git-Repository.|Thư mục được liên kết không phải là kho Git khả dụng.
+The repository has uncommitted changes in its agent guides.|Das Repository enthält nicht eingecheckte Änderungen an den Agentenanleitungen.|Kho mã có thay đổi chưa commit trong hướng dẫn cho tác nhân.
+An agent guide in the repository appears to contain a credential.|Eine Agentenanleitung im Repository enthält offenbar Zugangsdaten.|Một tệp hướng dẫn trong kho mã có vẻ chứa thông tin xác thực.
+The agent guides in the repository cannot be read.|Die Agentenanleitungen im Repository können nicht gelesen werden.|Không thể đọc hướng dẫn cho tác nhân trong kho mã.
+Agents cannot start runs until it is fixed.|Agenten können keine Läufe starten, bis das behoben ist.|Tác nhân không thể bắt đầu lần chạy cho đến khi lỗi này được khắc phục.
+The source repository cannot be used. Select the root of a local Git repository. Commit its AGENTS.md and CLAUDE.md files and keep them free of credentials.|Das Quellcode-Repository kann nicht verwendet werden. Wählen Sie das Stammverzeichnis eines lokalen Git-Repositorys. Checken Sie AGENTS.md und CLAUDE.md ein und halten Sie sie frei von Zugangsdaten.|Không thể dùng kho mã nguồn. Hãy chọn thư mục gốc của một kho Git cục bộ, commit AGENTS.md và CLAUDE.md và không để thông tin xác thực trong đó.
 `
     .trim()
     .split("\n")

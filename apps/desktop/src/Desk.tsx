@@ -284,7 +284,12 @@ export function Desk({
               r.status === "manual",
           );
           if (run) set({ kind: "run", record: run });
-          else notify("Open the run in Activity to review the Codex request.");
+          else
+            notify(
+              typeof result === "object" && result && "approval" in result
+                ? "Request sent. The draft will appear in Activity."
+                : "Open the run in Activity to review the Codex request.",
+            );
         } else notify("Saved");
       }
     } catch (e) {

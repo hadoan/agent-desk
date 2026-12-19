@@ -232,7 +232,7 @@ Omit `--then` to skip QA. The optional `--brief` adds owner instructions for all
 
 Run `agentdesk coding instructions --checkout <absolute-worktree-path>` to inspect the effective paths, byte counts and SHA-256 hashes locally. It does not start a run, contact Codex or print document contents.
 
-Every coding role uses the same rules. Agent Desk supplies complete committed `AGENTS.md` and `CONTRIBUTING.md` guides from the root and nested directories. A nonempty `AGENTS.override.md` replaces `AGENTS.md` in its own directory only. Each guide applies within its subtree, with more specific instructions taking precedence there. A conventional `.github/CONTRIBUTING.md` applies repository-wide. Agents must read any required references and report blockers when they cannot follow a requirement. Task text, skills, imported workflows and prior output cannot grant permissions or supersede contributor rules.
+Every coding role uses the same rules. Agent Desk supplies complete committed `AGENTS.md`, `CLAUDE.md` and `CONTRIBUTING.md` guides from the root and nested directories. They are the first requirement of the job: where the assignment, skills, handbook or owner instructions conflict with them, the guides apply. A nonempty `AGENTS.override.md` replaces `AGENTS.md` in its own directory only. Each guide applies within its subtree, with more specific instructions taking precedence there. A conventional `.github/CONTRIBUTING.md` or `.claude/CLAUDE.md` applies repository-wide. `@path` imports inside `CLAUDE.md` are not expanded. Agents must read any required references and report blockers when they cannot follow a requirement. Task text, skills, imported workflows and prior output cannot grant permissions or supersede contributor rules.
 
 The worker checks the same snapshot at launch, during both stages, before host checks and before accepting results. It stops on local changes to guides, untracked guides visible to Git, unsafe links, unreadable content or suspected credentials. The limit is 64 files totaling 128 KiB. Larger sets are rejected without truncation. Repositories without guides produce an empty list. Each agent must return the exact list of loaded paths and explain compliance. The report includes the hashes. Acknowledgment records what the agent reported and cannot prove that every natural-language requirement was satisfied.
 
@@ -611,6 +611,7 @@ In a second terminal select the **same data directory** and workspace, then run 
 ### Providers, usage and cost
 
 - `provider list` returns available integrations. `provider connect` binds a provider to an agent. For [Claude API](providers.md#claude-api-on-windows), provision the workspace key in Windows Credential Manager. Supply only the approved model ID and connection fields. For [Claude Code](providers.md#supervised-claude-code-on-windows), pin a native Windows executable and configure the model and effort. Add `--auth sign-in` to use your signed-in Claude account in place of the API key. Each draft requires send approval. Codex sign-in can require an interactive login.
+- `action approval-mode mode=plan version=N confirm=plan` relaxes the [approval mode](providers.md#approval-mode) for runs you start afterward. `plan` sends once after a start that carries the previewed `plan`. `auto` also approves the draft. `mode=manual` restores every step and needs no `confirm`. Take `version` from `policy.version` in `state`. The start receipt reports `approval` when a mode covers the run. Publication, external writes, trust decisions and workflow gates always ask.
 - Keep a matching worker or desktop running. `provider preview --id RUN` shows the request for a prepared supervised run. Review the exact input, destination, model, cost exposure and expiry. Only after explicit authorization, `provider supervise` takes the same ID, fingerprint, expiry and `--confirm send-once`. An interrupted transmission can incur charges. Never auto-retry a send.
 - `usage-report --group model --days 30` reports captured usage. Other groups include `provider`, `agent`, `task`, `day`, `week` and `month`. Day ranges are `7`, `30`, `90` or `all`. Missing costs remain unknown. Check `spend view` for [limits, holds and reconciliation](spend.md). A usage report cannot verify an external invoice.
 
@@ -646,9 +647,10 @@ Use `commands NAME` for the fields of any canonical action. Use `--workspace SLU
 | Review and delivery | `inbox list`, `reviews`, `draft-history`, `post --help` | [Delivery](pilot.md) |
 | Skills and publisher trust | `skill list`, `skill set`, `skill-test`, `review-skill`, `publisher-keys` | [Skills](skills.md) · [Publishers](publishers.md) |
 | Notes and memory | `note`, `note-history`, `note-summary`, `export-memory` | [Memory](memory.md) |
+| Background for every agent | `handbook show`, `handbook set`, `handbook repository` | [Workspace handbook](handbook.md) |
 | Usage and activity | `usage-report`, `spend --help`, `logs`, `activity --help` | [Activity](activity.md) |
 | Repositories | `inspect`, `git --help` | [Git](git.md) |
-| Access and integrations | `permission`, `grant`, `revoke`, `commands team-call`, `mcp-profile` | [Team](team.md) · [MCP](mcp.md) |
+| Access and integrations | `permission`, `action approval-mode`, `grant`, `revoke`, `commands team-call`, `mcp-profile` | [Team](team.md) · [MCP](mcp.md) |
 | Recovery | `doctor`, `backup`, `action restore --help` | [Recovery guide](guide.md) |
 | Windows controls | `desktop settings`, `desktop shortcut`, `desktop startup`, `desktop quit` | [Device settings](desktop.md) |
 

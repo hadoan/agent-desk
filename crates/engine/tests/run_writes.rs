@@ -107,6 +107,38 @@ impl Lab {
     }
 }
 
+// Row storage reads a run request through its own scoped loader. It must
+// attach the same local handbook as a full workspace read.
+#[tokio::test]
+async fn scoped_run_requests_carry_the_workspace_handbook() -> Answer<()> {
+    for rows in [false, true] {
+        let lab = Lab::new(rows, |_| {}).await?;
+        let folder = lab.root.path().join("workspaces/lab");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("AGENTS.md"), "We sell trail maps.").unwrap();
+        lab.desk.call(start("book")).await?;
+        let state = lab.state().await?;
+        let run = state["runs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["task"] == "DEMO-1")
+            .unwrap();
+        assert!(
+            run["input"]
+                .as_str()
+                .unwrap()
+                .contains("We sell trail maps.")
+        );
+        std::fs::write(folder.join("AGENTS.md"), "password=fixture").unwrap();
+        assert_eq!(
+            lab.desk.call(start("blocked")).await.unwrap_err(),
+            "workspace handbook unusable"
+        );
+    }
+    Ok(())
+}
+
 fn manager_history(state: &mut Value) {
     let data = &mut state["data"];
     data["tasks"][0]["dependencies"] = json!(" first, second ");

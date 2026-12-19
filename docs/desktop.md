@@ -36,6 +36,8 @@ Choose **Settings → Connections**. A provider requires an active Manual agent.
 
 For an unscheduled Manual task, open the handoff under **Activity → Supervised drafting**. Review the input, provider, destination, tool access, fee and expiry. Confirm only after reviewing the exact data and intended use. The resulting draft still needs its own review. Disconnecting cancels active supervised work and invalidates pending module authorizations.
 
+To skip these repeated confirmations, choose **Settings → Access and limits → Approval mode**. **Plan** sends the request after you preview and start a run. **Auto** adds a direct **Run now · Auto** button and approves the draft. See [approval mode](providers.md#approval-mode) for what always asks.
+
 ## Read costs and limits
 
 Activity uses the provider recorded at execution time, so reconnecting an agent does not change the history. **No provider fee** describes the offline Demo or import-free WebAssembly host. It excludes hardware, licensing and operator time. A Manual handoff does not establish a cost for work outside the app. A native executable or loopback service has an unknown price unless independently accounted for. A configured monetary ceiling blocks unpriced calls.

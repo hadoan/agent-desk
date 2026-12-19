@@ -75,6 +75,7 @@ function snapshot(scope: string, token: string): Snapshot {
     ];
     s.policy = {
       version: 5,
+      mode: "manual",
       capabilities: ["Local Git"],
       restrictions: [
         { scope: "skill", id: "draft-method", capability: "Local Git" },

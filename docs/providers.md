@@ -7,7 +7,7 @@ The desktop and CLI have an offline default. A run produces draft text for human
 | Demo | Offline | Deterministic success, simulated CLI and local model, failure, timeout, malformed, interrupted and forbidden-tool cases | Synthetic output only |
 | Manual | Human handoff | JSON input envelope and bounded plain-text draft validation | The operator checks destination and content before copying, and owns any external action |
 | [Codex CLI with ChatGPT](#codex-with-chatgpt-sign-in) | Supervised on Windows | Verified Store installation, exact profile, signed-out checks and synthetic process lifecycle | Sign in separately for each workspace. Individual sends or a team authorized within the objective run budget |
-| Claude Code | Windows supervised draft or human handoff | Pinned executable and JSON result decoding | API billing or Claude account plan usage. Every in-app draft requires send approval |
+| Claude Code | Windows supervised draft or human handoff | Pinned executable and JSON result decoding | API billing or Claude account plan usage. Every in-app draft requires send approval unless the owner relaxed the [approval mode](#approval-mode) |
 | Gemini CLI | Human handoff | Noninteractive JSON profile and response decoding with fixtures | Installed version, tool isolation and authorized account unverified |
 | Ollama | Supervised, live unverified | Local model listing and streaming chat on loopback port 11434 | A local endpoint may relay a remote model. Processing location unknown |
 | LM Studio | Supervised, live unverified | OpenAI-compatible model listing and streaming completions on loopback port 1234 | Same destination limitation. No model loads requested by the listing operation |
@@ -66,7 +66,7 @@ Add `--auth sign-in` to the connect command, or choose **Claude account** as the
 agentdesk --workspace corely provider connect --agent 'agent-a,agent-b' --provider claude --model opus --effort high --path $claude --sha256 $pin --confirm claude-code --auth sign-in
 ```
 
-Each send still needs a preview and approval. The request runs with `--safe-mode`, no tools, no MCP servers, hooks disabled and no session persistence, in an empty temporary directory. Unlike bare mode it reads your Claude Code user configuration to find the sign-in. Usage counts against your Claude plan limits, and extra usage charges may apply if your plan allows them. Agent Desk cannot see that cost, so a hard spending limit still blocks the send. Check that your plan permits this use.
+Each send still needs a preview and approval unless the [approval mode](#approval-mode) covers the run. The request runs with `--safe-mode`, no tools, no MCP servers, hooks disabled and no session persistence, in an empty temporary directory. Unlike bare mode it reads your Claude Code user configuration to find the sign-in. Usage counts against your Claude plan limits, and extra usage charges may apply if your plan allows them. Agent Desk cannot see that cost, so a hard spending limit still blocks the send. Check that your plan permits this use.
 
 ## Interactive Claude Code launcher on Windows
 
@@ -77,6 +77,24 @@ To open the same terminal from a local CLI session, run `agentdesk --workspace c
 ## Claude Code in your terminal
 
 For a Manual run, review the input and provide only authorized content to Claude Code in your own trusted terminal. Use `claude -p --output-format json` with input on stdin. Check the exit status and returned content. In Activity open **Import Claude Code JSON**, paste one successful result object and choose **Import draft**. The CLI result command accepts `format=claude-json` with the JSON in `text`. The draft contains only the result text. Imported metadata cannot establish identity, usage, billing or tool isolation. Plain text still uses **Submit result**.
+
+## Approval mode
+
+Every step asks by default. The owner can relax the run loop for one workspace in **Settings → Access and limits → Approval mode**, or with `agentdesk --workspace W action approval-mode mode=MODE version=N confirm=MODE`. Read `version` from `policy.version` in `state`. Relaxing repeats the mode as `confirm`. Returning to a stricter mode needs no confirmation.
+
+| Mode | Start | Provider send | Draft review |
+|---|---|---|---|
+| `manual` | Preview, then start | Preview, then `send-once` | Owner decides |
+| `plan` | Preview, then start with the returned `plan` | Sent once without another confirmation | Owner decides |
+| `auto` | Start directly | Sent once without another confirmation | Approved and recorded as `mode:auto` |
+
+A run is stamped with the mode when the owner starts it. Its `approval` field, the start receipt and the transmission record show that stamp. The current mode caps it, so tightening takes effect at once. Relaxing never reaches back to runs started earlier.
+
+The mode covers only runs the owner starts by hand. Scheduled runs, objective tasks and task selections keep every manual step. A restricted WebAssembly module still needs its file for each send. Restricting **Supervised drafting** or **Approve draft** outranks the mode. The monthly run limit, spending limits and pause apply unchanged. A hard spending limit still blocks a provider whose cost is unknown.
+
+No mode publishes anything. Posts, browser writes, Git publication, external tools, skill and publisher trust, provider connections and workflow gates always need their own confirmation. An approved draft is still only a decision. A human handles delivery and records the receipt.
+
+A send starts at most once per run. If it cannot start, for example because the provider is busy or the request fails a check, the run waits in Activity for the usual review. An interrupted send is never repeated. An emergency stop and a restore both return the workspace to `manual`.
 
 ## Manual review
 

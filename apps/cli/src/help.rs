@@ -147,6 +147,15 @@ pub(super) fn description(action: Action) -> &'static str {
         NoteRemove => "Remove a note at the reviewed version",
         ExportMemory => "Read exported memory for one scope",
         MemoryFile => "Write a confirmed memory export to disk",
+        HandbookShow => {
+            "Read the workspace handbook that every agent receives, with the path of its local AGENTS.md"
+        }
+        HandbookRepository => {
+            "Link a local source repository whose AGENTS.md and CLAUDE.md every agent follows first. Pass --path and --confirm <workspace>, or omit --path to remove the link"
+        }
+        HandbookSet => {
+            "Replace the workspace handbook from --text or --file. Pass the digest from handbook show and --confirm <workspace>"
+        }
         Inspect => "Inspect a local Git repository",
         GitPlan => "Preview a ticket checkout and test plan",
         GitCheckout => "Create the reviewed ticket checkout",
@@ -218,6 +227,7 @@ pub(super) fn description(action: Action) -> &'static str {
         McpPreview => "Inspect a proposed MCP echo request",
         McpEcho => "Send the approved MCP echo request",
         Permission => "Change a capability at the reviewed version",
+        ApprovalMode => "Choose how much of a run proceeds without asking",
         TeamCall => "Call an enrolled team operation using the device's identity",
     }
 }

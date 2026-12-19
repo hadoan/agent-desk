@@ -4,6 +4,26 @@ Local delivery · main · Windows x64 · 2026-12-17. The scope was ALL. This led
 
 See [current build evidence and remaining work](#codex-session-controls) at the end. Older builds are historical.
 
+## Linked source repository · 2026-12-19
+
+A workspace handbook can [link a local Git repository](../handbook.md#link-a-source-repository) through **Settings → Workspace handbook** or `handbook repository`. Its committed root `AGENTS.md` and `CLAUDE.md` guides open every run input as the first requirement. They grant no authority. Uncommitted, sensitive or unavailable guides stop new run inputs in that workspace with `repository_invalid`. The coding worker now also loads `CLAUDE.md` from its checkout, so a root `CLAUDE.md` that is untracked or ignored stops a coding job until it is committed or removed.
+
+Reproduce with `cargo test --locked -p adapters --lib instructions`, `cargo test --locked -p engine --test handbook` and the desktop `Handbook.test.tsx`. Tests use disposable repositories and the offline demo template. The contract adds one owner command, three reply fields and one fault code. No schema migration or new dependency. Manual and Codex inputs carry the updated contributor rule, so refresh outstanding previews when switching builds.
+
+## Approval mode for the run loop · 2026-12-18
+
+The owner can set a workspace [approval mode](../providers.md#approval-mode) of `manual`, `plan` or `auto` in Settings or with `action approval-mode`. `plan` treats the previewed plan digest as the single approval and sends the provider request once. `auto` also starts without a preview and approves the draft as `mode:auto`. Runs carry the mode they were started under, capped by the current mode. Scheduled, objective and selection runs, WebAssembly sends, publication, external writes, trust decisions and workflow gates are unchanged. Restrictions, run and spending limits, pause, emergency stop and restore all outrank the mode.
+
+This deliberately relaxes two earlier rules for stamped runs only: a provider request no longer always needs its own `send-once` click, and a draft can be approved without a reviewer. Objective delegation, tool grants and a per-agent override are not covered yet.
+
+Offline tests cover mode changes, stamping, replay, restriction precedence, restore, emergency stop, a fixture-backed send and automatic review. The provider process itself is replaced by a fixture. No live provider send was exercised under a relaxed mode.
+
+## Workspace handbook · 2026-12-18
+
+Each workspace has one owner-written [AGENTS.md](../handbook.md) in `workspaces/<workspace>/` under the data directory. The engine reads it when it loads the workspace and adds it to every run input and to the coding worker prompt, labelled with the start of its SHA-256. It is context only and grants no authority. The owner edits the file directly, in **Settings → Workspace handbook** or with `handbook show` and `handbook set`. A replacement must name the digest it read, keeps the previous file in `history/` and records `handbook-set` in the audit log. A file above 8,192 bytes, a link, non-text data or a recognized credential stops new run inputs in that workspace with `handbook_invalid` until it is fixed.
+
+Reproduce with `cargo test --locked -p engine --lib handbook`, `cargo test --locked -p engine --test handbook --test run_writes` and the desktop `Handbook.test.tsx`. Tests use disposable folders and the offline demo template. The contract adds two owner commands, one reply type and one fault code. No schema migration or new dependency. The file is outside the database, so backups, restores and exported templates do not carry it. Agents cannot propose handbook changes yet, and a changed handbook does not wake an idle agent.
+
 ## Scoped Git publication for coding jobs
 
 The [owner CLI](../cli.md#authorize-git-publication-for-a-prepared-coding-run) can bind a read-only agent review to a single Git commit, push or GitHub draft request. The worker rechecks the task, branch, revision and guides between operations. Credentials remain with the host tools. Existing jobs retain their local scope. Offline tests cover exact scopes, changed inputs, a dirty index, repository redirects, an isolated commit and draft response verification. No added dependency or schema migration.

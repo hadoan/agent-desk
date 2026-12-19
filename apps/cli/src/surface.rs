@@ -37,6 +37,10 @@ const GROUPS: &[(&str, &str)] = &[
         "browser",
         "Manage embedded browser profiles, tab control and agent access",
     ),
+    (
+        "handbook",
+        "Read or replace the workspace background that every agent receives",
+    ),
     ("spend", "Manage limits, holds and confirmed charges"),
     ("git", "Review ticket changes and record handoffs"),
     ("activity", "Configure and export the activity history"),
@@ -209,6 +213,16 @@ fn arguments(mut command: clap::Command, s: &CommandSpec) -> clap::Command {
         Key::TeamCall => command.after_help(
             "Run agentdesk commands team-call for operation-specific fields. Do not supply an actor or a remote workspace.",
         ),
+        Key::HandbookSet => command
+            .arg(
+                Arg::new("file")
+                    .long("file")
+                    .value_name("PATH")
+                    .help("Read the new text from a UTF-8 file instead of --text"),
+            )
+            .after_help(
+                "Run handbook show first and pass its digest. Omit --digest only while the handbook is empty. The previous text is kept in the history folder beside AGENTS.md.",
+            ),
         Key::ObjectiveUpdate => command.after_help(concat!(
             "record --channel SOURCE --count N --evidence REF [--sample N]\n",
             "report --task ID --evidence SUMMARY --confirm complete\n",
@@ -336,6 +350,22 @@ fn from_matches(matches: &ArgMatches) -> Result<Cli, clap::Error> {
         if let Some(value) = values.get_one::<String>(key) {
             fields.push(format!("{key}={value}"));
         }
+    }
+    if action(spec) == Key::HandbookSet
+        && let Some(path) = values.get_one::<String>("file")
+    {
+        // The engine applies the real limit. This only bounds the read.
+        let text = std::fs::read(path)
+            .ok()
+            .filter(|bytes| bytes.len() <= 65536)
+            .and_then(|bytes| String::from_utf8(bytes).ok())
+            .ok_or_else(|| {
+                clap::Error::raw(
+                    clap::error::ErrorKind::Io,
+                    "--file must be a readable UTF-8 text file of at most 64 KiB\n",
+                )
+            })?;
+        fields.push(format!("text={text}"));
     }
     Ok(Cli {
         follow: action(spec) == Key::ObjectiveWatch && values.get_flag("follow"),

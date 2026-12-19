@@ -169,6 +169,10 @@ pub struct Transmission {
     )]
     #[ts(optional)]
     pub received_bytes: Option<u32>,
+    // Set when the approval mode sent the request without a separate click.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub approval: Option<ApprovalMode>,
 }
 // Omitted before a response arrives. Explicit null is not a byte count.
 fn received_bytes<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<u32>, D::Error> {
@@ -208,6 +212,21 @@ pub struct Policy {
     pub restrictions: Vec<Restriction>,
     pub version: u32,
     pub capabilities: Vec<PermissionCapability>,
+    pub mode: ApprovalMode,
+}
+
+/// How much of a run proceeds without a click, ordered from strict to relaxed.
+/// No mode covers publication, external writes or trust decisions.
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, TS,
+)]
+#[serde(rename_all = "snake_case")]
+#[ts(rename_all = "snake_case")]
+pub enum ApprovalMode {
+    #[default]
+    Manual,
+    Plan,
+    Auto,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -1014,6 +1033,7 @@ pub(super) fn declarations() -> String {
         format!("export {}\n", TeamReview::decl()),
         format!("export {}\n", TeamPost::decl()),
         format!("export {}\n", PermissionCapability::decl()),
+        format!("export {}\n", ApprovalMode::decl()),
         format!("export {}\n", SpendView::decl()),
         format!("export {}\n", UsageRow::decl()),
         format!("export {}\n", UsageReport::decl()),

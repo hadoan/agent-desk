@@ -92,6 +92,7 @@ it("pages restrictions and never silently retargets a permission if its selected
   s.agents = ids.map(agentFixture);
   s.policy = {
     version: 3,
+    mode: "manual",
     capabilities: ["Shared memory"],
     restrictions: ids.map((id) => ({
       scope: "agent",

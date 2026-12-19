@@ -1,18 +1,34 @@
 //! Only the trusted checkout selected by the owner supplies contributor guides.
 //! Never traverse ignored build directories or interpret a Markdown link as a path.
-use super::{Outcome, local, raw, read_source};
+use super::{Outcome, git, local, raw, read_source};
 use std::{collections::BTreeMap, path::Path};
 
 const GUIDES: &[&str] = &[
     ":(glob)**/AGENTS.md",
     ":(glob)**/AGENTS.override.md",
+    ":(glob)**/CLAUDE.md",
     ":(glob)**/CONTRIBUTING.md",
 ];
+/// Guides a tool may discover by itself when it starts at the repository root.
+const AT_ROOT: &[&str] = &[
+    "AGENTS.override.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    ".claude/CLAUDE.md",
+    "CONTRIBUTING.md",
+];
+/// The agent guides of a linked repository, for agents without its checkout.
+const LINKED: &[&str] = &[
+    "AGENTS.override.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    ".claude/CLAUDE.md",
+];
 
-fn list(root: &Path, query: &[&str]) -> Outcome<String> {
+fn list(root: &Path, query: &[&str], paths: &[&str]) -> Outcome<String> {
     let mut args = query.to_vec();
     args.push("--");
-    args.extend(GUIDES);
+    args.extend(paths);
     raw(root, &args)
 }
 
@@ -20,6 +36,36 @@ fn list(root: &Path, query: &[&str]) -> Outcome<String> {
 /// Refuse to promote local edits, new untracked text or staged deletions
 /// into instructions without the repository owner's normal Git review.
 pub fn instruction_files(root: &Path) -> Outcome<BTreeMap<String, String>> {
+    collect(root, GUIDES, AT_ROOT, 128 * 1024)
+}
+
+/// Fails unless `root` is the top folder of a local Git repository.
+pub fn repository_root(root: &Path) -> Outcome<()> {
+    let resolved = local(root)?;
+    let top = git(root, &["rev-parse", "--show-toplevel"])?;
+    if Path::new(&top)
+        .canonicalize()
+        .map_err(|_| "directory_unavailable")?
+        != resolved
+    {
+        return Err("select_repository_root".into());
+    }
+    Ok(())
+}
+
+/// The committed root AGENTS.md and CLAUDE.md files, with the same review rules
+/// as `instruction_files`. Only reads; no repository configuration is run.
+pub fn root_instruction_files(root: &Path) -> Outcome<BTreeMap<String, String>> {
+    repository_root(root)?;
+    collect(root, LINKED, LINKED, 32 * 1024)
+}
+
+fn collect(
+    root: &Path,
+    paths: &[&str],
+    at_root: &[&str],
+    mut remaining: usize,
+) -> Outcome<BTreeMap<String, String>> {
     let resolved = local(root)?;
     let names = list(
         root,
@@ -30,6 +76,7 @@ pub fn instruction_files(root: &Path) -> Outcome<BTreeMap<String, String>> {
             "--exclude-standard",
             "-z",
         ],
+        paths,
     )?;
     if !list(
         root,
@@ -43,13 +90,13 @@ pub fn instruction_files(root: &Path) -> Outcome<BTreeMap<String, String>> {
             "-z",
             "HEAD",
         ],
+        paths,
     )?
     .is_empty()
     {
         return Err("instructions_changed".into());
     }
     let mut files = BTreeMap::new();
-    let mut remaining = 128 * 1024;
     for name in names.split_terminator('\0') {
         if files.len() >= 64
             || name.len() > 512
@@ -73,7 +120,7 @@ pub fn instruction_files(root: &Path) -> Outcome<BTreeMap<String, String>> {
     }
     // Git excludes ignored untracked files. A root guide could still be
     // auto-discovered by the CLI and must never silently bypass this check.
-    for name in ["AGENTS.override.md", "AGENTS.md", "CONTRIBUTING.md"] {
+    for &name in at_root {
         if root
             .join(name)
             .try_exists()
@@ -165,6 +212,36 @@ mod tests {
         assert!(instruction_files(p).is_err());
         git(p, &["add", "-u"]);
         assert!(instruction_files(p).is_err());
+    }
+    #[test]
+    fn claude_guides_are_reviewed_and_a_linked_repository_reads_only_the_root() {
+        let d = repo();
+        let p = d.path();
+        fs::create_dir(p.join(".claude")).unwrap();
+        fs::write(p.join("CLAUDE.md"), "claude\n").unwrap();
+        fs::write(p.join(".claude/CLAUDE.md"), "hidden\n").unwrap();
+        fs::write(p.join("packages/CLAUDE.md"), "nested\n").unwrap();
+        fs::write(p.join("CONTRIBUTING.md"), "process\n").unwrap();
+        assert_eq!(
+            root_instruction_files(p).unwrap_err(),
+            "instructions_changed"
+        );
+        git(p, &["add", "."]);
+        git(p, &["commit", "-qm", "guides"]);
+        assert_eq!(instruction_files(p).unwrap().len(), 6);
+        assert_eq!(
+            root_instruction_files(p)
+                .unwrap()
+                .keys()
+                .collect::<Vec<_>>(),
+            [".claude/CLAUDE.md", "AGENTS.md", "CLAUDE.md"]
+        );
+        assert_eq!(
+            root_instruction_files(&p.join("packages")).unwrap_err(),
+            "select_repository_root"
+        );
+        fs::write(p.join("CLAUDE.md"), "new authority").unwrap();
+        assert!(root_instruction_files(p).is_err());
     }
     #[test]
     fn linked_files_are_rejected_even_with_matching_text() {

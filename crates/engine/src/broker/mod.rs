@@ -101,6 +101,9 @@ fn allowed(action: Action) -> bool {
             | Action::NoteRemove
             | Action::ExportMemory
             | Action::MemoryFile
+            | Action::HandbookShow
+            | Action::HandbookSet
+            | Action::HandbookRepository
             | Action::Agent
             | Action::Task
             | Action::Claim
@@ -142,6 +145,7 @@ fn allowed(action: Action) -> bool {
             | Action::Receipt
             | Action::Grant
             | Action::Permission
+            | Action::ApprovalMode
             | Action::GitPlan
             | Action::GitCheckout
             | Action::GitStage

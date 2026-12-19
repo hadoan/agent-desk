@@ -222,6 +222,9 @@ commands! {
     NoteRemove "note-remove" [id, version, confirm] [];
     ExportMemory "export-memory" [scope] [format];
     MemoryFile "memory-file" [scope, format, confirm] [];
+    HandbookShow "handbook-show" [] [];
+    HandbookSet "handbook-set" [text, confirm] [digest];
+    HandbookRepository "handbook-repository" [confirm] [path];
     Inspect "inspect" [path] [];
     GitPlan "git-plan" [task, path, parent, issue, tests] [];
     GitCheckout "git-checkout" [task, fingerprint] [];
@@ -286,6 +289,7 @@ commands! {
     McpPreview "mcp-preview" [task, text] [];
     McpEcho "mcp-echo" [task, text, expires, fingerprint, confirm] [];
     Permission "permission" [scope, id, capability, allow, version] [];
+    ApprovalMode "approval-mode" [mode, version] [confirm];
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]

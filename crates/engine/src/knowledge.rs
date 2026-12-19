@@ -2,7 +2,7 @@ use super::*;
 use sha2::{Digest, Sha256};
 use std::fs;
 use std::path::Path;
-fn regular(path: &Path) -> Answer<()> {
+pub(crate) fn regular(path: &Path) -> Answer<()> {
     let m = fs::symlink_metadata(path).map_err(err)?;
     #[cfg(windows)]
     {

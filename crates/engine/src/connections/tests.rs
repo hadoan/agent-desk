@@ -1612,3 +1612,121 @@ async fn claude_connection_switches_only_the_selected_agents_and_pins_effort() -
     assert!(c.transmissions.is_empty());
     Ok(())
 }
+
+// Sets the workspace mode, then marks the prepared run as started under `stamp`.
+async fn standing(
+    d: &Desk,
+    id: &str,
+    policy: &str,
+    stamp: Option<contracts::responses::ApprovalMode>,
+) -> Answer<()> {
+    let version = d.call(request("state", json!({}))).await?["policy"]["version"].to_string();
+    d.call(request(
+        "approval-mode",
+        json!({"mode":policy,"version":version,"confirm":policy}),
+    ))
+    .await?;
+    let (mut c, v) = d.load(W).await?.unwrap();
+    c.data
+        .runs
+        .iter_mut()
+        .find(|r| r.id == id)
+        .unwrap()
+        .approval = stamp;
+    d.save(W, v, &mut c, "stamp", "owner", NOW).await
+}
+// The mode's own request with the provider replaced by a fixture.
+async fn send_approved(d: &Desk, id: &str) -> Answer {
+    let (c, v) = d.load(W).await?.unwrap();
+    let (a, mode) = c.approved_send(id, NOW)?;
+    let mut preview = c.authorize_supervised(&a, NOW)?;
+    preview["approval"] = json!(mode);
+    let dispatch = Dispatch {
+        id: id.into(),
+        preview,
+        scheduled: false,
+        guest: Some((SLOTS.acquire().await.unwrap(), Runner::Fixture(complete))),
+    };
+    d.dispatch_draft(W, c, v, NOW, dispatch).await
+}
+async fn decision(d: &Desk, expected: &str) -> Answer<Company> {
+    for _ in 0..250 {
+        let c = finish(d).await?;
+        if c.data.runs[0].decision == expected {
+            return Ok(c);
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    Err("review not settled".into())
+}
+
+#[tokio::test]
+async fn approval_mode_sends_only_a_run_started_under_it_and_only_once() -> Answer<()> {
+    use contracts::responses::ApprovalMode::Plan;
+    let (_tmp, d, id) = sample().await?;
+    let refused = |c: Company| c.approved_send(&id, NOW).is_err();
+    assert!(refused(d.load(W).await?.unwrap().0));
+    // Relaxing the mode does not reach back to a run started before it.
+    standing(&d, &id, "auto", None).await?;
+    assert!(refused(d.load(W).await?.unwrap().0));
+    // Tightening withdraws the authority a run was started with.
+    standing(&d, &id, "manual", Some(Plan)).await?;
+    assert!(refused(d.load(W).await?.unwrap().0));
+
+    standing(&d, &id, "plan", Some(Plan)).await?;
+    send_approved(&d, &id).await?;
+    let saved = decision(&d, "pending").await?;
+    assert_eq!(saved.transmissions[&id]["approval"], "plan");
+    assert_eq!(saved.transmissions[&id]["outcome"], "draft");
+    assert_eq!(saved.attempts.len(), 1);
+    assert!(refused(saved));
+    let events = d.call(request("state", json!({}))).await?["events"].clone();
+    assert!(
+        events
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|e| e["action"] == "approval-mode-sent" && e["actor"] == "worker")
+    );
+    // Plan leaves the draft for the owner.
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    assert_eq!(d.load(W).await?.unwrap().0.data.runs[0].decision, "pending");
+    Ok(())
+}
+
+#[tokio::test]
+async fn auto_mode_sends_then_settles_the_review_as_its_own_reviewer() -> Answer<()> {
+    use contracts::responses::ApprovalMode::Auto;
+    let (_tmp, d, id) = sample().await?;
+    standing(&d, &id, "auto", Some(Auto)).await?;
+    send_approved(&d, &id).await?;
+    let saved = decision(&d, "approved").await?;
+    assert_eq!(saved.transmissions[&id]["approval"], "auto");
+    assert_eq!(saved.data.runs[0].text, "Review the calendar.");
+    let run = &saved.data.runs[0];
+    let history = d
+        .call(request(
+            "draft-history",
+            json!({"id":id,"fingerprint":run.fingerprint}),
+        ))
+        .await?;
+    assert_eq!(history["review"]["actor"], crate::approval::REVIEWER);
+    // The delivery receipt stays a separate step for the owner.
+    assert!(run.receipt.is_empty());
+    Ok(())
+}
+
+#[tokio::test]
+async fn approval_mode_never_sends_a_module_request_or_a_selection_run() -> Answer<()> {
+    use contracts::responses::ApprovalMode::Auto;
+    let (_tmp, d, id) = sample().await?;
+    standing(&d, &id, "auto", Some(Auto)).await?;
+    let (mut c, _) = d.load(W).await?.unwrap();
+    assert!(c.approved_send(&id, NOW).is_ok());
+    c.data.runs[0].picking = Some("goal".into());
+    assert!(c.approved_send(&id, NOW).is_err());
+    c.data.runs[0].picking = None;
+    c.connections.get_mut("cpo").unwrap().provider = ISOLATED.into();
+    assert!(c.approved_send(&id, NOW).is_err());
+    Ok(())
+}

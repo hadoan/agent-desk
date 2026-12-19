@@ -47,6 +47,9 @@ pub struct Company {
     pub manifests: BTreeMap<String, Value>,
     #[serde(skip)]
     pub pending_packages: Vec<adapters::skills::Package>,
+    // The owner's local AGENTS.md as read when this aggregate was loaded.
+    #[serde(skip)]
+    pub handbook: crate::handbook::Handbook,
     pub policy: access::Policy,
     #[serde(skip_serializing_if = "crate::publishers::unmanaged")]
     pub publisher_keys: contracts::responses::PublisherKeys,
@@ -478,7 +481,12 @@ impl Company {
             .map(|n| format!("{}: {}", n.source, n.text))
             .collect::<Vec<_>>()
             .join("\n");
-        let mut input = format!(
+        // A linked repository's guides come first, ahead of the assignment.
+        let mut input = self.handbook.repository_prompt()?;
+        if !input.is_empty() {
+            input.push('\n');
+        }
+        input.push_str(&format!(
             "{} · {}\n{}\n{}\n{}\n{}",
             agent.role,
             agent.goal,
@@ -486,7 +494,12 @@ impl Company {
             task.criteria,
             skill_set::instructions(&methods)?,
             notes.chars().take(4000).collect::<String>()
-        );
+        ));
+        let handbook = self.handbook.prompt()?;
+        if !handbook.is_empty() {
+            input.push('\n');
+            input.push_str(&handbook);
+        }
         if matches!(runtime.as_str(), "manual" | "codex") {
             input.push('\n');
             input.push_str(crate::coding::REPOSITORY_RULE);
@@ -615,6 +628,7 @@ impl Company {
         match action {
             Action::Init | Action::Restore | Action::Skill => {}
             Action::Permission => self.change_access(a)?,
+            Action::ApprovalMode => self.change_approval(a)?,
             Action::Connect => self.connect(a)?,
             Action::Disconnect => {
                 self.clear_slots(who);
@@ -868,6 +882,7 @@ impl Company {
                 self.local_slots.clear();
                 self.slot_epoch = uid();
                 self.data.paused = true;
+                self.policy.require_review();
                 for r in &mut self.data.runs {
                     if live(r) {
                         r.status = "cancelled".into()
@@ -882,7 +897,13 @@ impl Company {
                     .ok_or("invalid limit")?
             }
             Action::Preview | Action::Start => {
-                return self.request(a, time, action == Action::Preview, None);
+                let mut reply = self.request(a, time, action == Action::Preview, None)?;
+                if action == Action::Start
+                    && let Some(mode) = self.stamp(&reply, a)
+                {
+                    reply["approval"] = json!(mode);
+                }
+                return Ok(reply);
             }
             Action::Schedule | Action::Unschedule => {
                 required(a, "id")?;
