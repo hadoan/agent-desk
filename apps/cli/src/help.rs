@@ -224,6 +224,7 @@ pub(super) fn description(action: Action) -> &'static str {
         McpPreview => "Inspect a proposed MCP echo request",
         McpEcho => "Send the approved MCP echo request",
         Permission => "Change a capability at the reviewed version",
+        ApprovalMode => "Choose how much of a run proceeds without asking",
         TeamCall => "Call an enrolled team operation using the device's identity",
     }
 }

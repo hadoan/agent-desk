@@ -222,6 +222,7 @@ impl From<&str> for Fault {
             "approval required"
             | "review skill first"
             | "confirm workspace slug"
+            | "confirm approval mode"
             | "expired or unconfirmed"
             | "stale or unconfirmed grant"
             | "stale or unconfirmed MCP invocation"

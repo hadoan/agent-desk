@@ -83,7 +83,12 @@ function Review({ review }: { review: DraftDecision }) {
   return (
     <p>
       {t("Last recorded decision")} · {text(review.decision)} ·{" "}
-      <bdi>{review.actor}</bdi> · {stamp(review.at)}
+      <bdi>
+        {review.actor === "mode:auto"
+          ? text("Approval mode") + " · " + text("Auto")
+          : review.actor}
+      </bdi>{" "}
+      · {stamp(review.at)}
     </p>
   );
 }

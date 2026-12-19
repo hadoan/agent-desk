@@ -305,8 +305,20 @@ impl Desk {
             .find(|a| a.run.0 == id && a.number == attempt)
             .ok_or("attempt missing")?
             .finish((self.clock)(), outcome)?;
+        let stamped = c
+            .data
+            .runs
+            .iter()
+            .any(|r| r.id == id && r.approval.is_some());
         self.save_run(basis, &mut c, &status, "worker", time)
             .await?;
+        // Continue a run the owner started under a relaxed approval mode.
+        // A failure leaves it waiting for the usual manual step.
+        if stamped && status == "manual" {
+            let _ = Box::pin(self.send_approved(w, &id)).await;
+        } else if stamped && status == "succeeded" {
+            let _ = Box::pin(self.approve_draft(w, &id)).await;
+        }
         Ok(json!({"id":id,"status":status}))
     }
     pub async fn worker(&self, w: &str) -> Answer {

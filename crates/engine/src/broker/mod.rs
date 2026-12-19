@@ -144,6 +144,7 @@ fn allowed(action: Action) -> bool {
             | Action::Receipt
             | Action::Grant
             | Action::Permission
+            | Action::ApprovalMode
             | Action::GitPlan
             | Action::GitCheckout
             | Action::GitStage

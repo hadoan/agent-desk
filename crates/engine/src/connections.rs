@@ -365,6 +365,12 @@ impl Company {
         }
         Ok(preview)
     }
+    // A WebAssembly request needs module bytes that only the owner supplies.
+    pub(crate) fn sends_unattended(&self, agent: &str) -> bool {
+        self.connections
+            .get(agent)
+            .is_some_and(|c| c.provider != ISOLATED)
+    }
     pub fn preview_supervised(&self, id: &str, time: i64) -> Answer {
         self.preview_until(id, time, time + 300)
     }
@@ -429,8 +435,12 @@ impl Desk {
         v: i64,
         a: &Args,
         time: i64,
+        approval: Option<contracts::responses::ApprovalMode>,
     ) -> Answer {
-        let preview = state.authorize_supervised(a, time)?;
+        let mut preview = state.authorize_supervised(a, time)?;
+        if let Some(mode) = approval {
+            preview["approval"] = json!(mode);
+        }
         let id = required(a, "id")?.to_owned();
         let r = state
             .data
@@ -507,6 +517,7 @@ impl Desk {
             scheduled,
         } = dispatch;
         let autonomous = preview.get("autonomous").is_some();
+        let approval = preview.get("approval").cloned();
         if autonomous {
             state.autonomous_preview(&id, (self.clock)())?;
         }
@@ -572,6 +583,9 @@ impl Desk {
         };
         state.leases.insert(id.clone(), time + lease);
         state.transmissions.insert(id.clone(),json!({"scheduled":scheduled,"fingerprint":preview["fingerprint"],"provider":connection.provider,"model":connection.model,"destination":preview["destination"],"at":time,"outcome":if local{"no external effects"}else{"uncertain"}}));
+        if let Some(mode) = &approval {
+            state.transmissions.get_mut(&id).unwrap()["approval"] = mode.clone();
+        }
         self.save(
             w,
             v,
@@ -580,12 +594,14 @@ impl Desk {
                 "local-slot-consumed"
             } else if autonomous {
                 "autonomy-codex-sent"
+            } else if approval.is_some() {
+                "approval-mode-sent"
             } else {
                 "supervised-authorized"
             },
             if scheduled {
                 "scheduler"
-            } else if autonomous {
+            } else if autonomous || approval.is_some() {
                 "worker"
             } else {
                 "owner"
@@ -765,6 +781,10 @@ impl Desk {
                     .await
                 {
                     Err(e) if e == "version conflict, refresh and retry" => continue,
+                    Ok(()) => {
+                        let _ = Box::pin(service.approve_draft(w, &id)).await;
+                        return;
+                    }
                     _ => return,
                 }
             }

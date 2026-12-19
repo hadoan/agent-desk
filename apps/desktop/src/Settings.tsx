@@ -7,6 +7,7 @@ import type { Open } from "./navigation";
 import { Submit } from "./Editor";
 import { Appearance } from "./Preferences";
 import { Permissions } from "./Permissions";
+import { ApprovalMode } from "./ApprovalMode";
 import { Connections } from "./Connections";
 import { CodexProvider } from "./CodexProvider";
 import { Spending } from "./Spending";
@@ -202,6 +203,7 @@ export default function Settings({
             role="group"
             aria-label={t("Access and limits")}
           >
+            <ApprovalMode s={s} save={save} />
             <Permissions s={s} save={save} />
             <Card title="Budget">
               <p>
