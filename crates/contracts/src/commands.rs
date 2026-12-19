@@ -288,6 +288,7 @@ commands! {
     McpPreview "mcp-preview" [task, text] [];
     McpEcho "mcp-echo" [task, text, expires, fingerprint, confirm] [];
     Permission "permission" [scope, id, capability, allow, version] [];
+    ApprovalMode "approval-mode" [mode, version] [confirm];
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]

@@ -372,6 +372,10 @@ fn affirmative<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Error>
 #[serde(deny_unknown_fields)]
 pub struct Receipt {
     pub id: String,
+    // Present when the approval mode lets this run continue without a click.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub approval: Option<ApprovalMode>,
 }
 #[derive(Debug, Deserialize, Serialize, TS)]
 #[serde(deny_unknown_fields)]
@@ -805,6 +809,7 @@ replies! {
     McpPreview => McpPreview,
     McpEcho => McpOutcome,
     Permission => Ack,
+    ApprovalMode => Ack,
 }
 
 pub(super) fn declarations() -> String {

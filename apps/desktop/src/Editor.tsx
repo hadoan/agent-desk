@@ -601,6 +601,14 @@ function Work({
   const args = { agent, task: a.id };
   const methods = subset.length ? { skills: JSON.stringify(subset) } : {};
   const [checking, setChecking] = useState(false);
+  // Mirrors the engine: a relaxed mode sends to any connected provider
+  // except a WebAssembly module, which needs bytes chosen by the owner.
+  const provider = s.connections?.[agent]?.provider;
+  const sendsOnStart =
+    (s.policy?.mode ?? "manual") !== "manual" &&
+    !!provider &&
+    provider !== "wasm-v1" &&
+    !a.id.startsWith("obj-");
   async function inspect() {
     if (checking) return;
     setChecking(true);
@@ -691,6 +699,22 @@ function Work({
                     {t("Preview")} · {t(runtimeName(person.runtime))}
                   </button>
                 )}
+                {person?.kind === "agent" && s.policy?.mode === "auto" && (
+                  <button
+                    disabled={s.paused}
+                    onClick={() =>
+                      save("start", {
+                        ...args,
+                        ...methods,
+                        runtime: person.runtime,
+                        key,
+                      })
+                    }
+                  >
+                    <Play />
+                    {t("Run now")} · {t("Auto")}
+                  </button>
+                )}
               </>
             )}
           </div>
@@ -722,11 +746,13 @@ function Work({
               <Badge>{runtimeName(preview.runtime)}</Badge>
               <p>
                 {t(
-                  preview.runtime === "codex"
-                    ? "Run now prepares a request. Open it in Activity to review and send once with Codex. ChatGPT plan limits apply."
-                    : preview.runtime === "manual"
-                      ? "This handoff is manual. Check the destination before sharing."
-                      : "Demo only",
+                  sendsOnStart
+                    ? "Approval mode sends this request to the connected provider when you choose Run now. Plan limits or charges may apply."
+                    : preview.runtime === "codex"
+                      ? "Run now prepares a request. Open it in Activity to review and send once with Codex. ChatGPT plan limits apply."
+                      : preview.runtime === "manual"
+                        ? "This handoff is manual. Check the destination before sharing."
+                        : "Demo only",
                 )}
               </p>
               <small>

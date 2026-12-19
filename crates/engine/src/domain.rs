@@ -623,6 +623,7 @@ impl Company {
         match action {
             Action::Init | Action::Restore | Action::Skill => {}
             Action::Permission => self.change_access(a)?,
+            Action::ApprovalMode => self.change_approval(a)?,
             Action::Connect => self.connect(a)?,
             Action::Disconnect => {
                 self.clear_slots(who);
@@ -876,6 +877,7 @@ impl Company {
                 self.local_slots.clear();
                 self.slot_epoch = uid();
                 self.data.paused = true;
+                self.policy.require_review();
                 for r in &mut self.data.runs {
                     if live(r) {
                         r.status = "cancelled".into()
@@ -890,7 +892,13 @@ impl Company {
                     .ok_or("invalid limit")?
             }
             Action::Preview | Action::Start => {
-                return self.request(a, time, action == Action::Preview, None);
+                let mut reply = self.request(a, time, action == Action::Preview, None)?;
+                if action == Action::Start
+                    && let Some(mode) = self.stamp(&reply, a)
+                {
+                    reply["approval"] = json!(mode);
+                }
+                return Ok(reply);
             }
             Action::Schedule | Action::Unschedule => {
                 required(a, "id")?;

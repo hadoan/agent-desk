@@ -30,7 +30,7 @@ Create a dedicated demo. In Today open DEMO-1. Preview shows the runtime, role, 
 
 The Inbox badge includes all unread handoffs and decisions that need your attention. Today highlights the highest-priority decision. Once the decisions are cleared it shows the first unread handoff. Inbox shows decisions first, followed by unread handoffs and then acknowledged handoffs. Use the page number to jump through long histories. Acknowledging a message keeps it available in the archive and in search. Open a review to inspect the draft, attempts and supporting evidence.
 
-Run now creates one receipt. The tray worker handles queued work. Open Inbox to inspect a draft, request changes, reject or approve it. Edits create a new fingerprint and a 24-hour review window. A receipt records an action performed separately by a person. Keep proof and do not assume approval means delivery.
+Run now creates one receipt. The tray worker handles queued work. Open Inbox to inspect a draft, request changes, reject or approve it. Edits create a new fingerprint and a 24-hour review window. A receipt records an action performed separately by a person. Keep proof and do not assume approval means delivery. A relaxed [approval mode](providers.md#approval-mode) can send and approve without asking, but it never delivers.
 
 ![Review of the exact offline draft](screens/review.jpg)
 

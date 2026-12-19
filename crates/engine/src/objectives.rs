@@ -59,7 +59,7 @@ fn material(args: &Args, key: &str, max: usize) -> Answer<String> {
     Ok(s.into())
 }
 impl Goal {
-    fn contains(&self, id: &str) -> bool {
+    pub(crate) fn contains(&self, id: &str) -> bool {
         self.steps.iter().any(|s| s.task == id)
     }
     fn latest(&self) -> BTreeMap<&str, &Observation> {

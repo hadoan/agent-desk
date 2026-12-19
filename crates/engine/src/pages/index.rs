@@ -109,9 +109,14 @@ impl Index {
                     skill_pins,
                     used_skills,
                     picking,
+                    approval,
                 } = r.as_ref();
                 if let Some(goal) = picking {
                     self.strings(&mut ids, [goal]);
+                }
+                // Matches the wire spelling that the generic projection indexes.
+                if let Some(Value::String(mode)) = approval.map(|mode| serde_json::json!(mode)) {
+                    self.strings(&mut ids, [&mode]);
                 }
                 if let Some(pins) = skill_pins {
                     for revision in pins.values() {
@@ -385,6 +390,7 @@ mod tests {
             skill_pins: None,
             used_skills: None,
             picking: None,
+            approval: Some(contracts::responses::ApprovalMode::Auto),
         };
         let message = Message {
             id: "M-7".into(),

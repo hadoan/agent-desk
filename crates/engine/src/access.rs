@@ -1,6 +1,7 @@
 //! Offline authority. Additional runtimes and tools must declare their own ceilings.
 use crate::{Answer, Args, Company, Run, get, live, required};
 use contracts::Action;
+use contracts::responses::ApprovalMode;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -50,11 +51,51 @@ struct Restriction {
 pub struct Policy {
     restrictions: Vec<Restriction>,
     version: u32,
+    // Absent in earlier snapshots and whenever every step asks.
+    #[serde(default, skip_serializing_if = "manual")]
+    mode: ApprovalMode,
+}
+fn manual(mode: &ApprovalMode) -> bool {
+    *mode == ApprovalMode::Manual
 }
 impl Policy {
+    pub fn mode(&self) -> ApprovalMode {
+        self.mode
+    }
+    // Relaxing repeats the mode as its confirmation. Tightening never
+    // needs one, so a single command always returns to manual review.
+    fn change_mode(&mut self, a: &Args) -> Answer<()> {
+        let name = required(a, "mode")?;
+        let mode: ApprovalMode =
+            serde_json::from_value(json!(name)).map_err(|_| "invalid approval mode")?;
+        if get(a, "version") != self.version.to_string() {
+            return Err("refresh access policy".into());
+        }
+        if mode > self.mode && get(a, "confirm") != name {
+            return Err("confirm approval mode".into());
+        }
+        if mode != self.mode {
+            self.mode = mode;
+            self.version = self
+                .version
+                .checked_add(1)
+                .ok_or("policy revision exhausted")?;
+        }
+        Ok(())
+    }
+    // An emergency stop also withdraws standing approval.
+    pub fn require_review(&mut self) {
+        if self.mode != ApprovalMode::Manual {
+            self.mode = ApprovalMode::Manual;
+            self.version = self.version.saturating_add(1);
+        }
+    }
+
     // Restore may add restrictions. Only a fresh explicit policy change
-    // can remove a denial recorded since the snapshot.
+    // can remove a denial recorded since the snapshot. Neither the backup
+    // nor the replaced workspace carries a relaxed approval mode forward.
     pub fn reconcile_restore(&mut self, current: Self) -> Answer<()> {
+        self.mode = ApprovalMode::Manual;
         self.version = self
             .version
             .max(current.version)
@@ -74,7 +115,7 @@ impl Policy {
     }
 
     pub fn view(&self) -> Value {
-        json!({"restrictions":self.restrictions,"version":self.version,"capabilities":ALL})
+        json!({"restrictions":self.restrictions,"version":self.version,"capabilities":ALL,"mode":self.mode})
     }
     pub fn allows(&self, agent: &str, task: &str, skill: &str, c: Capability) -> bool {
         !self.restrictions.iter().any(|r| {
@@ -128,6 +169,9 @@ impl Company {
         Ok(())
     }
 
+    pub fn change_approval(&mut self, a: &Args) -> Answer<()> {
+        self.policy.change_mode(a)
+    }
     pub fn change_access(&mut self, a: &Args) -> Answer<()> {
         let scope: Scope =
             serde_json::from_value(json!(required(a, "scope")?)).map_err(|_| "unknown scope")?;

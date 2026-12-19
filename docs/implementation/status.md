@@ -4,6 +4,14 @@ Local delivery · main · Windows x64 · 2026-12-17. The scope was ALL. This led
 
 See [current build evidence and remaining work](#codex-session-controls) at the end. Older builds are historical.
 
+## Approval mode for the run loop · 2026-12-18
+
+The owner can set a workspace [approval mode](../providers.md#approval-mode) of `manual`, `plan` or `auto` in Settings or with `action approval-mode`. `plan` treats the previewed plan digest as the single approval and sends the provider request once. `auto` also starts without a preview and approves the draft as `mode:auto`. Runs carry the mode they were started under, capped by the current mode. Scheduled, objective and selection runs, WebAssembly sends, publication, external writes, trust decisions and workflow gates are unchanged. Restrictions, run and spending limits, pause, emergency stop and restore all outrank the mode.
+
+This deliberately relaxes two earlier rules for stamped runs only: a provider request no longer always needs its own `send-once` click, and a draft can be approved without a reviewer. Objective delegation, tool grants and a per-agent override are not covered yet.
+
+Offline tests cover mode changes, stamping, replay, restriction precedence, restore, emergency stop, a fixture-backed send and automatic review. The provider process itself is replaced by a fixture. No live provider send was exercised under a relaxed mode.
+
 ## Workspace handbook · 2026-12-18
 
 Each workspace has one owner-written [AGENTS.md](../handbook.md) in `workspaces/<workspace>/` under the data directory. The engine reads it when it loads the workspace and adds it to every run input and to the coding worker prompt, labelled with the start of its SHA-256. It is context only and grants no authority. The owner edits the file directly, in **Settings → Workspace handbook** or with `handbook show` and `handbook set`. A replacement must name the digest it read, keeps the previous file in `history/` and records `handbook-set` in the audit log. A file above 8,192 bytes, a link, non-text data or a recognized credential stops new run inputs in that workspace with `handbook_invalid` until it is fixed.

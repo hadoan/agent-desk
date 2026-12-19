@@ -440,6 +440,7 @@ describe("desktop actions", () => {
     Object.assign(s, {
       policy: {
         version: 7,
+        mode: "manual",
         capabilities: ["Scheduled runs"],
         restrictions: [],
       },

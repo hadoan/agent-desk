@@ -589,6 +589,20 @@ No tools|Keine Werkzeuge|Không có công cụ
 Demo only|Nur Demo|Chỉ mô phỏng
 This handoff is manual. Check the destination before sharing.|Manuelle Übergabe. Prüfen Sie vor der Weitergabe das Ziel.|Bàn giao thủ công. Kiểm tra nơi nhận trước khi chia sẻ.
 Permissions|Berechtigungen|Quyền hạn
+Approval mode|Freigabemodus|Chế độ phê duyệt
+Change mode|Modus ändern|Đổi chế độ
+current|aktuell|hiện tại
+Plan|Plan|Kế hoạch
+Auto|Automatisch|Tự động
+Ask before each start, send and draft approval.|Vor jedem Start, jedem Senden und jeder Entwurfsfreigabe nachfragen.|Hỏi trước mỗi lần chạy, mỗi lần gửi và mỗi lần duyệt bản nháp.
+Review the plan once. The request is then sent without another click. You still approve the draft.|Prüfen Sie den Plan einmal. Die Anfrage wird danach ohne weiteren Klick gesendet. Den Entwurf geben Sie weiterhin selbst frei.|Xem kế hoạch một lần. Sau đó yêu cầu được gửi mà không cần bấm thêm. Bạn vẫn tự duyệt bản nháp.
+Start, send and approve drafts without asking. Limits and restrictions still apply.|Starten, senden und Entwürfe freigeben, ohne nachzufragen. Limits und Einschränkungen gelten weiterhin.|Chạy, gửi và duyệt bản nháp mà không hỏi. Giới hạn và hạn chế vẫn được áp dụng.
+Applies to runs you start from now on. Publishing, external writes, skill and provider trust and workflow gates always ask.|Gilt für Läufe, die Sie ab jetzt starten. Veröffentlichungen, externe Schreibzugriffe, das Vertrauen in Skills und Anbieter sowie Workflow-Freigaben erfordern immer Ihre Bestätigung.|Áp dụng cho các lượt chạy bạn bắt đầu từ bây giờ. Việc xuất bản, ghi ra bên ngoài, tin cậy kỹ năng và nhà cung cấp, cùng các cổng duyệt quy trình luôn cần bạn xác nhận.
+Approval mode sends this request to the connected provider when you choose Run now. Plan limits or charges may apply.|Im aktuellen Freigabemodus wird diese Anfrage mit „Jetzt starten“ an den verbundenen Anbieter gesendet. Es können Tariflimits oder Kosten anfallen.|Với chế độ phê duyệt hiện tại, yêu cầu này được gửi đến nhà cung cấp đã kết nối khi bạn chọn Chạy ngay. Có thể áp dụng giới hạn gói hoặc phí.
+Request sent. The draft will appear in Activity.|Anfrage gesendet. Der Entwurf erscheint unter Aktivität.|Đã gửi yêu cầu. Bản nháp sẽ xuất hiện trong Hoạt động.
+approval-mode|Freigabemodus geändert|Đã đổi chế độ phê duyệt
+approval-mode-sent|Vom Freigabemodus gesendet|Đã gửi theo chế độ phê duyệt
+approval-mode-approved|Vom Freigabemodus freigegeben|Đã duyệt theo chế độ phê duyệt
 Restrictions apply together. Allowing one scope cannot override another.|Alle Einschränkungen gelten gleichzeitig. Eine Freigabe in einem Bereich hebt die Sperre in einem anderen Bereich nicht auf.|Các hạn chế được áp dụng đồng thời. Cấp quyền trong một phạm vi không gỡ bỏ hạn chế ở phạm vi khác.
 Draft offline|Offline entwerfen|Soạn nháp ngoại tuyến
 Manual handoff|Manuelle Übergabe|Bàn giao thủ công

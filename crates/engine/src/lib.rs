@@ -1,5 +1,6 @@
 mod access;
 mod activity;
+mod approval;
 #[cfg(windows)]
 mod broker;
 mod browser;
@@ -222,6 +223,7 @@ impl Desk {
                     | Action::McpPreview
                     | Action::McpEcho
                     | Action::Permission
+                    | Action::ApprovalMode
                     | Action::BrowserEngine
                     | Action::BrowserProfiles
                     | Action::BrowserProfile
@@ -288,9 +290,17 @@ impl Desk {
                 actor,
                 now: (self.clock)(),
             };
-            return execution::RequestRun { fields: &args }
+            let receipt = execution::RequestRun { fields: &args }
                 .execute(ctx, self)
-                .await;
+                .await?;
+            // A replayed request carries no stamp and never sends again. When
+            // the send cannot start, the run waits for a manual review.
+            if receipt.get("approval").is_some()
+                && let Some(id) = receipt["id"].as_str()
+            {
+                let _ = Box::pin(self.send_approved(&w, id)).await;
+            }
+            return Ok(receipt);
         }
         if matches!(a, Action::SpendPreview | Action::SpendReconcile) {
             if actor != "owner" {
@@ -349,6 +359,7 @@ impl Desk {
             let result = state.apply(a, &args, time, actor)?;
             self.save_run(basis, &mut state, a.name(), actor, time)
                 .await?;
+            Box::pin(self.review_draft(&w, a, &args)).await;
             return Ok(result);
         }
         let mut record = self.load(&w).await?;
@@ -614,7 +625,7 @@ impl Desk {
             Action::SupervisedPreview => {
                 return state.preview_supervised(required(&args, "id")?, time);
             }
-            Action::Supervise => return self.supervise(&w, state, v, &args, time).await,
+            Action::Supervise => return self.supervise(&w, state, v, &args, time, None).await,
             Action::State => {
                 let mut data = state.view()?;
                 data["events"] = self.activity_rows(&w, v.saturating_add(1), 250).await?;
@@ -711,6 +722,7 @@ impl Desk {
         }
         if a != Action::Preview {
             self.save(&w, v, &mut state, a.name(), actor, time).await?;
+            Box::pin(self.review_draft(&w, a, &args)).await;
         }
         if a == Action::Init {
             handbook::prepare(&self.root, &w);

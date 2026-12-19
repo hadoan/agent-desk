@@ -611,6 +611,7 @@ In a second terminal select the **same data directory** and workspace, then run 
 ### Providers, usage and cost
 
 - `provider list` returns available integrations. `provider connect` binds a provider to an agent. For [Claude API](providers.md#claude-api-on-windows), provision the workspace key in Windows Credential Manager. Supply only the approved model ID and connection fields. For [Claude Code](providers.md#supervised-claude-code-on-windows), pin a native Windows executable and configure the model and effort. Add `--auth sign-in` to use your signed-in Claude account in place of the API key. Each draft requires send approval. Codex sign-in can require an interactive login.
+- `action approval-mode mode=plan version=N confirm=plan` relaxes the [approval mode](providers.md#approval-mode) for runs you start afterward. `plan` sends once after a start that carries the previewed `plan`. `auto` also approves the draft. `mode=manual` restores every step and needs no `confirm`. Take `version` from `policy.version` in `state`. The start receipt reports `approval` when a mode covers the run. Publication, external writes, trust decisions and workflow gates always ask.
 - Keep a matching worker or desktop running. `provider preview --id RUN` shows the request for a prepared supervised run. Review the exact input, destination, model, cost exposure and expiry. Only after explicit authorization, `provider supervise` takes the same ID, fingerprint, expiry and `--confirm send-once`. An interrupted transmission can incur charges. Never auto-retry a send.
 - `usage-report --group model --days 30` reports captured usage. Other groups include `provider`, `agent`, `task`, `day`, `week` and `month`. Day ranges are `7`, `30`, `90` or `all`. Missing costs remain unknown. Check `spend view` for [limits, holds and reconciliation](spend.md). A usage report cannot verify an external invoice.
 
@@ -649,7 +650,7 @@ Use `commands NAME` for the fields of any canonical action. Use `--workspace SLU
 | Background for every agent | `handbook show`, `handbook set` | [Workspace handbook](handbook.md) |
 | Usage and activity | `usage-report`, `spend --help`, `logs`, `activity --help` | [Activity](activity.md) |
 | Repositories | `inspect`, `git --help` | [Git](git.md) |
-| Access and integrations | `permission`, `grant`, `revoke`, `commands team-call`, `mcp-profile` | [Team](team.md) · [MCP](mcp.md) |
+| Access and integrations | `permission`, `action approval-mode`, `grant`, `revoke`, `commands team-call`, `mcp-profile` | [Team](team.md) · [MCP](mcp.md) |
 | Recovery | `doctor`, `backup`, `action restore --help` | [Recovery guide](guide.md) |
 | Windows controls | `desktop settings`, `desktop shortcut`, `desktop startup`, `desktop quit` | [Device settings](desktop.md) |
 

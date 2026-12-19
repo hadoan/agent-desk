@@ -46,7 +46,7 @@ export function emptySnapshot(): Snapshot {
     skillChecks: [],
     skillBindings: {},
     manifests: {},
-    policy: { version: 0, restrictions: [], capabilities: [] },
+    policy: { version: 0, restrictions: [], capabilities: [], mode: "manual" },
     attempts: [],
     board: { workspace: "sample", flows: [], posts: [] },
     spend: { configured: false, paused: true, month: "2026-01" },
