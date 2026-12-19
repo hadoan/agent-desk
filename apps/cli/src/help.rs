@@ -150,6 +150,9 @@ pub(super) fn description(action: Action) -> &'static str {
         HandbookShow => {
             "Read the workspace handbook that every agent receives, with the path of its local AGENTS.md"
         }
+        HandbookRepository => {
+            "Link a local source repository whose AGENTS.md and CLAUDE.md every agent follows first. Pass --path and --confirm <workspace>, or omit --path to remove the link"
+        }
         HandbookSet => {
             "Replace the workspace handbook from --text or --file. Pass the digest from handbook show and --confirm <workspace>"
         }

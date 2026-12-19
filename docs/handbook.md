@@ -2,7 +2,7 @@
 
 Each workspace has one owner-written `AGENTS.md`. Agent Desk adds its text to the input of every run in that workspace, so every agent starts with the same background. Use it for what the workspace is for, its audience, products and links, voice and conventions, who does what, things never to do and a glossary.
 
-The handbook is context only. It grants no permission, tool or approval. Task acceptance criteria, assigned skills and a repository's own contributor instructions take precedence. Use [memory notes](memory.md) for facts that only some roles need and [skills](skills.md) for procedures.
+The handbook is context only. It grants no permission, tool or approval. Task acceptance criteria, assigned skills and a repository's own contributor instructions take precedence. A workspace can also [link a source repository](#link-a-source-repository). Use [memory notes](memory.md) for facts that only some roles need and [skills](skills.md) for procedures.
 
 ## Where it lives
 
@@ -32,6 +32,22 @@ A save through the desktop or CLI is refused with `refresh_required` when the fi
 
 Only the local workspace owner can read or replace the handbook through Agent Desk. The team protocol exposes no handbook command. Agents receive the text and cannot change it through Agent Desk.
 
+## Link a source repository
+
+The link is optional. It names a local Git repository that holds the workspace's source code. Its committed `AGENTS.md`, `AGENTS.override.md`, `CLAUDE.md` and `.claude/CLAUDE.md` in the root open every run input in the workspace, ahead of the assignment. Agents are told to follow them first: where the task, acceptance criteria, skills, notes or handbook conflict with them, the repository wins. The guides still grant no permission, tool or approval.
+
+Set it under **Settings → Workspace handbook → Source repository**, or from the CLI:
+
+```powershell
+agentdesk --workspace study handbook repository --path D:\code\product --confirm study
+```
+
+Omit `--path` to remove the link. The path must be the top folder of a repository outside the data directory. `handbook show` reports it in `repository`, lists the supplied files in `guides` and gives any reason they cannot be used in `repository_problem`. The path is stored in `workspaces/<workspace>/repository` and is not included in agent inputs, backups or templates.
+
+Agent Desk reads only those root files, together at most 32 KiB. Nothing else in the repository is read or sent, and `@path` imports inside `CLAUDE.md` are not expanded. Commit changes to the guides before the next run. While a guide has uncommitted changes, is untracked or ignored, looks like it holds a credential, or the folder is unavailable, `preview` and `start` fail with `repository_invalid` in that workspace. A repository without guides adds nothing.
+
+Every agent in the workspace receives the guides, including agents connected to a remote provider. The [coding worker](cli.md#check-repository-instructions) takes its guides, nested ones included, from its own `--checkout` and does not add the linked repository.
+
 ## Limits
 
 The file must be plain UTF-8 text of at most 8,192 bytes with no recognized credential. Agent Desk never shortens it. If the file is larger, is not text, is a link or contains a credential, `preview` and `start` fail with `handbook_invalid` in that workspace until you fix it. A scheduled occurrence in that time is recorded as blocked and is not retried. Autonomous selections also stop. `handbook show` reports the reason in `problem` and withholds the text. Other workspaces are unaffected. Saving a replacement through the desktop or CLI moves the unusable file to `history/`.
@@ -57,4 +73,4 @@ An empty file adds nothing.
 
 ## Verify
 
-Run `cargo test --locked -p engine --lib handbook`, `cargo test --locked -p engine --test handbook` and `pnpm --dir apps/desktop exec vitest run --environment jsdom src/Handbook.test.tsx`. The tests use disposable folders and the offline demo template.
+Run `cargo test --locked -p engine --lib handbook`, `cargo test --locked -p engine --test handbook`, `cargo test --locked -p adapters --lib instructions` and `pnpm --dir apps/desktop exec vitest run --environment jsdom src/Handbook.test.tsx`. The tests use disposable folders, disposable Git repositories and the offline demo template.

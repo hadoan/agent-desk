@@ -174,3 +174,104 @@ async fn outside_edits_apply_and_an_unusable_file_stops_runs_until_replaced() ->
     );
     Ok(())
 }
+
+fn git(root: &std::path::Path, args: &[&str]) {
+    let mut command = std::process::Command::new("git");
+    for (key, _) in std::env::vars_os() {
+        if key
+            .to_string_lossy()
+            .to_ascii_uppercase()
+            .starts_with("GIT_")
+        {
+            command.env_remove(key);
+        }
+    }
+    let out = command
+        .current_dir(root)
+        .args(["-c", "user.name=Fixture"])
+        .args(["-c", "user.email=test@example.invalid"])
+        .args(["-c", "core.hooksPath=", "-c", "commit.gpgSign=false"])
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{args:?}");
+}
+
+#[tokio::test]
+async fn a_linked_repository_opens_every_input_with_its_committed_guides() -> Answer<()> {
+    let (root, d) = setup().await;
+    let source = tempfile::tempdir().unwrap();
+    let repo = source.path().join("product");
+    fs::create_dir_all(repo.join("src")).unwrap();
+    git(&repo, &["init", "-q"]);
+    fs::write(repo.join("AGENTS.md"), "Run the map checks.\n").unwrap();
+    fs::write(repo.join("CLAUDE.md"), "Never rename a trail.\n").unwrap();
+    git(&repo, &["add", "."]);
+    git(&repo, &["commit", "-qm", "guides"]);
+
+    let link = |path: &std::path::Path| {
+        d.call(request(
+            "one",
+            "handbook-repository",
+            json!({"path":path.to_string_lossy(),"confirm":"one"}),
+        ))
+    };
+    let shown = d.call(request("one", "handbook-show", json!({}))).await?;
+    assert_eq!(
+        (&shown["repository"], &shown["guides"]),
+        (&json!(""), &json!([]))
+    );
+    let before = preview(&d, "one").await?;
+    assert!(!input(&before).contains("Source repository"));
+
+    for wrong in [repo.join("src"), root.path().to_owned()] {
+        assert_eq!(
+            link(&wrong).await.unwrap_err(),
+            "workspace repository unusable"
+        );
+    }
+    assert!(
+        d.as_member(
+            request("one", "handbook-repository", json!({"confirm":"one"})),
+            "cpo"
+        )
+        .await
+        .is_err()
+    );
+    let linked = link(&repo).await?;
+    assert_eq!(linked["guides"], json!(["AGENTS.md", "CLAUDE.md"]));
+    assert_eq!(linked["repository_problem"], "");
+
+    // The guides come before the assignment and make the older preview stale.
+    let after = preview(&d, "one").await?;
+    let text = input(&after);
+    assert!(text.starts_with("--- Source repository instructions ---"));
+    assert!(text.contains("first requirement"));
+    assert!(text.contains("Run the map checks.") && text.contains("Never rename a trail."));
+    assert!(!text.contains(repo.to_string_lossy().as_ref()));
+    assert!(!input(&preview(&d, "two").await?).contains("map checks"));
+    let stale = json!({"task":"DEMO-1","agent":"cpo","key":"k","plan":before["plan"]});
+    assert_eq!(
+        d.call(request("one", "start", stale)).await.unwrap_err(),
+        "context changed, preview again"
+    );
+
+    // Uncommitted guidance never reaches an agent, and no run starts without it.
+    fs::write(repo.join("CLAUDE.md"), "Unreviewed rule.\n").unwrap();
+    assert_eq!(
+        preview(&d, "one").await.unwrap_err(),
+        "workspace repository unusable"
+    );
+    let shown = d.call(request("one", "handbook-show", json!({}))).await?;
+    assert_eq!(shown["repository_problem"], "uncommitted");
+    assert!(preview(&d, "two").await.is_ok());
+
+    d.call(request(
+        "one",
+        "handbook-repository",
+        json!({"confirm":"one"}),
+    ))
+    .await?;
+    assert!(!input(&preview(&d, "one").await?).contains("Source repository"));
+    Ok(())
+}

@@ -183,6 +183,7 @@ impl Desk {
                     | Action::Brief
                     | Action::HandbookShow
                     | Action::HandbookSet
+                    | Action::HandbookRepository
                     | Action::Objectives
                     | Action::HarnessStatus
                     | Action::HarnessPolicy
@@ -453,6 +454,15 @@ impl Desk {
                 self.handbook_check(&w, text, expected)?;
                 self.save(&w, v, &mut state, a.name(), actor, time).await?;
                 return self.handbook_replace(&w, text, expected, time);
+            }
+            Action::HandbookRepository => {
+                if required(&args, "confirm")? != w {
+                    return Err("confirm workspace slug".into());
+                }
+                let path = get(&args, "path").trim();
+                self.repository_check(&w, path)?;
+                self.save(&w, v, &mut state, a.name(), actor, time).await?;
+                return self.repository_link(&w, path);
             }
             Action::NoteRemove | Action::Note
                 if a == Action::NoteRemove || get(&args, "status") == "deleted" =>

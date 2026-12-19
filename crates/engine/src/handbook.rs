@@ -1,10 +1,13 @@
 //! Owner-written workspace background, kept as one local AGENTS.md per
-//! workspace. It is context for every agent and never a source of authority.
+//! workspace, with an optional link to a source repository. Both are context
+//! for every agent and never a source of authority.
 use crate::{Answer, Desk, digest, err, knowledge, memory};
 use serde_json::{Value, json};
 use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+
+mod repository;
 
 pub(crate) const FILE: &str = "AGENTS.md";
 pub(crate) const LIMIT: usize = 8192;
@@ -23,6 +26,7 @@ pub struct Handbook {
     bytes: u64,
     exists: bool,
     problem: &'static str,
+    repository: repository::Repository,
 }
 
 fn rejected(problem: &'static str, bytes: u64) -> Handbook {
@@ -75,13 +79,20 @@ pub(crate) fn read(root: &Path, w: &str) -> Handbook {
     let Ok(dir) = folder(root, w) else {
         return Handbook::default();
     };
+    Handbook {
+        repository: repository::Repository::read(&dir),
+        ..read_text(&dir)
+    }
+}
+
+fn read_text(dir: &Path) -> Handbook {
     let path = dir.join(FILE);
     let meta = match fs::symlink_metadata(&path) {
         Ok(meta) => meta,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Handbook::default(),
         Err(_) => return rejected("unreadable", 0),
     };
-    if knowledge::regular(&dir).is_err() || knowledge::regular(&path).is_err() || !meta.is_file() {
+    if knowledge::regular(dir).is_err() || knowledge::regular(&path).is_err() || !meta.is_file() {
         return rejected("unreadable", 0);
     }
     if meta.len() > LIMIT as u64 {
@@ -113,10 +124,16 @@ pub(crate) fn read(root: &Path, w: &str) -> Handbook {
         bytes,
         exists: true,
         problem: "",
+        ..Default::default()
     }
 }
 
 impl Handbook {
+    /// The guides of the linked source repository. Empty without a link.
+    pub(crate) fn repository_prompt(&self) -> Answer<String> {
+        self.repository.prompt()
+    }
+
     /// The block added to an agent's input. Empty when nothing was written.
     pub(crate) fn prompt(&self) -> Answer<String> {
         if !self.problem.is_empty() {
@@ -140,10 +157,12 @@ impl Handbook {
             bytes: text.len() as u64,
             exists: true,
             problem: check(text),
+            ..Default::default()
         }
     }
 
     fn view(&self, path: &Path) -> Value {
+        let (guides, repository_problem) = self.repository.guides();
         json!({
             "path": path.to_string_lossy(),
             "exists": self.exists,
@@ -152,6 +171,9 @@ impl Handbook {
             "bytes": u32::try_from(self.bytes).unwrap_or(u32::MAX),
             "limit": LIMIT,
             "problem": self.problem,
+            "repository": self.repository.path(),
+            "guides": guides,
+            "repository_problem": repository_problem,
         })
     }
 }
@@ -245,6 +267,16 @@ impl Desk {
             return Err("stale version".into());
         }
         Ok(())
+    }
+
+    pub(crate) fn repository_check(&self, w: &str, path: &str) -> Answer<()> {
+        folder(&self.root, w)?;
+        repository::check(&self.root, path)
+    }
+
+    pub(crate) fn repository_link(&self, w: &str, path: &str) -> Answer {
+        repository::write(&folder(&self.root, w)?, path)?;
+        self.handbook_view(w)
     }
 
     pub(crate) fn handbook_replace(
