@@ -709,7 +709,9 @@ impl Desk {
                     }
                 }
                 match &result {
-                    Ok(output) if valid && now < time + 105 => {
+                    // Accept a completed result for as long as the lease runs.
+                    // A fixed window discarded slower Claude Code drafts.
+                    Ok(output) if valid && now < time + lease => {
                         let text = skill_set::reported(r, output.text.clone(), None)
                             .unwrap_or_else(|_| output.text.clone());
                         draft(w, r, text, now);
